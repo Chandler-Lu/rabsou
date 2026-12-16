@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::{
+    Confirmations, Decision, Notice, Result, consent::Preview, db, decide, parse, settings,
+};
+use reqwest::blocking::{Client, Request};
+use serde::Serialize;
+use std::{io::Read, path::Path, time::Duration};
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Purpose {
+    Ocr,
+    Chat,
+    Embedding,
+}
+
+impl Purpose {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Ocr => "ocr",
+            Self::Chat => "chat",
+            Self::Embedding => "embedding",
+        }
+    }
+}
+
+pub enum Payload {
+    Page { number: u32, png: Vec<u8> },
+    Text(String),
+}
+
+pub struct Item {
+    pub root: i64,
+    pub identity: String,
+    pub file: i64,
+    pub name: String,
+    pub payload: Payload,
+}
+
+impl Item {
+    fn preview(&self) -> Preview {
+        let (pages, text) = match &self.payload {
+            Payload::Page { number, .. } => (vec![*number], None),
+            Payload::Text(text) => (vec![], Some(text.clone())),
+        };
+        Preview {
+            name: self.name.clone(),
+            pages,
+            text,
+        }
+    }
+    fn count(&self) -> db::FileCount {
+        let (chars, pages) = match &self.payload {
+            Payload::Page { .. } => (0, 1),
+            Payload::Text(text) => (text.chars().count() as i64, 0),
+        };
+        db::FileCount {
+            path: format!("#{}/#{}", self.root, self.file),
+            chars,
+            pages,
+        }
+    }
+}
+
+pub enum Body {
+    Png(Vec<u8>),
+    Json(Vec<u8>),
+}
+
+pub struct Response {
+    pub status: u16,
+    pub bytes: Vec<u8>,
+}
+
+const NETWORK: &str = "连接外部服务失败";
+const AUDIT: &str = "外发设置已变更或无法写入记录";
+const LIMIT: u64 = 16 * 1024 * 1024;
+
+fn client_builder() -> reqwest::blocking::ClientBuilder {
+    Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .no_proxy()
+        .timeout(Duration::from_secs(60))
+}
+
+fn client() -> Result<Client> {
+    client_builder().build().map_err(|_| NETWORK)
+}
+
+fn execute(client: Client, request: Request) -> Result<Response> {
+    let response = client.execute(request).map_err(|e| {
+        if e.is_timeout() {
+            "外部服务超时"
+        } else {
+            NETWORK
+        }
+    })?;
+    let status = response.status().as_u16();
+    let mut bytes = Vec::new();
+    response
+        .take(LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| NETWORK)?;
+    if bytes.len() as u64 > LIMIT {
+        return Err("外部服务返回内容过大");
+    }
+    Ok(Response { status, bytes })
+}
+
+/// 编码器只接收通过本次检查的文件，不能复用确认前拼装的请求体。
+pub fn send(
+    dir: &Path,
+    prompts: &Confirmations,
+    purpose: Purpose,
+    items: Vec<Item>,
+    encode: impl FnOnce(Vec<Item>) -> Result<Body>,
+) -> Result<Response> {
+    dispatch(dir, prompts, purpose, items, encode, execute)
+}
+
+fn dispatch(
+    dir: &Path,
+    prompts: &Confirmations,
+    purpose: Purpose,
+    mut items: Vec<Item>,
+    encode: impl FnOnce(Vec<Item>) -> Result<Body>,
+    transport: impl FnOnce(Client, Request) -> Result<Response>,
+) -> Result<Response> {
+    let snapshot = db::load(dir).map_err(|_| super::READ)?;
+    let config = settings(&snapshot)?;
+    let policy = config.policy;
+    if policy.endpoint.is_empty() {
+        return Err("没有配置外部接口");
+    }
+    let endpoint = parse(&policy.endpoint)?;
+    let mut manual = false;
+    items.retain(|item| {
+        let Some(root) = config
+            .roots
+            .iter()
+            .find(|r| r.id == item.root && r.identity == item.identity)
+        else {
+            return false;
+        };
+        match decide(&endpoint, policy.global, root.mode, &policy.trusted) {
+            Decision::Deny => false,
+            Decision::AskUser => {
+                manual = true;
+                true
+            }
+            Decision::Allow => true,
+        }
+    });
+    if items.is_empty() {
+        return Err("已禁止外发");
+    }
+    if manual
+        && !prompts.ask(Notice {
+            request_id: 0,
+            endpoint: endpoint.to_string(),
+            purpose,
+            files: items.iter().map(Item::preview).collect(),
+            closed: false,
+        })
+    {
+        return Err("未同意本次发送");
+    }
+    let counts: Vec<_> = items.iter().map(Item::count).collect();
+    let (mime, body) = match encode(items)? {
+        Body::Png(png) => ("image/png", png),
+        Body::Json(bytes) => ("application/json", bytes),
+    };
+    let origin = endpoint.origin().ascii_serialization();
+    let client = client()?;
+    let request = client
+        .post(endpoint)
+        .header("Content-Type", mime)
+        .body(body)
+        .build()
+        .map_err(|_| NETWORK)?;
+    let log = db::begin(
+        dir,
+        &snapshot,
+        purpose.code(),
+        &origin,
+        if manual { "manual" } else { "auto" },
+        &counts,
+    )
+    .map_err(|_| AUDIT)?;
+    let response = transport(client, request)?;
+    if (200..300).contains(&response.status) {
+        db::success(dir, log).map_err(|_| "发送完成，无法更新记录")?;
+    }
+    Ok(response)
+}
+
+#[cfg(test)]
+mod tests;

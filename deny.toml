@@ -25,8 +25,11 @@ ignore = true
 [bans]
 deny = [
     { name = "reqwest", wrappers = ["egress"], reason = "联网请求必须经过 egress" },
-    { name = "hyper", wrappers = ["reqwest", "hyper-util"], reason = "禁止绕过 HTTP 客户端" },
-    { name = "hyper-util", wrappers = ["reqwest"], reason = "禁止绕过 HTTP 客户端" },
+    { name = "hyper", wrappers = ["reqwest", "hyper-util", "hyper-tls"], reason = "禁止绕过 HTTP 客户端" },
+    { name = "hyper-util", wrappers = ["reqwest", "hyper-tls"], reason = "禁止绕过 HTTP 客户端" },
+    { name = "hyper-tls", wrappers = ["reqwest"], reason = "禁止绕过 HTTP 客户端" },
+    { name = "tokio-native-tls", wrappers = ["reqwest", "hyper-tls"], reason = "禁止直接建立 TLS 连接" },
+    { name = "native-tls", wrappers = ["reqwest", "hyper-tls", "tokio-native-tls"], reason = "禁止直接建立 TLS 连接" },
     { name = "socket2", wrappers = ["egress", "tokio", "hyper-util"], reason = "限制直接使用网络套接字" },
     { name = "ureq", wrappers = ["egress"], reason = "联网请求必须经过 egress" },
     { name = "curl", wrappers = ["egress"], reason = "联网请求必须经过 egress" },

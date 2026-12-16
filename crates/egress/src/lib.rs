@@ -1,2 +1,179 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 外发决策、联网请求和外发记录。
+//! 外发策略和唯一的内容发送入口。只在主进程按需创建 HTTP 客户端。
+mod consent;
+mod send;
+pub use consent::{Confirmations, Notice};
+pub use send::{Body, Item, Payload, Purpose, Response, send};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use store::egress::{self as db, Rule, Snapshot};
+use url::{Host, Url};
+
+pub type Result<T> = std::result::Result<T, &'static str>;
+const READ: &str = "无法读取外发设置";
+const INVALID: &str = "请填写不含凭据、查询参数和片段的 HTTP 或 HTTPS 地址";
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Auto,
+    #[default]
+    Manual,
+    Off,
+}
+
+impl Mode {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Manual => "manual",
+            Self::Off => "off",
+        }
+    }
+}
+
+#[derive(PartialEq, Eq, Debug)]
+pub enum Decision {
+    Allow,
+    AskUser,
+    Deny,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Policy {
+    pub endpoint: String,
+    pub global: Mode,
+    pub trusted: Vec<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Folder {
+    pub id: i64,
+    pub identity: String,
+    pub mode: Option<Mode>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Settings {
+    pub policy: Policy,
+    pub roots: Vec<Folder>,
+    #[serde(default)]
+    pub bypass: bool,
+}
+
+fn parse(value: &str) -> Result<Url> {
+    let url = Url::parse(value).map_err(|_| INVALID)?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || value.contains(['\\', '\n', '\t', '\r'])
+    {
+        return Err(INVALID);
+    }
+    Ok(url)
+}
+
+fn exempt(endpoint: &Url, trusted: &[String]) -> bool {
+    let local = match endpoint.host() {
+        Some(Host::Domain("localhost")) => true,
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    };
+    local || trusted.contains(&endpoint.origin().ascii_serialization())
+}
+
+pub fn decide(endpoint: &Url, global: Mode, root: Option<Mode>, trusted: &[String]) -> Decision {
+    if exempt(endpoint, trusted) {
+        return Decision::Allow;
+    }
+    match global.max(root.unwrap_or(global)) {
+        Mode::Auto => Decision::Allow,
+        Mode::Manual => Decision::AskUser,
+        Mode::Off => Decision::Deny,
+    }
+}
+
+impl Policy {
+    fn normalize(&mut self) -> Result<bool> {
+        for value in &mut self.trusted {
+            let address = parse(value.trim())?;
+            if address.path() != "/" {
+                return Err("可信地址只填协议、主机和端口，不含路径");
+            }
+            *value = address.origin().ascii_serialization();
+        }
+        self.trusted.sort();
+        self.trusted.dedup();
+        if self.endpoint.trim().is_empty() {
+            self.endpoint.clear();
+            self.global = Mode::Off;
+            return Ok(false);
+        }
+        let endpoint = parse(self.endpoint.trim())?;
+        self.endpoint = endpoint.to_string();
+        Ok(exempt(&endpoint, &self.trusted))
+    }
+}
+
+fn settings(snapshot: &Snapshot) -> Result<Settings> {
+    let mut policy: Policy = snapshot
+        .config
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|_| READ)?
+        .unwrap_or_default();
+    let bypass = policy.normalize()?;
+    let roots = snapshot
+        .roots
+        .iter()
+        .map(|rule| {
+            let mode = match rule.mode.as_str() {
+                "auto" => Some(Mode::Auto),
+                "manual" => Some(Mode::Manual),
+                "off" => Some(Mode::Off),
+                "inherit" => None,
+                _ => return Err(READ),
+            };
+            Ok(Folder {
+                id: rule.id,
+                identity: rule.identity.clone(),
+                mode,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(Settings {
+        policy,
+        roots,
+        bypass,
+    })
+}
+
+pub fn load(dir: &Path) -> Result<Settings> {
+    settings(&db::load(dir).map_err(|_| READ)?)
+}
+
+pub fn save(dir: &Path, mut edit: Settings) -> Result<Settings> {
+    edit.policy.normalize()?;
+    let rules = edit
+        .roots
+        .into_iter()
+        .map(|r| Rule {
+            id: r.id,
+            identity: r.identity,
+            mode: r.mode.map_or("inherit", Mode::code).into(),
+        })
+        .collect::<Vec<_>>();
+    let value = serde_json::to_string(&edit.policy).map_err(|_| READ)?;
+    db::save(dir, &value, &rules).map_err(|_| "保存失败，请重新打开外发设置核对目录")?;
+    load(dir)
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 主进程的外发配置与审计。文件夹身份包含卷、相对目录与添加时间，避免复用编号。
+use crate::writer::connect;
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(PartialEq, Eq)]
+pub struct Snapshot {
+    pub config: Option<String>,
+    pub roots: Vec<Rule>,
+}
+
+#[derive(PartialEq, Eq)]
+pub struct Rule {
+    pub id: i64,
+    pub identity: String,
+    pub mode: String,
+}
+
+fn read(db: &Connection) -> Result<Snapshot> {
+    let config = db
+        .query_row("SELECT value FROM meta WHERE key='egress'", [], |r| {
+            r.get(0)
+        })
+        .optional()?;
+    let mut stmt = db.prepare(
+        "SELECT r.id,v.uid,r.rel_path,r.added_at,r.egress FROM roots r
+         JOIN volumes v ON v.id=r.volume_id ORDER BY r.id",
+    )?;
+    let roots = stmt
+        .query_map([], |r| {
+            let mut hash = blake3::Hasher::new();
+            hash.update(r.get::<_, String>(1)?.as_bytes())
+                .update(&[0])
+                .update(r.get::<_, String>(2)?.as_bytes())
+                .update(&[0])
+                .update(&r.get::<_, i64>(3)?.to_le_bytes());
+            Ok(Rule {
+                id: r.get(0)?,
+                identity: hash.finalize().to_hex().to_string(),
+                mode: r.get(4)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Snapshot { config, roots })
+}
+
+pub fn load(dir: &Path) -> Result<Snapshot> {
+    let db = crate::Reader::open(dir)?;
+    read(&db.0)
+}
+
+pub fn save(dir: &Path, config: &str, rules: &[Rule]) -> Result<()> {
+    let mut db = connect(&dir.join("main.db"), false)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current = read(&tx)?;
+    for rule in rules {
+        ensure!(
+            current
+                .roots
+                .iter()
+                .any(|r| r.id == rule.id && r.identity == rule.identity),
+            "目录已变更"
+        );
+        tx.execute(
+            "UPDATE roots SET egress=?1 WHERE id=?2",
+            params![rule.mode, rule.id],
+        )?;
+    }
+    tx.execute(
+        "INSERT INTO meta(key,value) VALUES('egress',?1)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [config],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct FileCount {
+    /// 仅保留文件夹编号和文件编号，不落盘真实路径。
+    pub path: String,
+    pub chars: i64,
+    pub pages: u32,
+}
+
+#[derive(Serialize)]
+pub struct Record {
+    pub id: i64,
+    pub at: i64,
+    pub purpose: String,
+    pub endpoint: String,
+    pub mode: String,
+    pub files: Vec<FileCount>,
+    pub chars: i64,
+    pub ok: bool,
+}
+
+/// 确认期间可能更改了目录或策略。与检查同一事务预写失败记录，崩溃也可追溯。
+pub fn begin(
+    dir: &Path,
+    expected: &Snapshot,
+    purpose: &str,
+    origin: &str,
+    mode: &str,
+    files: &[FileCount],
+) -> Result<i64> {
+    let mut db = connect(&dir.join("main.db"), false)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    ensure!(&read(&tx)? == expected, "外发设置已变更");
+    let chars: i64 = files.iter().map(|f| f.chars).sum();
+    let id = tx.query_row(
+        "INSERT INTO egress_log(at,purpose,endpoint,mode,files,chars,ok)
+         VALUES(CAST(unixepoch('subsec')*1000 AS INTEGER),?1,?2,?3,?4,?5,0) RETURNING id",
+        params![purpose, origin, mode, serde_json::to_string(files)?, chars],
+        |r| r.get(0),
+    )?;
+    tx.commit()?;
+    Ok(id)
+}
+
+pub fn success(dir: &Path, id: i64) -> Result<()> {
+    let db = connect(&dir.join("main.db"), false)?;
+    ensure!(
+        db.execute("UPDATE egress_log SET ok=1 WHERE id=?1", [id])? == 1,
+        "外发记录不存在"
+    );
+    Ok(())
+}
+
+pub fn list(dir: &Path, before: Option<i64>) -> Result<Vec<Record>> {
+    let db = crate::Reader::open(dir)?;
+    let mut stmt = db.0.prepare(
+        "SELECT id,at,purpose,endpoint,mode,files,chars,ok
+        FROM egress_log WHERE id<?1 ORDER BY id DESC LIMIT 50",
+    )?;
+    let mut rows = stmt.query([before.unwrap_or(i64::MAX)])?;
+    let mut logs = Vec::new();
+    while let Some(r) = rows.next()? {
+        logs.push(Record {
+            id: r.get(0)?,
+            at: r.get(1)?,
+            purpose: r.get(2)?,
+            endpoint: r.get(3)?,
+            mode: r.get(4)?,
+            files: serde_json::from_str(&r.get::<_, String>(5)?)?,
+            chars: r.get(6)?,
+            ok: r.get(7)?,
+        });
+    }
+    Ok(logs)
+}

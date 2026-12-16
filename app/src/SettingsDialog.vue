@@ -3,9 +3,9 @@
 import icon from '../src-tauri/icons/icon.svg'
 import { onMounted, ref } from 'vue'
 import { backend, type Settings } from './backend'
-import { folderText as f, settingsText as t } from './messages'
+import { folderText as f, settingsText as t, privacyText } from './messages'
 
-const emit = defineEmits<{ warning: [message: string] }>()
+const emit = defineEmits<{ warning: [message: string], privacy: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const saving = ref(false)
 const message = ref('')
@@ -71,7 +71,9 @@ defineExpose({ show })
 
 <template>
   <dialog class="settings" ref="dialog" aria-labelledby="settings-heading">
-    <h2 id="settings-heading">{{ t.title }}</h2>
+    <div class="heading"><h2 id="settings-heading">{{ t.title }}</h2>
+      <button type="button" @click="emit('privacy')">{{ privacyText.title }} ›</button>
+    </div>
     <label class="switch">{{ t.background }}<input type="checkbox" v-model="draft.background" /></label>
     <label v-if="mac" class="switch dock">{{ t.hideDock }}<input type="checkbox" v-model="draft.hideDock" /></label>
     <div class="tray-style" role="group" :aria-label="mac ? t.menuIcon : t.trayIcon">
@@ -107,7 +109,8 @@ defineExpose({ show })
 
 <style scoped>
 .settings { width: min(440px, 92%); color: var(--ink); }
-.settings h2 { margin-bottom: 18px; }
+.heading { display: flex; align-items: center; justify-content: space-between; }
+.heading button { color: var(--green); font-size: 13px; }
 .settings label, .tray-style, .choice { display: flex; align-items: center; gap: 6px; }
 .switch, .tray-style { margin-top: 14px; justify-content: space-between; }
 .switch input { appearance: none; width: 33px; height: 19px; border-radius: 12px; background: var(--edge); padding: 3px; }

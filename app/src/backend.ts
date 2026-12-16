@@ -12,6 +12,21 @@ export type ProjectEdit =
 export type Settings = {
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, warning?: string
 }
+export type Mode = 'off' | 'manual' | 'auto'
+export type Privacy = {
+  policy: { global: Mode, endpoint: string, trusted: string[] }
+  roots: { id: number, identity: string, mode: Mode | null }[]
+  bypass: boolean
+}
+type Purpose = 'ocr' | 'chat' | 'embedding'
+export type Outbound = {
+  requestId: number, endpoint: string, purpose: Purpose, closed: boolean
+  files: { name: string, pages: number[], text: string | null }[]
+}
+export type Log = {
+  id: number, at: number, endpoint: string, purpose: Purpose, mode: Mode, ok: boolean
+  files: { path: string, pages: number, chars: number }[], chars: number
+}
 export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, partial: boolean, offline: boolean
 }
@@ -104,6 +119,15 @@ function core() {
 }
 
 export const backend = {
+  privacy: () => core().invoke<Privacy>('get_egress'),
+  savePrivacy: (edit: Privacy) => core().invoke<Privacy>('set_egress', { edit }),
+  history: (before?: number) => core().invoke<Log[]>('list_egress_log', { before }),
+  confirm: (requestId: number, allow: boolean) => core().invoke<boolean>('confirm_egress', { requestId, allow }),
+  approvals(receive: Channel<Outbound>['onmessage']) {
+    const onEvent = new (core().Channel)<Outbound>()
+    onEvent.onmessage = receive
+    return core().invoke<void>('watch_egress', { onEvent })
+  },
   settings: () => core().invoke<Settings>('get_settings'),
   saveSettings: (patch: Settings) => core().invoke<Settings>('set_settings', { patch }),
   catalog: (generation: number, failed: boolean, start: number) =>

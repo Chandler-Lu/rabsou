@@ -44,6 +44,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: 运行 Rust 测试
         run: cargo test --workspace --locked
+      - name: 验证关闭外发与禁止重定向
+        run: cargo test --locked -p egress tcp_external_address -- --ignored
       - name: 随机查询与全量核对比对
         run: cargo run --locked -p rabsou-cli -- selftest --queries 1000
       - name: 随机中断索引进程并验证恢复

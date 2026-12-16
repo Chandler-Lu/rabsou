@@ -168,3 +168,23 @@ export const settingsText = {
   hint: '兔搜运行时，按下组合键即可回到搜索框。',
   readFailed: '无法读取设置', saveFailed: '无法保存设置', saved: '设置已保存',
 }
+
+export const privacyText = {
+  title: '内容外发', logs: '外发记录', close: '关闭', settings: '返回设置',
+  endpoint: '外部 OCR 地址', placeholder: 'https://ocr.example.org/recognize',
+  modes: { off: '关闭', manual: '每次确认', auto: '自动发送' },
+  info: { off: '只允许本机和可信地址。', manual: '发送前列出文件和目标地址，由你确认。', auto: '允许将需要识别的页面自动发送到外部接口。' },
+  summary: { off: '外发关闭', manual: '外发需确认', auto: '自动外发' },
+  unknown: '外发设置', local: '仅本机', bypass: '本机或可信', global: '全局规则',
+  empty: '未设置接口时，文件内容留在本机。地址中请勿填写密钥。',
+  folders: '当前项目的文件夹', strict: '以较严格的规则为准。共享文件夹的规则对所有项目生效。',
+  inherit: '跟随全局', trusted: '可信地址', trustHint: '每行一个地址，只填协议、主机和端口。本机和可信地址始终允许发送，即使已关闭外发。',
+  noRecords: '暂无外发记录', more: '加载更早的记录', error: '无法读取外发设置，请重新打开', failed: '无法完成操作，请重试',
+  success: '成功', failure: '未成功', confirm: '确认发送内容', deny: '不发送', allow: '仅允许这一次',
+  purpose: { ocr: '图片识别', chat: '问答', embedding: '全文向量化' },
+  embedding: '向量服务会收到文件夹中的全文。请核对目标地址。',
+  counts: (pages: number, chars: number) => pages ? pages + ' 页' : chars + ' 字',
+  pages: (pages: number[]) => '第 ' + pages.map(n => n + 1).join('、') + ' 页',
+  once: '关闭或跳过本次确认后，这些内容不会发送。',
+  insecure: 'HTTP 连接未加密，请确认目标地址和网络环境。',
+}

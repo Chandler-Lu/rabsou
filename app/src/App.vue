@@ -10,6 +10,7 @@ import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
 import CatalogDialog from './CatalogDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
+import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
 import FilterDialog from './FilterDialog.vue'
 import { clearGroup, emptyFilters, type Filters } from './filters'
@@ -68,6 +69,7 @@ const projects = ref<InstanceType<typeof ProjectDialog>>()
 const active = computed(() => status.value?.projects.find(p => p.id === status.value?.projectId))
 const catalog = ref<InstanceType<typeof CatalogDialog>>()
 const settings = ref<InstanceType<typeof SettingsDialog>>()
+const privacy = ref<InstanceType<typeof PrivacyDialog>>()
 const counts = ref<Counts>([])
 const paused = ref(false)
 const indexing = computed(() => {
@@ -360,7 +362,7 @@ onUnmounted(() => {
           <svg viewBox="0 0 20 20"><path v-if="paused" d="M6 4l9 6-9 6Z"/><path v-else d="M7 4v12M13 4v12"/></svg>
         </button>
       </div>
-      <span class="local"><i></i>{{ t.local }}</span>
+      <PrivacyDialog ref="privacy" :status="status" @warning="notice = $event" />
       <span v-if="wake != null" class="startup" :title="t.wakeHint">{{ t.wake(wake) }}</span>
       <span v-else-if="startup != null" class="startup" :title="t.startupHint">{{ t.startup(startup) }}</span>
       <button class="show-settings" :aria-label="settingsText.title" :title="settingsText.title" @click="settings?.show()">
@@ -369,5 +371,5 @@ onUnmounted(() => {
     </footer>
   </main>
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused" />
-  <SettingsDialog ref="settings" @warning="notice = $event" />
+  <SettingsDialog ref="settings" @privacy="privacy?.show()" @warning="notice = $event" />
 </template>

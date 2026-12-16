@@ -15,6 +15,7 @@ tauri = { version = "=2.13.1", default-features = false, features = ["wry", "com
 global-hotkey = "=0.11.0"
 serde_json.workspace = true
 indexer.workspace = true
+egress = { path = "../../crates/egress" }
 serde.workspace = true
 search.workspace = true
 store.workspace = true

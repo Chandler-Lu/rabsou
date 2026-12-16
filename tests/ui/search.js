@@ -18,8 +18,18 @@ let completed = 0
 let snippetReads = 0
 let updateStatus
 let sendIndex
+let pushNotice
+const decisions = []
+let privacy = { policy: { endpoint: '', global: 'off', trusted: [] }, bypass: false,
+  roots: roots.map(({ id }) => ({ id, identity: 'test-' + id, mode: null })) }
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
+  if (command === 'get_egress') return structuredClone(privacy)
+  if (command === 'set_egress') return privacy = JSON.parse(JSON.stringify(args.edit))
+  if (command === 'list_egress_log') return [{ id: 1, at: 100000, purpose: 'ocr', mode: 'manual',
+    endpoint: 'https://mock.external.test', files: [{ path: '#2/#1', pages: 2, chars: 0 }], chars: 0, ok: true }]
+  if (command === 'watch_egress') { pushNotice = msg => args.onEvent.onmessage(msg); return }
+  if (command === 'confirm_egress') { decisions.push([args.requestId, args.allow]); return true }
   if (command === 'wake_ready') return 42
   if (command === 'input_ready') return 210
   if (command === 'get_settings') return { background: false, shortcut: '', trayStyle: 'color', hideDock: false }
@@ -627,4 +637,48 @@ window.checkDesktop = async () => {
   } finally {
     core.invoke = invoke
   }
+}
+
+window.checkPrivacy = async () => {
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const set = async (s, value, event = 'input') => {
+    el(s).value = value
+    el(s).dispatchEvent(new Event(event, { bubbles: true }))
+    await nextFrame()
+  }
+  const mode = () => el('.modes input:checked').value
+  const endpoint = 'https://mock.external.test/ocr'
+  await click('footer .local')
+  if (!el('.privacy').open || mode() !== 'off' || !el('.modes input').disabled) throw Error('默认外发规则错误')
+  await set('#ocr-address', endpoint)
+  if (mode() !== 'manual') throw Error('首次配置应逐次确认')
+  await click('.modes [value=auto]')
+  await set('.rule select', 'off', 'change')
+  await click('.privacy .primary')
+  if (privacy.policy.global !== 'auto' || privacy.roots[0].mode !== 'off' || !el('.local.automatic')) throw Error('保存失败')
+  await click('footer .local')
+  if (el('.rule select').value !== 'off') throw Error('目录规则丢失')
+  await set('#ocr-address', endpoint + '/new')
+  if (mode() !== 'manual') throw Error('新地址继承自动发送')
+  await click('.privacy .heading button')
+  if (!el('.privacy article').innerText.includes('2 页')) throw Error('外发记录不完整')
+  await click('.privacy .heading button')
+  await set('#ocr-address', '')
+  await click('.privacy .primary')
+  const notice = { endpoint, purpose: 'ocr', files: [{ name: '合成图片', pages: [1], text: null }] }
+  pushNotice({ ...notice, requestId: 1 })
+  pushNotice({ ...notice, requestId: 2, purpose: 'chat', files: [{ name: '合成段落', pages: [], text: '<img>资料' }] })
+  await nextFrame()
+  if (!el('.consent').open || !el('.consent').innerText.includes('第 2 页')) throw Error('缺少确认页码')
+  el('.consent').dispatchEvent(new Event('cancel', { cancelable: true }))
+  await nextFrame()
+  if (el('.consent img') || !el('.consent').innerText.includes('<img>资料')) throw Error('正文应按纯文本展示')
+  await click('.consent .primary')
+  pushNotice({ ...notice, requestId: 3 })
+  await nextFrame()
+  pushNotice({ ...notice, requestId: 3, closed: true })
+  await nextFrame()
+  if (el('.consent').open || JSON.stringify(decisions.slice(-2)) !== '[[1,false],[2,true]]') throw Error('请求串号或过期')
+  return { modes: 3, folders: privacy.roots.length, decisions: decisions.slice(-2), expired: true, audit: true }
 }
