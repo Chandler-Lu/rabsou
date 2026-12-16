@@ -261,6 +261,52 @@ mod tests {
     }
 
     #[test]
+    fn filters_apply_to_individual_copies_with_inclusive_bounds() {
+        let mut session = fixture();
+        session.files[1].root = 2;
+        session.files[1].name = "1.docx".into();
+        session.files[1].ext = "docx".into();
+        session.files[1].size = 2048;
+        session.files[1].mtime = 1_780_000_000_000;
+        for (index, (mut json, expected)) in [
+            (serde_json::json!({"rootIds":[1,2], "exts":[]}), vec![1, 2]),
+            (serde_json::json!({"rootIds":[2]}), vec![2]),
+            (serde_json::json!({"exts":["pdf","xlsx"]}), vec![1]),
+            (serde_json::json!({"sizeMax":0}), vec![1]),
+            (
+                serde_json::json!({"mtimeTo":1_779_999_999_999_i64}),
+                vec![1],
+            ),
+            (serde_json::json!({"rootIds":[1],"exts":["docx"]}), vec![]),
+            (
+                serde_json::json!({
+                    "rootIds":[2], "exts":["docx"], "sizeMin":2048, "sizeMax":2048,
+                    "mtimeFrom":1_780_000_000_000_i64, "mtimeTo":1_780_000_000_000_i64
+                }),
+                vec![2],
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            json["queryId"] = (index + 1).into();
+            json["text"] = "兔搜".into();
+            json["regex"] = false.into();
+            json["caseSensitive"] = false.into();
+            json["word"] = false.into();
+            let req = serde_json::from_value(json).unwrap();
+            let mut ids: Vec<_> = session
+                .search(&req)
+                .unwrap()
+                .iter()
+                .map(|h| h.file_id)
+                .collect();
+            ids.sort_unstable();
+            assert_eq!(ids, expected);
+        }
+    }
+
+    #[test]
     fn request_uses_flat_order_fields_and_reorders_only_the_latest_query() {
         let mut session = fixture();
         session.files[0].size = 20;

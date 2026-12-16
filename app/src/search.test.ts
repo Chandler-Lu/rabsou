@@ -3,6 +3,7 @@ import { effectScope } from 'vue'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { backend, percent, sizeLabel, type SearchEvent } from './backend'
 import { useSearch } from './search'
+import { emptyFilters } from './filters'
 
 let scope: ReturnType<typeof effectScope>
 beforeEach(() => {
@@ -36,6 +37,35 @@ test('组字期间不查，停止输入 150 毫秒后只查最后的词', async 
   await vi.advanceTimersByTimeAsync(1)
   expect(search).toHaveBeenCalledTimes(1)
   expect(search.mock.calls[0][0].text).toBe('兔搜')
+})
+
+test('筛选与组字共用防抖，删除文件夹后取消旧查询并保留其他条件', async () => {
+  const state = setup()
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  const cancel = vi.spyOn(backend, 'cancel').mockResolvedValue()
+  const roots = [1, 2].map(id => ({ id, label: '资料', excludes: [] }))
+  state.status.value = { ...state.status.value!, roots }
+  state.options.regex = true
+  state.query.value = '项目.*预算'
+  state.composing.value = true
+  state.filters.value = { ...emptyFilters(), roots: [2], types: 'pdf', min: '1', since: '2026-01-01' }
+  await vi.advanceTimersByTimeAsync(300)
+  expect(search).not.toHaveBeenCalled()
+  state.composing.value = false
+  await vi.advanceTimersByTimeAsync(150)
+  const [req, send] = search.mock.calls[0]
+  expect(req).toMatchObject({
+    regex: true, text: '项目.*预算', rootIds: [2], exts: ['pdf'],
+    mtimeFrom: new Date(2026, 0, 1).getTime(), sizeMin: 1048576,
+  })
+  state.status.value = { ...state.status.value!, roots: roots.slice(0, 1), generation: 2 }
+  expect(cancel).toHaveBeenCalledExactlyOnceWith(req.queryId)
+  send({ event: 'done', data: { elapsedMs: 123, total: 0, order: [], scores: [] } })
+  expect(state.elapsed.value).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(150)
+  expect(search).toHaveBeenCalledTimes(2)
+  expect(search.mock.calls[1][0]).toMatchObject({ rootIds: [], exts: ['pdf'], sizeMin: 1048576 })
+  expect(state.labels.value.map(f => f.group)).toEqual(['types', 'date', 'size'])
 })
 
 test('迟到的旧结果不会覆盖新查询，清空时丢弃未完成的批次', async () => {

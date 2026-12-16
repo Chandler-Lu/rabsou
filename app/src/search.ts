@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, triggerRef, watch } from 'vue'
 import { backend, type Hit, type Snippet, type SortOrder, type Status } from './backend'
+import { compileFilters, emptyFilters, filterLabels } from './filters'
+import { searchText as t } from './messages'
 
 export function useSearch() {
   const status = shallowRef<Status>()
   const query = ref('')
   const composing = ref(false)
+  const filters = shallowRef(emptyFilters())
+  const labels = computed(() => filterLabels(filters.value, status.value?.roots ?? []))
+  watch(status, value => {
+    const roots = filters.value.roots.filter(id => value?.roots.some(root => root.id === id))
+    if (roots.length !== filters.value.roots.length) filters.value = { ...filters.value, roots }
+  }, { flush: 'sync' })
   const options = reactive({ regex: false, word: false, caseSensitive: false, nameOnly: false })
   const hits = shallowRef<Hit[]>([])
   const order = shallowRef<SortOrder>({ sort: 'default', desc: true })
@@ -72,7 +80,7 @@ export function useSearch() {
     const byId = new Map(hits.value.map(hit => [hit.fileId, hit]))
     const rows = ids.map((id, i) => {
       const hit = byId.get(id)
-      if (!hit) throw new Error('结果已更新')
+      if (!hit) throw new Error(t.stale)
       return scores ? { ...hit, score: scores[i] } : hit
     })
     hits.value = rows
@@ -91,7 +99,7 @@ export function useSearch() {
       applyOrder(ids)
       order.value = next
     } catch {
-      if (sequence === queryId) problem.value = '排序失败，请重试'
+      if (sequence === queryId) problem.value = t.sortFailed
     } finally {
       if (sequence === queryId) sorting.value = false
     }
@@ -122,12 +130,17 @@ export function useSearch() {
     elapsed.value = undefined
     problem.value = ''
     if (!text || !status.value || (!status.value.indexed && !status.value.failed.length)) return
+    const filter = compileFilters(filters.value)
+    if (typeof filter === 'string') {
+      problem.value = filter
+      return
+    }
     const queryId = sequence
     pending.value = true
     timer = setTimeout(async () => {
       try {
         issued = queryId
-        await backend.search({ ...options, ...order.value, text, queryId }, message => {
+        await backend.search({ ...options, ...filter, ...order.value, text, queryId }, message => {
           if (sequence !== queryId || !pending.value) return
           if (message.event === 'started') {
             candidates.value = message.data.candidates
@@ -151,15 +164,15 @@ export function useSearch() {
         if (sequence !== queryId) return
         cancel()
         hits.value = []
-        problem.value = typeof error === 'string' ? error : '搜索失败，请重试'
+        problem.value = typeof error === 'string' ? error : t.searchFailed
       }
     }, 150)
   }
 
-  watch([query, options, status, composing], schedule, { flush: 'sync' })
+  watch([query, options, status, composing, filters], schedule, { flush: 'sync' })
   onScopeDispose(cancel)
   return {
-    status, query, composing, options, hits, elapsed, problem, pending, selected,
+    status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
     order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }
 }

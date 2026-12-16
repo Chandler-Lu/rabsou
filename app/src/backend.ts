@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { searchText as t } from './messages'
+
 export type Folder = { id: number, label: string, excludes: string[] }
 type Update = { event: 'ready', data: Status } | { event: 'failed', data: string }
 
@@ -28,7 +30,16 @@ export type Hit = {
 export type SortKey = 'default' | 'score' | 'size' | 'mtime' | 'type'
 export type SortOrder = { sort: SortKey, desc: boolean }
 
-export type Request = SortOrder & {
+export type FileFilter = {
+  rootIds: number[]
+  exts: string[]
+  mtimeFrom?: number
+  mtimeTo?: number
+  sizeMin?: number
+  sizeMax?: number
+}
+
+export type Request = SortOrder & FileFilter & {
   queryId: number
   text: string
   regex: boolean
@@ -61,7 +72,7 @@ declare global {
 }
 
 function core() {
-  if (!window.__TAURI__) throw new Error('请在兔搜桌面应用中打开')
+  if (!window.__TAURI__) throw new Error(t.desktop)
   return window.__TAURI__.core
 }
 
@@ -87,11 +98,6 @@ export const backend = {
     onEvent.onmessage = receive
     return core().invoke<void>('search', { req, onEvent })
   },
-}
-
-export const failureText: Record<string, string> = {
-  password: '需要密码', corrupt: '文件损坏', timeout: '解析超时', crashed: '解析进程异常',
-  unsupported: '不支持该格式或无法加载解析库', empty: '没有可检索的文字', io: '无法读取',
 }
 
 export function sizeLabel(bytes: number) {
