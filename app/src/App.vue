@@ -3,14 +3,14 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
-import { appName } from './messages'
+import { appName, regexHelp } from './messages'
 import { backend, failureText, percent, sizeLabel, type Folder, type SortKey } from './backend'
 import { useSearch } from './search'
 import './style.css'
 
 const {
   status, query, composing, options, hits, elapsed, problem, pending, selected,
-  order, sorting, reorder, bestScore,
+  order, sorting, reorder, bestScore, crossLine,
 } = useSearch()
 
 async function changeOrder(sort: SortKey, desc: boolean) {
@@ -46,6 +46,11 @@ const path = ref('')
 const notice = ref('')
 const shortcut = ref('⌘ F')
 const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
+
+function retryRegex(pattern: string) {
+  query.value = pattern
+  input.value?.focus()
+}
 
 function formatBadge(ext: string) {
   const labels: Record<string, string> = { docx: 'DOC', xlsx: 'XLS', pptx: 'PPT', markdown: 'MD' }
@@ -180,7 +185,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
 <template>
   <main>
     <header>
-      <div class="brand"><img :src="icon" width="34" height="34" alt="" /><h1>{{ appName }}</h1></div>
+      <img :src="icon" width="34" height="34" :alt="appName" />
       <div class="searchbox">
         <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         <input ref="input" v-model="query" :placeholder="prompt" :aria-label="prompt"
@@ -189,7 +194,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <kbd v-else>{{ shortcut }}</kbd>
       </div>
       <nav aria-label="搜索选项">
-        <label><input v-model="options.regex" type="checkbox" />正则表达式</label>
+        <label :title="regexHelp.hint"><input v-model="options.regex" type="checkbox" />正则表达式</label>
         <label><input v-model="options.word" type="checkbox" />全词</label>
         <label><input v-model="options.caseSensitive" type="checkbox" />区分大小写</label>
         <label title="只搜索文件名和扩展名，关闭正则后可用 * 和 ?"><input v-model="options.nameOnly" type="checkbox" />仅文件名</label>
@@ -255,7 +260,18 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       </template>
       <template v-else-if="problem"><h2>请修改搜索条件</h2><p>{{ problem }}</p></template>
       <template v-else-if="pending"><p>正在搜索…</p></template>
-      <template v-else-if="options.regex ? query : query.trim()"><h2>没有找到匹配的文件</h2><p>试试缩短关键词，或取消搜索选项。</p></template>
+      <template v-else-if="options.regex ? query : query.trim()">
+        <h2>没有找到匹配的文件</h2>
+        <template v-if="crossLine">
+          <p>{{ regexHelp.sameLine }}</p>
+          <div class="retry">
+            <button class="primary" @click="retryRegex(crossLine.ordered)">{{ regexHelp.ordered }}</button>
+            <button v-if="crossLine.either" class="secondary" @click="retryRegex(crossLine.either)">{{ regexHelp.either }}</button>
+          </div>
+        </template>
+        <p v-else-if="options.regex && !options.nameOnly">{{ regexHelp.noMatch }}</p>
+        <p v-else>试试缩短关键词，或取消搜索选项。</p>
+      </template>
       <template v-else>
         <img :src="folder" alt="" width="168" height="99" />
         <h2>可以搜索 {{ status.indexed }} 个文件了</h2>

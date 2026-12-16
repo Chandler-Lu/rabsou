@@ -109,6 +109,56 @@ test('仅有解析失败的文件时也能查询名称', async () => {
   expect(search.mock.calls[0][0]).toMatchObject({ nameOnly: true, text: '*.pdf' })
 })
 
+test('简单正则无结果时才提供跨行选项，不自动扩大搜索范围', async () => {
+  const state = setup()
+  const request = vi.spyOn(backend, 'search').mockResolvedValue()
+  state.options.regex = true
+  state.options.word = true
+  state.query.value = '项目.*预算'
+  await vi.advanceTimersByTimeAsync(150)
+  const [req, send] = request.mock.calls[0]
+  expect(req.text).toBe('项目.*预算')
+  expect(state.crossLine.value).toBeUndefined()
+  send({ event: 'done', data: { total: 0, order: [], scores: [], elapsedMs: 0 } })
+  const retry = state.crossLine.value!
+  expect(retry.ordered).toBe('(?s)项目.*预算')
+  expect(retry.either).toBe('(?s)项目.*预算|预算.*项目')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(request).toHaveBeenCalledOnce()
+  state.query.value = retry.either
+  expect(state.crossLine.value).toBeUndefined()
+  await vi.advanceTimersByTimeAsync(150)
+  expect(request.mock.calls[1][0]).toMatchObject({ text: retry.either, regex: true, word: true })
+})
+
+test('普通搜索、仅文件名、已有匹配或复杂表达式不提供跨行改写', async () => {
+  const state = setup()
+  vi.spyOn(backend, 'search').mockImplementation(async (_, send) => {
+    send({ event: 'done', data: { total: 0, order: [], scores: [], elapsedMs: 2 } })
+  })
+  state.query.value = '项目.*预算'
+  await vi.advanceTimersByTimeAsync(150)
+  expect(state.crossLine.value).toBeUndefined()
+  state.options.regex = true
+  state.options.nameOnly = true
+  await vi.advanceTimersByTimeAsync(150)
+  expect(state.crossLine.value).toBeUndefined()
+  state.options.nameOnly = false
+  for (const pattern of ['(?s)项目.*预算', '项目\\.*预算', '项目.*(预算|决算)', '项目.*预算.*报告', '项目[.*]预算']) {
+    state.query.value = pattern
+    await vi.advanceTimersByTimeAsync(150)
+    expect(state.crossLine.value).toBeUndefined()
+  }
+  state.query.value = '项目.*项目'
+  await vi.advanceTimersByTimeAsync(150)
+  expect(state.crossLine.value).toEqual({ ordered: '(?s)项目.*项目', either: '' })
+  state.hits.value = [{
+    fileId: 1, name: '项目.txt', dir: '', ext: 'txt', offline: false,
+    score: 1, nameHit: false, size: 40, mtime: 0, count: 1,
+  }]
+  expect(state.crossLine.value).toBeUndefined()
+})
+
 test('到达的批次只追加，完成和切换排序时按文件编号保持选中并保留最高分', async () => {
   const state = setup()
   const request = vi.spyOn(backend, 'search').mockResolvedValue()

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { backend, type Hit, type SortOrder, type Status } from './backend'
 
 export function useSearch() {
@@ -17,6 +17,16 @@ export function useSearch() {
   const selected = ref(0)
   let sequence = 0
   let timer: ReturnType<typeof setTimeout>
+
+  // 仅给两个普通词用 .* 连接的表达式提供建议，避免改写转义、分组或已有的模式开关。
+  const crossLine = computed(() => {
+    if (!options.regex || options.nameOnly || composing.value || elapsed.value == null || hits.value.length) return
+    const pair = /^([\p{L}\p{M}\p{N}_-]+)\.\*([\p{L}\p{M}\p{N}_-]+)$/u.exec(query.value)
+    if (!pair) return
+    const [, left, right] = pair
+    const ordered = '(?s)' + query.value
+    return { ordered, either: left === right ? '' : ordered + '|' + right + '.*' + left }
+  })
 
   // 批次只追加。完成时按编号一次重排，分数与最终编号一一对应。
   function applyOrder(ids: number[], scores?: number[]) {
@@ -90,5 +100,5 @@ export function useSearch() {
 
   watch([query, options, status, composing], schedule, { flush: 'sync' })
   onScopeDispose(cancel)
-  return { status, query, composing, options, hits, elapsed, problem, pending, selected, order, sorting, reorder, bestScore }
+  return { status, query, composing, options, hits, elapsed, problem, pending, selected, order, sorting, reorder, bestScore, crossLine }
 }

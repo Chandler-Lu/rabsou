@@ -108,6 +108,50 @@ fn each_group_can_match_either_field_but_never_across_a_boundary() -> Result<()>
 }
 
 #[test]
+fn regex_dot_crosses_lines_only_when_requested_and_never_joins_fields() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let engine = Engine::build(
+        tmp.path(),
+        ["项目年度预算", "项目\n明细\n预算", "预算\n项目", "预算"]
+            .into_iter()
+            .map(Input::plain),
+    )?;
+    let files = [
+        file(1, "同段.txt", Some(1)),
+        file(2, "分段.docx", Some(2)),
+        file(3, "倒序.pdf", Some(3)),
+        file(4, "项目.txt", Some(4)),
+    ];
+    let flags = Flags::default();
+    check(
+        &engine,
+        &files,
+        "项目 预算",
+        flags,
+        &[(1, 2, false), (2, 2, false), (3, 2, false), (4, 1, true)],
+    )?;
+    let regex = Flags {
+        regex: true,
+        ..flags
+    };
+    check(&engine, &files, "项目.*预算", regex, &[(1, 1, false)])?;
+    check(
+        &engine,
+        &files,
+        "(?s)项目.*预算",
+        regex,
+        &[(1, 1, false), (2, 1, false)],
+    )?;
+    check(
+        &engine,
+        &files,
+        "(?s)项目.*预算|预算.*项目",
+        regex,
+        &[(1, 1, false), (2, 1, false), (3, 1, false)],
+    )
+}
+
+#[test]
 fn wildcard_matches_the_whole_basename_and_never_reads_text() -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let engine = Engine::build(tmp.path(), [Input::plain("无关正文")])?;
