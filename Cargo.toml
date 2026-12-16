@@ -25,3 +25,6 @@ text = { path = "crates/text" }
 store = { path = "crates/store" }
 index = { path = "crates/index" }
 search = { path = "crates/search" }
+extract = { path = "crates/extract" }
+ipc = { path = "crates/ipc" }
+indexer = { path = "crates/indexer" }

@@ -14,3 +14,4 @@ search.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 text.workspace = true
+indexer.workspace = true

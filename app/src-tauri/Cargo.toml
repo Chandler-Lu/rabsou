@@ -12,3 +12,4 @@ tauri-build = "=2.8.1"
 
 [dependencies]
 tauri = { version = "=2.13.1", default-features = false, features = ["wry", "compression", "common-controls-v6"] }
+indexer.workspace = true

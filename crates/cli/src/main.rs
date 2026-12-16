@@ -5,6 +5,9 @@ mod selftest;
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
+    if let Some(code) = indexer::run_child() {
+        return code;
+    }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args == ["--version"] {
         println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
