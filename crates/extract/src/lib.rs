@@ -27,6 +27,7 @@ pub struct Extracted {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Failure {
+    Deferred,
     Password,
     Corrupt,
     Timeout,

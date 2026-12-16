@@ -116,7 +116,7 @@ fn main() -> ExitCode {
 /// 用真实扫描件和位图走一遍外部识别协议。识别服务的响应由本例构造。
 fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'static str> {
     use indexer::{Control, Monitor, MonitorEvent};
-    indexer::add_root(data, folder).unwrap();
+    let id = indexer::add_root(data, folder).unwrap();
     let mut monitor = Monitor::start_with_plan(
         data,
         store::egress::Plan {
@@ -127,6 +127,23 @@ fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'st
     )
     .unwrap();
     let mut control = monitor.take_sender().unwrap();
+    loop {
+        match monitor.next_event().unwrap() {
+            MonitorEvent::Recognize(_) => panic!("首轮扫描不应请求外部识别"),
+            MonitorEvent::Snapshot(report, _) => {
+                assert_eq!(report.ocr_pages, 0);
+                assert!(!report.needs_model);
+                assert_eq!(
+                    store::Reader::open(data).unwrap().deferred().unwrap()[&id],
+                    (1, 1)
+                );
+                println!("首轮待深度解析图片=1 扫描件=1 外发请求=0 模型提示=0");
+                break;
+            }
+            _ => {}
+        }
+    }
+    control.send(Control::Deep(vec![id])).unwrap();
     let mut jobs = vec![];
     loop {
         match monitor.next_event().unwrap() {

@@ -26,7 +26,7 @@ const EXTERNAL_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const QUIET: Duration = Duration::from_secs(2);
 type Key = (i64, String);
 type Hash = [u8; 32];
-type ParseKey = (Kind, Hash, Option<String>);
+type ParseKey = (Kind, Hash, Option<String>, bool);
 type Counts = BTreeMap<i64, (usize, usize)>;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -46,6 +46,7 @@ pub struct Report {
 #[derive(Default)]
 pub(crate) struct Scanner {
     pub plan: store::egress::Plan,
+    pub defer_new: bool,
     checked: BTreeMap<i64, Instant>,
     model: Option<String>,
     waiting: BTreeMap<Key, (Option<FileMeta>, Instant)>,
@@ -179,6 +180,7 @@ fn fingerprint(path: &Path) -> Result<Hash> {
 }
 
 struct Pending {
+    defer: bool,
     engine: Option<String>,
     meta: FileMeta,
     path: PathBuf,
@@ -244,8 +246,10 @@ impl Scanner {
         let mut needs_model = false;
         let mut retries = BTreeSet::new();
         let mut rescan = BTreeSet::new();
+        let mut deep = BTreeSet::new();
         for job in jobs {
             match job {
+                Control::Deep(roots) => deep.extend(roots.iter().copied()),
                 Control::Retry(id) => {
                     retries.insert(*id);
                 }
@@ -309,6 +313,7 @@ impl Scanner {
                 && !changed_roots
                 && !model_changed
                 && !rescan.contains(&root.id)
+                && !deep.contains(&root.id)
                 && retries.is_empty()
                 && self
                     .checked
@@ -344,17 +349,23 @@ impl Scanner {
                         .as_ref()
                         .and_then(|r| r.engine.as_ref())
                         .is_some_and(|s| s.starts_with("ppocrv6-") && s != local.engine());
-                let retry = change_model
+                let requested = previous.as_ref().is_some_and(|row| {
+                    retries.contains(&row.id)
+                        || (deep.contains(&root.id)
+                            && (row.failed || row.partial || row.pending_ocr))
+                });
+                let retry = requested
+                    || change_model
                     || (pending_model && local.ready)
-                    || rescan.contains(&root.id)
-                    || previous
-                        .as_ref()
-                        .is_some_and(|row| row.failed && retries.contains(&row.id));
+                    || rescan.contains(&root.id);
                 let unchanged = previous.as_ref().is_some_and(|row| {
                     (row.size, row.mtime, row.ctime) == (meta.size, meta.mtime, meta.ctime)
                 });
-                let explicit = rescan.contains(&root.id)
-                    || previous.as_ref().is_some_and(|v| retries.contains(&v.id));
+                let explicit = rescan.contains(&root.id) || requested;
+                let defer = self.defer_new
+                    && visual
+                    && !requested
+                    && !(unchanged && (pending_model || change_model));
                 if !retry
                     && previous.is_some_and(|row| {
                         (row.size, row.mtime, row.ctime) == (meta.size, meta.mtime, meta.ctime)
@@ -368,6 +379,7 @@ impl Scanner {
                     changes.push((
                         kind,
                         Pending {
+                            defer,
                             // 切换服务、首次安装本地模型均不回传存量文档。
                             engine: if unchanged && !explicit {
                                 None
@@ -450,15 +462,16 @@ impl Scanner {
             gate.wait();
             match fingerprint(&item.path) {
                 Ok(hash) => groups
-                    .entry((kind, hash, item.engine.clone()))
+                    .entry((kind, hash, item.engine.clone(), item.defer))
                     .or_default()
                     .push(item),
                 Err(_) => errors.push(item),
             }
         }
+        let mut deferred_images = Vec::new();
         let mut cached = Vec::new();
         let mut fresh = Vec::new();
-        for ((kind, hash, engine), files) in groups {
+        for ((kind, hash, engine, defer), files) in groups {
             let whole = kind == Kind::Pdf && engine.is_some() && self.plan.whole;
             let mut found = if whole {
                 None
@@ -472,15 +485,23 @@ impl Scanner {
                 );
                 found = db.cached(&hash, &parser, kind.version())?;
             }
-            if let Some(found) = found {
+            if let Some(found) = found.filter(|(_, partial)| {
+                !*partial || !files.iter().any(|f| deep.contains(&f.meta.root))
+            }) {
                 cached.push((found, files));
+            } else if kind == Kind::Image && defer {
+                deferred_images.extend(files);
             } else {
-                fresh.push(((kind, hash, engine), files));
+                fresh.push(((kind, hash, engine, defer), files));
             }
         }
         drop(db);
         let mut scans = Vec::new();
         writer.transaction(|batch| {
+            for item in deferred_images {
+                item.save(batch, Err(Failure::Deferred), 0)?;
+                advance(item.meta.root)?;
+            }
             for item in errors {
                 item.save(batch, Err(Failure::Io), 0)?;
                 advance(item.meta.root)?;
@@ -505,7 +526,7 @@ impl Scanner {
         // 慢速识别不能占用写事务。每页缓存可独立恢复，正文和文件关联同时提交。
         for (index, mut doc, attempts) in scans {
             gate.wait();
-            let ((kind, hash, engine), files) = &fresh[index];
+            let ((kind, hash, engine, _), files) = &fresh[index];
             let mut external = None;
             if let Some(engine) = engine {
                 let rules = store::egress::load(data)?.roots;
@@ -638,11 +659,26 @@ fn parse_groups(
             })
         });
         for row in rx {
-            let ((kind, hash, engine), files) = &groups[row.id];
+            let ((kind, hash, engine, defer), files) = &groups[row.id];
             report.parsed += 1;
             // 正文必须来自计算哈希时的那一版，避免把改写中的文件错挂到旧哈希。
             let result = match row.result {
                 Ok(_) if fingerprint(&files[0].path).ok() != Some(*hash) => Err(Failure::Io),
+                Ok(mut doc) if *defer && doc.pages.iter().any(|page| page.needs_ocr) => {
+                    // 混合 PDF 先提供可直接检索的正文。单独缓存，不能覆盖已识别的版本。
+                    if doc.document.text.trim().is_empty() {
+                        Err(Failure::Deferred)
+                    } else {
+                        doc.document.partial = true;
+                        let id = batch.put(Input {
+                            hash: *hash,
+                            parser: "pdf@deferred",
+                            version: kind.version(),
+                            document: doc.document,
+                        })?;
+                        Ok((id, true))
+                    }
+                }
                 Ok(doc)
                     if (whole && *kind == Kind::Pdf && engine.is_some())
                         || doc.pages.iter().any(|page| page.needs_ocr) =>

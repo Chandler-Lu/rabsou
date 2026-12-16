@@ -39,6 +39,7 @@ pub enum Control {
     Plan(store::egress::Plan),
     Recognized(Option<Vec<Vec<text::OcrLine>>>),
     Retry(i64),
+    Deep(Vec<i64>),
     Rescan(i64),
     Pause(bool),
 }
@@ -189,6 +190,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     let gate = Arc::new(Gate::default());
     let projects = matches!(mode, Mode::Projects(_));
     if let Mode::Projects(plan) = mode {
+        scanner.defer_new = true;
         scanner.plan = plan;
     }
     if projects {

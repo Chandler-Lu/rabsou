@@ -25,6 +25,8 @@ pub struct Status {
 
 #[derive(Clone, Serialize)]
 pub struct Folder {
+    pub images: usize,
+    pub scans: usize,
     pub id: i64,
     pub label: String,
     pub path: String,
@@ -99,6 +101,7 @@ impl Session {
         let projects = db.projects().map_err(|_| "无法读取项目")?;
         let current = projects.current();
         let mut roots = Vec::new();
+        let deferred = db.deferred().map_err(|_| "无法读取待识别文件")?;
         let mut locations = std::collections::BTreeMap::new();
         for root in db.roots().map_err(|_| "无法读取文件夹")? {
             if !current.is_some_and(|p| p.roots.contains(&root.id)) {
@@ -113,7 +116,10 @@ impl Session {
                 .filter(|s| !s.is_empty())
                 .unwrap_or(&root.label)
                 .to_owned();
+            let (images, scans) = deferred.get(&root.id).copied().unwrap_or_default();
             roots.push(Folder {
+                images,
+                scans,
                 id: root.id,
                 label,
                 path: path.to_string_lossy().into_owned(),

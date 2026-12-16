@@ -103,6 +103,22 @@ function focusSearch() {
 const stopped = ref(false)
 const notice = ref('')
 const needsModel = ref(false)
+const deepBusy = ref(false)
+const dismissed = ref(new Set<string>())
+const pendingFolders = computed(() => (status.value?.roots ?? []).filter(root => !root.offline && (root.images || root.scans)))
+const waiting = computed(() => pendingFolders.value.filter(root => !dismissed.value.has([root.id, root.images, root.scans].join('/'))))
+const waitingText = computed(() => f.deepCount(waiting.value.reduce((n, r) => n + (r.images || 0), 0),
+  waiting.value.reduce((n, r) => n + (r.scans || 0), 0)))
+async function deep(allow: boolean) {
+  if (!status.value || deepBusy.value) return
+  const folders = waiting.value
+  deepBusy.value = true
+  try {
+    if (allow) await backend.deep(status.value.generation, folders.map(r => r.id))
+    for (const r of folders) dismissed.value.add([r.id, r.images, r.scans].join('/'))
+  } catch (e) { notice.value = typeof e === 'string' ? e : f.controlFailed }
+  finally { deepBusy.value = false }
+}
 const shortcut = ref('⌘ F')
 const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
 
@@ -250,6 +266,11 @@ onUnmounted(() => {
 
     <aside v-if="notice" role="alert">{{ notice }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
     <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
+    <aside v-if="waiting.length && !indexing.running" class="deep-prompt" role="status">
+      <div><strong>{{ f.deepQuestion }}</strong><span>{{ waitingText }} · {{ f.deepHint }}</span></div>
+      <button :disabled="deepBusy" @click="deep(false)">{{ f.later }}</button>
+      <button class="primary" :disabled="deepBusy || paused" @click="deep(true)">{{ f.deep }}</button>
+    </aside>
     <aside v-if="needsModel" role="status">{{ modelText.pending }}<button @click="settings?.models()">{{ modelText.manage }}</button></aside>
     <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
     <section v-if="hits.length" class="results" :aria-label="t.results">
@@ -334,8 +355,8 @@ onUnmounted(() => {
         <button class="primary" :disabled="!status" @click="projects?.show('new')">{{ f.create }}</button>
       </template>
       <template v-else-if="!status.indexed && (!status.failed.length || !query)">
-        <h2>{{ status.failed.length ? f.failed : status.roots.length ? f.empty : f.noFolders }}</h2>
-        <p>{{ status.failed.length ? f.failedHint : f.emptyHint }}</p>
+        <h2>{{ pendingFolders.length ? f.pendingTitle : status.failed.length ? f.failed : status.roots.length ? f.empty : f.noFolders }}</h2>
+        <p>{{ pendingFolders.length ? f.pendingHint : status.failed.length ? f.failedHint : f.emptyHint }}</p>
         <button class="primary" @click="projects?.show('add')">{{ f.add }}</button>
       </template>
       <template v-else-if="problem"><h2>{{ t.invalid }}</h2><p>{{ problem }}</p></template>

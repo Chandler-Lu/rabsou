@@ -156,6 +156,7 @@ pub struct ScanFile {
     pub ctime: i64,
     pub version: Option<u32>,
     pub failed: bool,
+    pub partial: bool,
     pub pending_ocr: bool,
     pub engine: Option<String>,
 }
@@ -164,9 +165,9 @@ impl Reader {
     /// 周期扫描只需文件时间和解析状态，避免加载全部显示名称、扩展名与失败原因。
     pub fn scan_files(&self) -> Result<std::collections::BTreeMap<(i64, String), ScanFile>> {
         let mut stmt = self.0.prepare(
-            "SELECT f.root_id,f.rel_path,f.id,f.size,f.mtime,f.ctime,t.parser_version,f.status='failed',
+            "SELECT f.root_id,f.rel_path,f.id,f.size,f.mtime,f.ctime,t.parser_version,f.status IN ('failed','skipped'),
              COALESCE(t.flags & 2 != 0,f.reason='unsupported' AND f.attempts=0,0),
-             CASE WHEN instr(t.parser,'@')>0 THEN substr(t.parser,instr(t.parser,'@')+1) END
+             CASE WHEN instr(t.parser,'@')>0 THEN substr(t.parser,instr(t.parser,'@')+1) END, f.status='partial'
              FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.root_id,f.rel_path")?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -180,6 +181,7 @@ impl Reader {
                     failed: r.get(7)?,
                     pending_ocr: r.get(8)?,
                     engine: r.get(9)?,
+                    partial: r.get(10)?,
                 },
             ))
         })?;
@@ -189,6 +191,23 @@ impl Reader {
             files.insert(key, file);
         }
         Ok(files)
+    }
+
+    /// 只有首轮主动跳过的文件进入提示。已请求深度解析但缺模型的文件由模型提示接管。
+    pub fn deferred(&self) -> Result<std::collections::BTreeMap<i64, (usize, usize)>> {
+        let mut stmt=self.0.prepare("SELECT f.root_id,sum(f.ext!='pdf'),sum(f.ext='pdf') FROM files f
+            LEFT JOIN texts t ON t.id=f.text_id WHERE f.status='skipped' OR t.parser='pdf@deferred' GROUP BY f.root_id")?;
+        Ok(stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    (
+                        row.get::<_, u32>(1)? as usize,
+                        row.get::<_, u32>(2)? as usize,
+                    ),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn index_counts(&self) -> Result<(usize, usize)> {
@@ -319,6 +338,7 @@ impl Batch<'_> {
     ) -> Result<()> {
         let (text_id, status, reason) = match result {
             Ok((id, partial)) => (Some(id), if partial { "partial" } else { "ok" }, None),
+            Err("deferred") => (None, "skipped", Some("deferred")),
             Err(reason) => (None, "failed", Some(reason)),
         };
         let ext = name

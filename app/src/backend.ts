@@ -2,6 +2,7 @@
 import { searchText as t } from './messages'
 
 export type Folder = {
+  images?: number, scans?: number
   kind?: 'internal' | 'removable' | 'network'
   id: number, label: string, path: string, excludes: string[], shared: boolean, offline: boolean
 }
@@ -150,6 +151,7 @@ export const backend = {
     core().invoke<CatalogItem[]>('list_files', { generation, failed, start }),
   retry: (generation: number, fileId: number) => core().invoke<void>('retry_file', { generation, fileId }),
   pause: (value: boolean) => core().invoke<void>(value ? 'pause_index' : 'resume_index'),
+  deep: (generation: number, rootIds: number[]) => core().invoke<void>('deep_parse', { generation, rootIds }),
   rescan: (rootId: number) => core().invoke<void>('rescan', { rootId }),
   wake: () => core().invoke<number | null>('wake_ready'),
   ready: () => core().invoke<number>('input_ready'),

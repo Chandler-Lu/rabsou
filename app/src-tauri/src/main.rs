@@ -309,6 +309,28 @@ fn resume_index(state: State<'_, Desktop>) -> Result<(), &'static str> {
 }
 
 #[tauri::command]
+fn deep_parse(
+    state: State<'_, Desktop>,
+    generation: u64,
+    root_ids: Vec<i64>,
+) -> Result<(), &'static str> {
+    let current = state.session()?;
+    if current.status.generation != generation
+        || root_ids.is_empty()
+        || root_ids.iter().any(|id| {
+            !current
+                .status
+                .roots
+                .iter()
+                .any(|r| r.id == *id && !r.offline)
+        })
+    {
+        return Err("文件夹已变更或离线，请重新选择");
+    }
+    control(&state, indexer::Control::Deep(root_ids))
+}
+
+#[tauri::command]
 fn rescan(state: State<'_, Desktop>, root_id: i64) -> Result<(), &'static str> {
     if !state
         .session()?
@@ -588,6 +610,7 @@ fn main() -> std::process::ExitCode {
             pause_index,
             resume_index,
             rescan,
+            deep_parse,
             update_root,
             search,
             cancel_search,

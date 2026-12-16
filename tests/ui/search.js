@@ -820,3 +820,39 @@ window.checkProviders = async () => {
     return { keysSeparate: true, manual: true, wholePdf: true }
   } finally { core.invoke = original }
 }
+
+window.checkDepth = async () => {
+  const core = window.__TAURI__.core
+  const invoke = core.invoke
+  const el = selector => document.querySelector(selector)
+  const requests = []
+  const folders = roots.map((r, i) => ({ ...r, images: i === 0 ? 4 : 0, scans: i === 1 ? 2 : 0 }))
+  const ready = { ...statusFixture, generation: 11, roots: folders }
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'deep_parse') return requests.push(args.rootIds.join(','))
+    return invoke(cmd, args)
+  }
+  try {
+    updateStatus({ ...ready, indexing: true })
+    await nextFrame()
+    if (el('.deep-prompt')) throw Error('首轮未完成')
+    updateStatus(ready)
+    await nextFrame()
+    const label = el('.deep-prompt').innerText
+    if (!label.includes('4 张图片') || !label.includes('2 份')) throw Error('待识别数量错误')
+    el('.deep-prompt button').click()
+    await nextFrame()
+    if (el('.deep-prompt') || requests.length) throw Error('稍后不应发起任务')
+    el('.folder').click()
+    await nextFrame()
+    document.querySelectorAll('.retry-folder')[1].click()
+    await nextFrame()
+    if (requests[0] !== '2') throw Error('文件夹重试范围错误')
+    updateStatus({ ...ready, roots: [{ ...folders[0], images: 5 }, { ...folders[1], scans: 3 }, { ...folders[2], offline: true, scans: 1 }] })
+    await nextFrame()
+    el('.deep-prompt .primary').click()
+    await nextFrame()
+    if (requests[1] !== '1,2' || el('.deep-prompt')) throw Error('深度解析范围错误')
+    return { skipped: true, retry: requests[0], confirmed: requests[1] }
+  } finally { core.invoke = invoke }
+}

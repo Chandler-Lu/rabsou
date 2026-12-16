@@ -27,7 +27,7 @@ export const filterText = {
 }
 
 export const failureText: Record<string, string> = {
-  password: '需要密码', corrupt: '文件损坏', timeout: '解析超时', crashed: '解析进程异常',
+  deferred: '待深度解析', password: '需要密码', corrupt: '文件损坏', timeout: '解析超时', crashed: '解析进程异常',
   unsupported: '不支持该格式或无法加载解析库', empty: '没有可检索的文字', io: '无法读取',
 }
 
@@ -115,6 +115,12 @@ export const folderText = {
   controlFailed: '操作失败，请稍后重试', retrying: '重试中…', allDone: '没有未索引文件',
   list: '已索引的文件', listError: '无法读取文件清单', listEmpty: '还没有已索引文件',
   partialFile: '部分正文', next: '下一页', prev: '上一页',
+  deep: '深度解析', later: '稍后', retryFolder: '一键重试', queued: '已提交重试',
+  retryHint: '重试此文件夹中未完成的文件，包括图片和扫描页，已完成的内容会保留。',
+  deepHint: '按当前 OCR 和外发设置处理，云端服务可能收费。',
+  deepCount: (images: number, scans: number) => [images ? images + ' 张图片' : '', scans ? scans + ' 份含扫描页的 PDF' : ''].filter(Boolean).join('、'),
+  deepQuestion: '首轮索引完成，是否深度解析？', pendingTitle: '还有文件等待深度解析',
+  pendingHint: '可在项目的文件夹列表中点击“一键重试”，识别图片和扫描页中的文字。',
   removable: '移动硬盘', network: '网络盘',
   externalHint: '重新连接时自动核对，以后每 30 分钟检查一次。也可以立即重扫。',
   indexing: '正在建立索引',

@@ -270,6 +270,18 @@ fn external() {
     )
     .unwrap();
     let mut control = monitor.take_sender().unwrap();
+    loop {
+        match monitor.next_event().unwrap() {
+            MonitorEvent::Recognize(_) => panic!("初次扫描不应外发"),
+            MonitorEvent::Snapshot(report, _) => {
+                assert!(!report.needs_model && report.ocr_pages == 0);
+                assert_eq!(open(&data).status.roots[0].images, 1);
+                break;
+            }
+            _ => {}
+        }
+    }
+    control.send(Control::Deep(vec![id])).unwrap();
     let mut requests = 0;
     for turn in 0..2 {
         if turn == 1 {
