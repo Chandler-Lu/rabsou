@@ -15,6 +15,7 @@ export type Status = {
 export type Hit = {
   fileId: number
   name: string
+  ext: string
   dir: string
   size: number
   mtime: number
@@ -76,7 +77,7 @@ export const backend = {
 
 export const failureText: Record<string, string> = {
   password: '需要密码', corrupt: '文件损坏', timeout: '解析超时', crashed: '解析进程异常',
-  unsupported: '无法加载 PDF 解析库', empty: '没有可检索的文字', io: '无法读取',
+  unsupported: '不支持该格式或无法加载解析库', empty: '没有可检索的文字', io: '无法读取',
 }
 
 export function sizeLabel(bytes: number) {

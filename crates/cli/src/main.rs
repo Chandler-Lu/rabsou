@@ -18,7 +18,7 @@ fn main() -> ExitCode {
     }
     let Some(options) = Options::parse(args) else {
         eprintln!(
-            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | selftest [--queries <正整数>] | samples <目录>)"
+            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录>)"
         );
         return ExitCode::from(2);
     };
@@ -32,6 +32,7 @@ fn main() -> ExitCode {
                 }
             };
         }
+        Command::Extract(path, spans) => return extract(path, spans, options.json),
         Command::Samples(root) => return samples::run(&root, options.json),
         Command::Selftest(queries) => queries,
     };
@@ -64,7 +65,34 @@ fn main() -> ExitCode {
     }
 }
 
+fn extract(path: PathBuf, spans: bool, json: bool) -> ExitCode {
+    match indexer::extract_file(path) {
+        Ok(file) => {
+            let doc = file.document;
+            if spans {
+                println!("{}", serde_json::to_string(&doc).unwrap());
+            } else if json {
+                println!(
+                    "{}",
+                    serde_json::json!({"text": doc.text, "partial": doc.partial})
+                );
+            } else {
+                print!("{}", doc.text);
+            }
+            ExitCode::SUCCESS
+        }
+        Err(reason) => {
+            eprintln!(
+                "提取失败（{}）",
+                serde_json::to_value(reason).unwrap().as_str().unwrap()
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
 enum Command {
+    Extract(PathBuf, bool),
     Selftest(usize),
     Samples(PathBuf),
     Catalog(Operation),
@@ -115,12 +143,22 @@ impl Options {
                     command = Some(Command::Catalog(Operation::Index(true)))
                 }
                 "selftest" if command.is_none() => command = Some(Command::Selftest(1000)),
-                "samples" if command.is_none() => {
+                "samples" | "extract" if command.is_none() => {
                     let path = args.next()?;
                     if path.is_empty() || path.to_string_lossy().starts_with("--") {
                         return None;
                     }
-                    command = Some(Command::Samples(path.into()));
+                    command = Some(if arg == "extract" {
+                        Command::Extract(path.into(), false)
+                    } else {
+                        Command::Samples(path.into())
+                    });
+                }
+                "--spans" => {
+                    let Some(Command::Extract(_, spans @ false)) = &mut command else {
+                        return None;
+                    };
+                    *spans = true;
                 }
                 "--queries"
                     if matches!(command, Some(Command::Selftest(_))) && queries.is_none() =>

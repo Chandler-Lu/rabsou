@@ -26,6 +26,11 @@ const notice = ref('')
 const shortcut = ref('⌘ F')
 const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
 
+function formatBadge(ext: string) {
+  const labels: Record<string, string> = { docx: 'DOC', xlsx: 'XLS', pptx: 'PPT', markdown: 'MD' }
+  return labels[ext] ?? (ext && ext.length <= 3 ? ext.toUpperCase() : 'TXT')
+}
+
 async function build(directory: string) {
   if (!directory || busy.value) return
   dialog.value?.close()
@@ -157,7 +162,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       <div class="brand"><img :src="icon" width="34" height="34" alt="" /><h1>{{ appName }}</h1></div>
       <div class="searchbox">
         <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        <input ref="input" v-model="query" placeholder="搜索 PDF 正文" aria-label="搜索 PDF 正文"
+        <input ref="input" v-model="query" placeholder="搜索文件正文" aria-label="搜索文件正文"
           spellcheck="false" autocomplete="off" @compositionstart="composing = true" @compositionend="composing = false" />
         <button v-if="query" class="clear" aria-label="清空搜索" @click="query = ''; input?.focus()">×</button>
         <kbd v-else>{{ shortcut }}</kbd>
@@ -178,13 +183,13 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
     <aside v-if="status?.offline" role="status">{{ status.offline }} 个文件夹暂时无法读取，仍可检索上次保存的内容。</aside>
     <section v-if="hits.length" class="results" aria-label="搜索结果">
       <div class="summary" role="status">
-        找到 {{ hits.length }} 份 PDF <span v-if="elapsed != null">用时 {{ elapsed }} 毫秒</span>
+        找到 {{ hits.length }} 个文件 <span v-if="elapsed != null">用时 {{ elapsed }} 毫秒</span>
         <span>按匹配度排序</span>
       </div>
       <div class="scroll">
         <button v-for="(hit, i) of hits" :key="hit.fileId" class="result" :class="{ current: selected === i }"
           :aria-current="selected === i" @click="open(i)" @focus="selected = i">
-          <svg class="pdf" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="5" y="28">PDF</text></svg>
+          <svg class="file-icon" :class="hit.ext" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
           <div class="details"><strong>{{ hit.name }}</strong><span :title="hit.dir">{{ hit.dir }}</span></div>
           <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
           <div class="details rank" title="本次得分除以最高得分，只能在本次搜索中比较">
@@ -201,20 +206,20 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       <template v-else-if="!status">
         <img :src="folder" alt="" width="215" height="127" />
         <h2>从一个文件夹开始</h2>
-        <p>PDF 索引保存在本机，文件变化时自动更新。</p>
+        <p>支持 PDF、DOCX、XLSX、PPTX、文本和代码。索引保存在本机。</p>
         <button class="primary" @click="choose">选择文件夹</button>
       </template>
       <template v-else-if="!status.indexed">
-        <h2>{{ status.failed.length ? '没有可检索的 PDF' : '文件夹里没有 PDF' }}</h2>
-        <p>{{ status.failed.length ? '点击底部的未索引数量，查看每份文件的失败原因。' : '可以放入 PDF，或再添加一个文件夹。' }}</p>
+        <h2>{{ status.failed.length ? '没有可检索的文件' : '文件夹里没有支持的文件' }}</h2>
+        <p>{{ status.failed.length ? '点击底部的未索引数量，查看每份文件的失败原因。' : '可以放入文档、文本或代码，或再添加一个文件夹。' }}</p>
         <button class="primary" :disabled="busy" @click="choose">添加文件夹</button>
       </template>
       <template v-else-if="problem"><h2>请修改搜索条件</h2><p>{{ problem }}</p></template>
       <template v-else-if="pending"><p>正在搜索…</p></template>
-      <template v-else-if="query.trim()"><h2>没有找到匹配的 PDF</h2><p>试试缩短关键词，或取消搜索选项。</p></template>
+      <template v-else-if="query.trim()"><h2>没有找到匹配的文件</h2><p>试试缩短关键词，或取消搜索选项。</p></template>
       <template v-else>
         <img :src="folder" alt="" width="168" height="99" />
-        <h2>可以搜索 {{ status.indexed }} 份 PDF 了</h2>
+        <h2>可以搜索 {{ status.indexed }} 个文件 了</h2>
         <p>用空格分隔多个关键词，或用双引号搜索短语。</p>
       </template>
     </section>
@@ -259,7 +264,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
     </template>
   </dialog>
   <dialog ref="failures">
-    <h2>未索引的 PDF</h2>
+    <h2>未索引的文件</h2>
     <ul><li v-for="[id, code] in status?.failed" :key="id">编号 {{ id }}　{{ failureText[code] ?? '解析失败' }}</li></ul>
     <button class="primary" @click="failures?.close()">关闭</button>
   </dialog>

@@ -11,7 +11,7 @@ pub use folder::{FileRecord, build_folder, files};
 mod pool;
 mod samples;
 use extract::PdfParser;
-pub use extract::{Extracted, Failure};
+pub use extract::{Extracted, Failure, Kind};
 pub use pool::Pool;
 pub use samples::{Sample, samples};
 use serde::{Deserialize, Serialize};
@@ -53,6 +53,7 @@ impl Drop for Process {
 enum Request {
     Initialize(PathBuf),
     Samples(PathBuf),
+    Extract(PathBuf),
     Recover(PathBuf),
     Index { data: PathBuf, watch: bool },
 }
@@ -90,6 +91,11 @@ fn initialize(data: &std::path::Path) -> io::Result<()> {
     run_job(Request::Initialize(data.to_owned()))
 }
 
+/// 单文件提取也走同一组子进程和超时限制，不创建索引库。
+pub fn extract_file(path: PathBuf) -> Result<Extracted, Failure> {
+    run_job(Request::Extract(path)).map_err(|_| Failure::Io)?
+}
+
 fn worker() -> io::Result<()> {
     match ipc::receive(&mut io::stdin().lock())? {
         Request::Initialize(data) => {
@@ -102,6 +108,9 @@ fn worker() -> io::Result<()> {
             ipc::send(&mut io::stdout().lock(), &(pending, replayed))
         }
         Request::Index { data, watch } => watch::run(&data, watch).map_err(io::Error::other),
+        Request::Extract(path) => Pool::default().run(&[path], |out| {
+            ipc::send(&mut io::stdout().lock(), &out.result)
+        }),
         Request::Samples(root) => {
             let rows = samples::collect(&root)?;
             ipc::send(&mut io::stdout().lock(), &rows)
@@ -136,23 +145,21 @@ fn parser() -> io::Result<()> {
     let mut pdf = None;
     loop {
         let path: PathBuf = ipc::receive(&mut input)?;
-        let result = if !path
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
-        {
-            Err(Failure::Unsupported)
-        } else if !path.is_file() {
-            Err(Failure::Io)
-        } else {
-            let loaded = pdf.get_or_insert_with(|| {
-                library()
-                    .map_err(|_| Failure::Unsupported)
-                    .and_then(|lib| PdfParser::load(&lib))
-            });
-            match loaded {
-                Ok(parser) => parser.extract(&path),
-                Err(reason) => Err(*reason),
+        let result = match Kind::for_path(&path) {
+            None => Err(Failure::Unsupported),
+            Some(_) if !path.is_file() => Err(Failure::Io),
+            Some(Kind::Pdf) => {
+                let loaded = pdf.get_or_insert_with(|| {
+                    library()
+                        .map_err(|_| Failure::Unsupported)
+                        .and_then(|lib| PdfParser::load(&lib))
+                });
+                match loaded {
+                    Ok(parser) => parser.extract(&path),
+                    Err(reason) => Err(*reason),
+                }
             }
+            Some(kind) => extract::read_document(&path, kind),
         };
         ipc::send(&mut output, &result)?;
     }

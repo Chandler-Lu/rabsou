@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 完整比对目录元数据，只为变化的文件计算内容哈希。每个哈希最多派发一次解析。
+//! 完整比对目录元数据，只为变化的文件计算内容哈希。同一解析器下每个哈希最多派发一次解析。
 use crate::{
-    Failure, Pool,
+    Failure, Kind, Pool,
     roots::{online, relative_path},
 };
 use anyhow::{Result, ensure};
@@ -21,10 +21,10 @@ use store::{
 };
 use unicode_normalization::UnicodeNormalization;
 
-const PDF_VERSION: u32 = 1;
 const QUIET: Duration = Duration::from_secs(2);
 type Key = (i64, String);
 type Hash = [u8; 32];
+type ParseKey = (Kind, Hash);
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Report {
@@ -93,7 +93,7 @@ fn excluded(name: &str, relative: &str, patterns: &[Pattern]) -> bool {
         .any(|p| p.matches_with(&relative, options) || p.matches_with(&name, options))
 }
 
-fn inventory(root: &Root, roots: &[Root], data: &Path) -> Result<Vec<FileMeta>> {
+fn inventory(root: &Root, roots: &[Root], data: &Path) -> Result<Vec<(Kind, FileMeta)>> {
     ensure!(online(root), "目录暂时不可读");
     let base = root.path().unwrap();
     let patterns = root
@@ -147,11 +147,9 @@ fn inventory(root: &Root, roots: &[Root], data: &Path) -> Result<Vec<FileMeta>> 
                 }
                 stack.push(path);
             } else if kind.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
+                && let Some(parser) = Kind::for_path(&path)
             {
-                files.push(metadata(root, &path)?);
+                files.push((parser, metadata(root, &path)?));
             }
         }
     }
@@ -239,20 +237,24 @@ impl Scanner {
                 continue;
             };
             let instant = immediate || !self.roots.contains(root);
-            for meta in files {
+            for (kind, meta) in files {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
                 if previous.is_some_and(|row| {
                     row.meta == meta
-                        && (row.version.is_some_and(|v| v >= PDF_VERSION) || row.status == "failed")
+                        && (row.version.is_some_and(|v| v >= kind.version())
+                            || row.status == "failed")
                 }) {
                     continue;
                 }
                 if self.ready(&key, Some(&meta), now, instant) {
-                    changes.push(Pending {
-                        path: root.path().unwrap().join(&meta.relative),
-                        meta,
-                    });
+                    changes.push((
+                        kind,
+                        Pending {
+                            path: root.path().unwrap().join(&meta.relative),
+                            meta,
+                        },
+                    ));
                 } else {
                     pending.insert(key);
                 }
@@ -282,21 +284,21 @@ impl Scanner {
             removed: removed.len(),
             ..Default::default()
         };
-        let mut groups = BTreeMap::<Hash, Vec<Pending>>::new();
+        let mut groups = BTreeMap::<ParseKey, Vec<Pending>>::new();
         let mut errors = Vec::new();
-        for item in changes {
+        for (kind, item) in changes {
             match fingerprint(&item.path) {
-                Ok(hash) => groups.entry(hash).or_default().push(item),
+                Ok(hash) => groups.entry((kind, hash)).or_default().push(item),
                 Err(_) => errors.push(item),
             }
         }
         let mut cached = Vec::new();
         let mut fresh = Vec::new();
-        for (hash, files) in groups {
-            if let Some(found) = db.cached(&hash, "pdf", PDF_VERSION)? {
+        for ((kind, hash), files) in groups {
+            if let Some(found) = db.cached(&hash, kind.parser(), kind.version())? {
                 cached.push((found, files));
             } else {
-                fresh.push((hash, files));
+                fresh.push(((kind, hash), files));
             }
         }
         drop(db);
@@ -314,7 +316,9 @@ impl Scanner {
             for id in removed {
                 batch.unlink_file(id)?;
             }
-            batch.collect_unreferenced("pdf")?;
+            for kind in Kind::ALL {
+                batch.collect_unreferenced(kind.parser())?;
+            }
             Ok(())
         })?;
         search::synchronize(data)?;
@@ -333,7 +337,7 @@ impl Scanner {
 }
 
 fn parse_groups(
-    groups: &[(Hash, Vec<Pending>)],
+    groups: &[(ParseKey, Vec<Pending>)],
     batch: &mut Batch<'_>,
     report: &mut Report,
 ) -> Result<()> {
@@ -353,7 +357,7 @@ fn parse_groups(
             })
         });
         for row in rx {
-            let (hash, files) = &groups[row.id];
+            let ((kind, hash), files) = &groups[row.id];
             report.parsed += 1;
             // 正文必须来自计算哈希时的那一版，避免把改写中的文件错挂到旧哈希。
             let result = match row.result {
@@ -363,8 +367,8 @@ fn parse_groups(
                     let partial = doc.document.partial;
                     let id = batch.put(Input {
                         hash: *hash,
-                        parser: "pdf",
-                        version: PDF_VERSION,
+                        parser: kind.parser(),
+                        version: kind.version(),
                         document: doc.document,
                     })?;
                     report.reused += files.len() - 1;

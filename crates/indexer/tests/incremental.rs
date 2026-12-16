@@ -53,7 +53,7 @@ fn verify() -> Result<()> {
         ".b.pdf",
         "~$a.pdf",
         "nested/c.tmp.pdf",
-        "a.txt",
+        "a.bin",
     ] {
         fs::write(root.join(rel), "排除内容")?;
     }

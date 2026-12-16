@@ -52,8 +52,12 @@ progress { margin-bottom: 24px; accent-color: var(--green); }
 .result:hover { background: var(--mist); }
 .result.current { background: #eaf6f2; box-shadow: inset 3px 0 var(--green); }
 .result:focus-visible { outline-offset: -3px; }
-.pdf { width: 28px; color: #b55841; stroke-width: 1.7; }
-.pdf text { stroke: none; fill: currentColor; font: bold 10px -apple-system, sans-serif; }
+.file-icon { width: 28px; color: #596879; stroke-width: 1.7; }
+.file-icon.pdf { color: #b55841; }
+.file-icon.docx { color: #3565a4; }
+.file-icon.xlsx { color: #187050; }
+.file-icon.pptx { color: #b35024; }
+.file-icon text { stroke: none; fill: currentColor; font: bold 10px -apple-system, sans-serif; }
 .details { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
 .details strong { font-weight: 580; font-size: 15px; }
 .details span { color: var(--muted); font-size: 12px; }

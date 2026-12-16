@@ -238,6 +238,20 @@ fn open_file(
     {
         use objc2_app_kit::NSWorkspace;
         use objc2_foundation::NSURL;
+        if indexer::Kind::for_path(&path) == Some(indexer::Kind::Plain) {
+            // 脚本也只交给文本编辑器，绝不通过系统默认关联运行。
+            use std::process::{Command, Stdio};
+            return Command::new("/usr/bin/open")
+                .args(["-a", "TextEdit"])
+                .arg(path)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .ok()
+                .filter(|s| s.success())
+                .map(|_| ())
+                .ok_or("无法在文本编辑器中打开原文件");
+        }
         let url = NSURL::from_file_path(path).ok_or("文件路径无效")?;
         if NSWorkspace::sharedWorkspace().openURL(&url) {
             return Ok(());
@@ -245,7 +259,7 @@ fn open_file(
     }
     #[cfg(not(target_os = "macos"))]
     let _ = path;
-    Err("无法打开原文件，请检查 PDF 阅读器")
+    Err("无法打开原文件，请检查默认打开方式")
 }
 
 fn main() -> std::process::ExitCode {

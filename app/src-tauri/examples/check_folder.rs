@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 用生成的 PDF 目录和每行一个词的词表验证桌面端读写流程。只输出计数。
+//! 用生成的样本目录和每行一个词的词表验证桌面端读写流程。只输出计数。
 use rabsou::{SearchRequest, Session};
 use std::{path::PathBuf, process::ExitCode};
 

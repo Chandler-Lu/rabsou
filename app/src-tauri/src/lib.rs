@@ -43,7 +43,7 @@ pub struct Hit {
     pub file_id: usize,
     pub name: String,
     pub dir: String,
-    pub ext: &'static str,
+    pub ext: String,
     pub size: u64,
     pub mtime: u64,
     pub count: usize,
@@ -127,8 +127,7 @@ impl Session {
         let record = self.files.get(id.checked_sub(1)?)?;
         record.text_id?;
         let path = &record.path;
-        if path.symlink_metadata().ok()?.is_file() && path.extension()?.eq_ignore_ascii_case("pdf")
-        {
+        if path.symlink_metadata().ok()?.is_file() && indexer::Kind::for_path(path).is_some() {
             Some(path.clone())
         } else {
             None
@@ -169,7 +168,11 @@ impl Session {
                         .unwrap_or_else(|| Path::new(""))
                         .to_string_lossy()
                         .into_owned(),
-                    ext: "pdf",
+                    ext: path
+                        .extension()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_ascii_lowercase(),
                     size: file.size,
                     mtime: file.mtime,
                     count: found.count,

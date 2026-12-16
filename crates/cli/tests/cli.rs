@@ -142,7 +142,7 @@ fn root_commands_keep_the_files_and_do_not_echo_absolute_paths() {
     let data = temp.path().join("cache");
     let source = temp.path().join("samples");
     std::fs::create_dir(&source).unwrap();
-    std::fs::write(source.join("ignored.txt"), b"synthetic").unwrap();
+    std::fs::write(source.join("ignored.bin"), b"synthetic").unwrap();
     let run = |args: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_rabsou-cli"))
             .arg("--data")
@@ -161,6 +161,101 @@ fn root_commands_keep_the_files_and_do_not_echo_absolute_paths() {
     assert_eq!(run(&["index"])["parsed"], 0);
     assert_eq!(run(&["status"])["indexed"], 0);
     assert_eq!(run(&["root", "remove", "1"])["removed"], 1);
-    assert!(source.join("ignored.txt").is_file());
+    assert!(source.join("ignored.bin").is_file());
     assert_eq!(run(&["root", "list"]), serde_json::json!([]));
+}
+
+#[test]
+fn extract_preserves_original_lines_and_hides_paths_on_errors() {
+    let temp = tempfile::tempdir().unwrap();
+    let cmd = || Command::new(env!("CARGO_BIN_EXE_rabsou-cli"));
+    let source = temp.path().join("sample.TXT");
+    std::fs::write(&source, b"\xd6\xd0\xce\xc4\r\n\nnext").unwrap();
+    let output = cmd()
+        .arg("extract")
+        .arg(&source)
+        .arg("--spans")
+        .output()
+        .unwrap();
+    assert!(output.status.success() && output.stderr.is_empty());
+    let doc: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(doc["text"], "中文\nnext");
+    assert_eq!(doc["spans"][2]["loc"]["Line"]["line"], 2);
+    assert_eq!(doc["spans"][2]["start"], 7);
+    assert_eq!(doc["partial"], false);
+    let json = cmd()
+        .args(["--json", "extract"])
+        .arg(&source)
+        .output()
+        .unwrap();
+    assert!(json.status.success());
+    let short: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(short["text"], doc["text"]);
+    assert!(short.get("spans").is_none());
+    let text = cmd().arg("extract").arg(&source).output().unwrap();
+    assert!(text.status.success());
+    assert_eq!(text.stdout, "中文\nnext".as_bytes());
+    for (ext, expected) in [("exe", "unsupported"), ("docx", "corrupt"), ("rs", "empty")] {
+        let path = temp.path().join(format!("private.{ext}"));
+        std::fs::write(&path, if ext == "rs" { " " } else { "private-body" }).unwrap();
+        let error = cmd().arg("extract").arg(path).output().unwrap();
+        assert_eq!(error.status.code(), Some(1));
+        assert!(error.stdout.is_empty());
+        let message = String::from_utf8_lossy(&error.stderr);
+        assert!(message.contains(expected) && !message.contains("private"));
+        assert!(!message.contains(temp.path().to_str().unwrap()));
+    }
+    for args in [
+        vec!["extract"],
+        vec!["extract", "--spans"],
+        vec!["extract", "file", "--spans", "--spans"],
+        vec!["status", "--spans"],
+    ] {
+        assert_eq!(cmd().args(args).output().unwrap().status.code(), Some(2));
+    }
+}
+
+#[test]
+fn mixed_index_shares_only_matching_parsers_and_cleans_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let source = dir.path().join("source");
+    std::fs::create_dir(&source).unwrap();
+    for ext in [
+        "txt", "md", "csv", "json", "xml", "log", "rs", "docx", "doc", "bin",
+    ] {
+        std::fs::write(source.join(format!("sample.{ext}")), "合成数据").unwrap();
+    }
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_rabsou-cli"))
+            .arg("--data")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success() && out.stderr.is_empty());
+        serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()
+    };
+    run(&["root", "add", source.to_str().unwrap()]);
+    let result = run(&["index"]);
+    assert_eq!(result["indexed"], 7);
+    assert_eq!(result["parsed"], 2);
+    assert_eq!(result["reused"], 6);
+    assert_eq!(run(&["status"])["reasons"]["corrupt"], 1);
+    assert_eq!(run(&["index"])["parsed"], 0);
+    std::fs::rename(source.join("sample.md"), source.join("sample.xlsx")).unwrap();
+    let result = run(&["index"]);
+    assert_eq!(result["indexed"], 6);
+    assert_eq!(result["failed"], 2);
+    assert_eq!(result["parsed"], 1);
+    run(&["root", "remove", "1"]);
+    run(&["index"]);
+    assert!(
+        store::Reader::open(&data)
+            .unwrap()
+            .lengths()
+            .unwrap()
+            .is_empty()
+    );
 }

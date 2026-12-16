@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 解析子进程内的 PDF 提取入口。每个进程持有一个 PDFium 实例。
+//! 解析子进程内的文件提取入口。每个进程按需加载一个 PDFium 实例。
 mod layout;
 mod pdf;
 
@@ -31,4 +31,76 @@ pub enum Failure {
     Unsupported,
     Empty,
     Io,
+}
+
+mod office;
+mod plain;
+
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
+pub enum Kind {
+    Pdf,
+    Office,
+    Plain,
+}
+
+impl Kind {
+    pub const ALL: [Self; 3] = [Self::Pdf, Self::Office, Self::Plain];
+
+    pub fn for_path(path: &std::path::Path) -> Option<Self> {
+        let name = path.file_name()?.to_str()?;
+        if [
+            "Makefile",
+            "Dockerfile",
+            "CMakeLists.txt",
+            "Jenkinsfile",
+            "Rakefile",
+            "Gemfile",
+        ]
+        .iter()
+        .any(|s| name.eq_ignore_ascii_case(s))
+        {
+            return Some(Self::Plain);
+        }
+        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "pdf" => Some(Self::Pdf),
+            "docx" | "xlsx" | "pptx" => Some(Self::Office),
+            "txt" | "md" | "markdown" | "rst" | "csv" | "tsv" | "json" | "jsonc" | "jsonl"
+            | "xml" | "log" | "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "properties"
+            | "sql" | "tex" | "vue" | "svelte" | "css" | "scss" | "less" | "js" | "mjs" | "cjs"
+            | "jsx" | "ts" | "tsx" | "py" | "pyi" | "rs" | "java" | "kt" | "kts" | "swift"
+            | "go" | "c" | "cc" | "h" | "hh" | "cxx" | "cpp" | "hpp" | "cs" | "m" | "mm"
+            | "php" | "rb" | "pl" | "lua" | "scala" | "r" | "dart" | "sh" | "bash" | "zsh"
+            | "fish" | "ps1" | "bat" | "cmd" | "asm" | "proto" | "gradle" | "cmake" | "ex"
+            | "exs" | "jl" | "hs" | "f90" => Some(Self::Plain),
+            _ => None,
+        }
+    }
+
+    pub fn parser(self) -> &'static str {
+        match self {
+            Self::Pdf => "pdf",
+            Self::Office => "office",
+            Self::Plain => "plain",
+        }
+    }
+
+    pub fn version(self) -> u32 {
+        1
+    }
+}
+
+pub fn read_document(path: &std::path::Path, kind: Kind) -> Result<Extracted, Failure> {
+    let document = match kind {
+        Kind::Office => office::read(path)?,
+        Kind::Plain => plain::read(path)?,
+        Kind::Pdf => return Err(Failure::Unsupported),
+    };
+    if document.text.trim().is_empty() {
+        return Err(Failure::Empty);
+    }
+    Ok(Extracted {
+        document,
+        pages: Vec::new(),
+        joins: 0,
+    })
 }
