@@ -12,6 +12,10 @@ export type ProjectEdit =
 export type Settings = {
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, warning?: string
 }
+export type Model = 'medium' | 'small'
+export type ModelPreferences = { model: Model, download: boolean }
+export type Models = { preferences: ModelPreferences, ready: boolean[], assets: { name: string, size: number }[][] }
+export type ModelProgress = { name: string, done: number, total: number }
 export type Mode = 'off' | 'manual' | 'auto'
 export type Privacy = {
   policy: { global: Mode, endpoint: string, trusted: string[] }
@@ -119,6 +123,14 @@ function core() {
 }
 
 export const backend = {
+  models: () => core().invoke<Models>('ocr_models'),
+  setModel: (preferences: ModelPreferences) => core().invoke<void>('set_ocr_model', { preferences }),
+  stopModel: () => core().invoke<void>('stop_model'),
+  installModel(model: Model, source: string | null, progress: Channel<ModelProgress>['onmessage']) {
+    const onEvent = new (core().Channel)<ModelProgress>()
+    onEvent.onmessage = progress
+    return core().invoke<Models>('install_model', { model, source, onEvent })
+  },
   privacy: () => core().invoke<Privacy>('get_egress'),
   savePrivacy: (edit: Privacy) => core().invoke<Privacy>('set_egress', { edit }),
   history: (before?: number) => core().invoke<Log[]>('list_egress_log', { before }),

@@ -1,12 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import ModelDialog from './ModelDialog.vue'
 import icon from '../src-tauri/icons/icon.svg'
 import { onMounted, ref } from 'vue'
 import { backend, type Settings } from './backend'
-import { folderText as f, settingsText as t, privacyText } from './messages'
+import { folderText as f, settingsText as t, privacyText, modelText } from './messages'
 
 const emit = defineEmits<{ warning: [message: string], privacy: [] }>()
 const dialog = ref<HTMLDialogElement>()
+const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
 const message = ref('')
 const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false })
@@ -72,6 +74,7 @@ defineExpose({ show })
 <template>
   <dialog class="settings" ref="dialog" aria-labelledby="settings-heading">
     <div class="heading"><h2 id="settings-heading">{{ t.title }}</h2>
+      <button type="button" class="open-models" @click="models?.show()">{{ modelText.title }} ›</button>
       <button type="button" @click="emit('privacy')">{{ privacyText.title }} ›</button>
     </div>
     <label class="switch">{{ t.background }}<input type="checkbox" v-model="draft.background" /></label>
@@ -105,11 +108,13 @@ defineExpose({ show })
       <button class="primary" :disabled="saving" @click="save">{{ f.save }}</button>
     </div>
   </dialog>
+  <ModelDialog ref="models" />
 </template>
 
 <style scoped>
 .settings { width: min(440px, 92%); color: var(--ink); }
 .heading { display: flex; align-items: center; justify-content: space-between; }
+.open-models { margin-left: auto; margin-right: 16px; }
 .heading button { color: var(--green); font-size: 13px; }
 .settings label, .tray-style, .choice { display: flex; align-items: center; gap: 6px; }
 .switch, .tray-style { margin-top: 14px; justify-content: space-between; }

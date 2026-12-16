@@ -2490,6 +2490,12 @@ dependencies = [
 [[package]]
 name = "ocr"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
 
 [[package]]
 name = "office_oxide"
@@ -2873,6 +2879,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "ocr",
  "search",
  "serde",
  "serde_json",

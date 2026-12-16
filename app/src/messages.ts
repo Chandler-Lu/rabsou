@@ -188,3 +188,13 @@ export const privacyText = {
   once: '关闭或跳过本次确认后，这些内容不会发送。',
   insecure: 'HTTP 连接未加密，请确认目标地址和网络环境。',
 }
+
+export const modelText = {
+  title: '本地 OCR', high: '高精度', light: '轻量', installed: '已校验', missing: '未安装或不完整',
+  download: '允许从 GitHub 下载模型', get: '下载模型', cancel: '停止', retry: '重新下载',
+  import: '从文件夹导入', loading: '正在校验本地模型…', done: '模型已就绪', stop: '正在停止…',
+  explain: '下载只获取模型文件，不上传文档。关闭下载仍可从本地导入。',
+  pick: '请选择同时包含以下三个文件的文件夹。', one: '请只选一个模型文件夹',
+  error: '模型操作失败，请重试', note: '切换档位和下载开关后立即保存。',
+  verifying: '正在校验…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
+}

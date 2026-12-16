@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 外发策略和唯一的内容发送入口。只在主进程按需创建 HTTP 客户端。
 mod consent;
+pub mod download;
 mod send;
 pub use consent::{Confirmations, Notice};
 pub use send::{Body, Item, Payload, Purpose, Response, send};

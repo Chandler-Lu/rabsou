@@ -16,6 +16,7 @@ global-hotkey = "=0.11.0"
 serde_json.workspace = true
 indexer.workspace = true
 egress = { path = "../../crates/egress" }
+ocr = { path = "../../crates/ocr" }
 serde.workspace = true
 search.workspace = true
 store.workspace = true

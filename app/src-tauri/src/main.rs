@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod background;
+mod models;
 mod privacy;
 use rabsou::{SearchEvent, SearchRequest, Session, Snippet, Status};
 use std::{
@@ -532,6 +533,7 @@ fn main() -> std::process::ExitCode {
     }
     tauri::Builder::default()
         .manage(egress::Confirmations::default())
+        .manage(models::Transfer::default())
         .manage(Desktop {
             start,
             ready: OnceLock::new(),
@@ -545,6 +547,10 @@ fn main() -> std::process::ExitCode {
         .setup(background::setup)
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            models::ocr_models,
+            models::set_ocr_model,
+            models::install_model,
+            models::stop_model,
             privacy::get_egress,
             privacy::set_egress,
             privacy::watch_egress,

@@ -682,3 +682,51 @@ window.checkPrivacy = async () => {
   if (el('.consent').open || JSON.stringify(decisions.slice(-2)) !== '[[1,false],[2,true]]') throw Error('请求串号或过期')
   return { modes: 3, folders: privacy.roots.length, decisions: decisions.slice(-2), expired: true, audit: true }
 }
+
+window.checkModels = async () => {
+  const commands = window.__TAURI__.core
+  const old = commands.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const data = { preferences: { model: 'medium', download: false }, ready: [false, false],
+    assets: ['medium', 'small'].map(model => ['det', 'rec'].map(role =>
+      ({ name: 'pp-ocrv6_' + model + '_' + role + '.onnx', size: model === 'medium' ? 69000000 : 15500000 }))
+      .concat({ name: 'ppocrv6_dict.txt', size: 74947 })) }
+  let downloads = 0, imports = 0, reject
+  commands.invoke = async (cmd, args) => {
+    if (cmd === 'ocr_models') return structuredClone(data)
+    if (cmd === 'set_ocr_model') { data.preferences = { ...args.preferences }; return }
+    if (cmd === 'choose_folders') return ['/sample/models']
+    if (cmd === 'stop_model') { reject('已停止'); return }
+    if (cmd === 'install_model') {
+      const i = args.model === 'medium' ? 0 : 1
+      if (args.source) imports++
+      else {
+        downloads++
+        args.onEvent.onmessage({ name: data.assets[i][0].name, done: 100, total: 500 })
+        if (downloads === 1) return new Promise((_, stop) => { reject = stop })
+      }
+      data.ready[i] = true
+      return structuredClone(data)
+    }
+    return old(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    await click('.open-models')
+    if (!el('.models input[value=medium]').checked || !el('.models .primary').disabled) throw Error('默认档位或下载开关错误')
+    await click('.models .buttons button')
+    if (downloads || imports !== 1 || !el('.models .ready')) throw Error('离线导入异常')
+    await click('.models input[value=small]')
+    await click('.models .permit input')
+    await click('.models .primary')
+    if (el('.models progress').position !== 0.2) throw Error('没有显示进度')
+    await click('.transfer button')
+    if (!el('.models [role=alert]')) throw Error('没有提示中断')
+    await click('.models .primary')
+    if (!el('.models .ready') || downloads !== 2) throw Error('恢复失败')
+    await click('.models button')
+    await click('.settings .actions button')
+    return { imports, downloads, ready: data.ready, progress: true, retry: true }
+  } finally { commands.invoke = old }
+}
