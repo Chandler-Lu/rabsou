@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+export type Folder = { id: number, label: string, excludes: string[] }
+type Update = { event: 'ready', data: Status } | { event: 'failed', data: string }
+
 export type Status = {
+  roots: Folder[]
+  offline: number
   folder: string
   generation: number
   indexed: number
@@ -30,8 +35,8 @@ export type SearchEvent =
   | { event: 'batch', data: { hits: Hit[], verified: number } }
   | { event: 'done', data: { total: number, elapsedMs: number, order: number[], scores: number[] } }
 
-interface Channel {
-  onmessage: (event: SearchEvent) => void
+interface Channel<T> {
+  onmessage: (event: T) => void
 }
 
 declare global {
@@ -39,7 +44,7 @@ declare global {
     __TAURI__?: {
       core: {
         invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>
-        Channel: new () => Channel
+        Channel: new <T>() => Channel<T>
       }
     }
   }
@@ -53,10 +58,17 @@ function core() {
 export const backend = {
   ready: () => core().invoke<number>('input_ready'),
   choose: () => core().invoke<string | null>('choose_folder'),
-  build: (path: string) => core().invoke<Status>('add_root', { path }),
+  build: (path: string) => core().invoke<number>('add_root', { path }),
+  exclude: (id: number, excludes: string[]) => core().invoke<void>('update_root', { id, excludes }),
+  remove: (id: number) => core().invoke<void>('remove_root', { id }),
+  monitor(receive: Channel<Update>['onmessage']) {
+    const onEvent = new (core().Channel)<Update>()
+    onEvent.onmessage = receive
+    return core().invoke<void>('index_status', { onEvent })
+  },
   open: (fileId: number, generation: number) => core().invoke<void>('open_file', { fileId, generation }),
-  search(req: Request, receive: Channel['onmessage']) {
-    const onEvent = new (core().Channel)()
+  search(req: Request, receive: Channel<SearchEvent>['onmessage']) {
+    const onEvent = new (core().Channel)<SearchEvent>()
     onEvent.onmessage = receive
     return core().invoke<void>('search', { req, onEvent })
   },

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 一次会话持有一个只读索引。新索引可用之后再替换旧会话。
+//! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
 use search::{Engine, Flags};
 use serde::{Deserialize, Serialize};
@@ -7,16 +7,24 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
 };
-use tempfile::TempDir;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub generation: u64,
     pub folder: String,
+    pub roots: Vec<Folder>,
+    pub offline: usize,
     pub indexed: usize,
     pub failed: Vec<(usize, Failure)>,
     pub partial: usize,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Folder {
+    pub id: i64,
+    pub label: String,
+    pub excludes: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -49,19 +57,40 @@ pub struct Session {
     engine: Engine,
     files: Vec<FileRecord>,
     by_text: HashMap<i64, Vec<usize>>,
-    _directory: TempDir,
+    #[cfg(test)]
+    _directory: Option<tempfile::TempDir>,
 }
 
 impl Session {
     pub fn build(root: &Path, data: &Path, generation: u64) -> Result<Self, &'static str> {
-        let directory = tempfile::Builder::new()
-            .prefix("m0-")
-            .tempdir_in(data)
-            .map_err(|_| "无法建立临时目录，请检查存储空间和权限")?;
-        let files = indexer::build_folder(root, directory.path())
-            .map_err(|_| "无法完成索引，请检查文件夹权限和可用空间")?;
-        let engine =
-            Engine::open(directory.path()).map_err(|_| "无法读取索引，请重新选择文件夹")?;
+        indexer::add_root(data, root).map_err(|_| "无法注册文件夹")?;
+        let report = indexer::index(data).map_err(|_| "索引未完成")?;
+        Self::open(data, generation, report.offline)
+    }
+
+    pub fn open(data: &Path, generation: u64, offline: usize) -> Result<Self, &'static str> {
+        let db = store::Reader::open(data).map_err(|_| "无法读取原文库")?;
+        let roots: Vec<Folder> = db
+            .roots()
+            .map_err(|_| "无法读取文件夹")?
+            .into_iter()
+            .map(|root| {
+                let label = root
+                    .relative
+                    .rsplit('/')
+                    .next()
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("本机")
+                    .to_string();
+                Folder {
+                    id: root.id,
+                    label,
+                    excludes: root.excludes,
+                }
+            })
+            .collect();
+        let files = indexer::files(&db).map_err(|_| "无法读取文件清单")?;
+        let engine = Engine::from_snapshot(data, db).map_err(|_| "索引版本不一致")?;
         let mut by_text = HashMap::<i64, Vec<usize>>::new();
         let mut failed = Vec::new();
         for (i, file) in files.iter().enumerate() {
@@ -73,11 +102,13 @@ impl Session {
         }
         let status = Status {
             generation,
-            folder: root
-                .file_name()
-                .unwrap_or(root.as_os_str())
-                .to_string_lossy()
-                .into_owned(),
+            folder: if roots.len() == 1 {
+                roots[0].label.clone()
+            } else {
+                format!("{} 个文件夹", roots.len())
+            },
+            roots,
+            offline,
             indexed: files.len() - failed.len(),
             partial: files.iter().filter(|f| f.partial).count(),
             failed,
@@ -87,7 +118,8 @@ impl Session {
             files,
             by_text,
             engine,
-            _directory: directory,
+            #[cfg(test)]
+            _directory: None,
         })
     }
 
@@ -183,6 +215,8 @@ mod tests {
             status: Status {
                 generation: 1,
                 folder: String::new(),
+                roots: vec![],
+                offline: 0,
                 indexed: 2,
                 failed: vec![],
                 partial: 0,
@@ -190,7 +224,7 @@ mod tests {
             engine,
             files,
             by_text: HashMap::from([(1, vec![0, 1])]),
-            _directory: dir,
+            _directory: Some(dir),
         }
     }
 

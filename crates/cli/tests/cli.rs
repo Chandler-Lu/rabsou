@@ -135,3 +135,32 @@ fn samples_distinguishes_empty_missing_and_invalid_input() {
         assert_eq!(cmd().args(args).output().unwrap().status.code(), Some(2));
     }
 }
+
+#[test]
+fn root_commands_keep_the_files_and_do_not_echo_absolute_paths() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("cache");
+    let source = temp.path().join("samples");
+    std::fs::create_dir(&source).unwrap();
+    std::fs::write(source.join("ignored.txt"), b"synthetic").unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_rabsou-cli"))
+            .arg("--data")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(output.stderr.is_empty());
+        assert!(!String::from_utf8_lossy(&output.stdout).contains(temp.path().to_str().unwrap()));
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(run(&["root", "add", source.to_str().unwrap()])["id"], 1);
+    assert_eq!(run(&["root", "list"])[0]["id"], 1);
+    assert_eq!(run(&["index"])["parsed"], 0);
+    assert_eq!(run(&["status"])["indexed"], 0);
+    assert_eq!(run(&["root", "remove", "1"])["removed"], 1);
+    assert!(source.join("ignored.txt").is_file());
+    assert_eq!(run(&["root", "list"]), serde_json::json!([]));
+}

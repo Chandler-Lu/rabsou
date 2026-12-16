@@ -4,7 +4,7 @@ import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
 import { appName } from './messages'
-import { backend, failureText, percent, sizeLabel } from './backend'
+import { backend, failureText, percent, sizeLabel, type Folder } from './backend'
 import { useSearch } from './search'
 import './style.css'
 
@@ -13,6 +13,13 @@ const startup = ref<number>()
 const input = ref<HTMLInputElement>()
 const dialog = ref<HTMLDialogElement>()
 const failures = ref<HTMLDialogElement>()
+const folders = ref<HTMLDialogElement>()
+const editing = ref<Folder>()
+const rules = ref('')
+const removing = ref(false)
+const folderError = ref('')
+const adding = ref<number>()
+const stopped = ref(false)
 const busy = ref(false)
 const path = ref('')
 const notice = ref('')
@@ -25,13 +32,61 @@ async function build(directory: string) {
   busy.value = true
   notice.value = ''
   try {
-    status.value = await backend.build(directory)
+    const id = await backend.build(directory)
+    if (status.value?.roots.some(root => root.id === id)) {
+      notice.value = '这个文件夹已在索引中'
+    } else if (!stopped.value) {
+      adding.value = id
+    }
     input.value?.focus()
   } catch (error) {
     notice.value = typeof error === 'string' ? error : '无法建立索引，请检查文件夹权限'
   } finally {
     path.value = ''
+    busy.value = adding.value != null
+  }
+}
+
+async function monitor() {
+  stopped.value = false
+  notice.value = ''
+  function fail(message: string) {
+    stopped.value = true
+    notice.value = message
+    adding.value = undefined
     busy.value = false
+  }
+  try {
+    await backend.monitor(message => {
+      if (message.event === 'failed') return fail(message.data)
+      const next = message.data
+      status.value = next.roots.length ? next : undefined
+      if (next.roots.some(root => root.id === adding.value)) {
+        adding.value = undefined
+        busy.value = false
+      }
+    })
+  } catch {
+    fail('无法启动索引进程，请检查应用数据目录权限')
+  }
+}
+
+function edit(folder?: Folder) {
+  editing.value = folder
+  removing.value = false
+  rules.value = folder?.excludes.join('\n') ?? ''
+  folderError.value = ''
+}
+
+async function saveFolder() {
+  if (!editing.value) return
+  try {
+    const id = editing.value.id
+    if (removing.value) await backend.remove(id)
+    else await backend.exclude(id, rules.value.split('\n').map(line => line.trim()).filter(Boolean))
+    folders.value?.close()
+  } catch (error) {
+    folderError.value = typeof error === 'string' ? error : '保存失败，请重试'
   }
 }
 
@@ -58,7 +113,7 @@ async function open(index: number) {
 }
 
 function keyboard(event: KeyboardEvent) {
-  if (event.isComposing || composing.value || dialog.value?.open || failures.value?.open) return
+  if (event.isComposing || composing.value || dialog.value?.open || failures.value?.open || folders.value?.open) return
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
     event.preventDefault()
     input.value?.select()
@@ -87,7 +142,10 @@ onMounted(() => {
   if (!navigator.platform.includes('Mac')) shortcut.value = 'Ctrl F'
   window.addEventListener('keydown', keyboard)
   requestAnimationFrame(() => requestAnimationFrame(async () => {
-    if (window.__TAURI__) startup.value = await backend.ready()
+    if (window.__TAURI__) {
+      startup.value = await backend.ready()
+      await monitor()
+    }
   }))
 })
 onUnmounted(() => window.removeEventListener('keydown', keyboard))
@@ -108,15 +166,16 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <label><input v-model="options.regex" type="checkbox" />正则表达式</label>
         <label><input v-model="options.word" type="checkbox" />全词</label>
         <label><input v-model="options.caseSensitive" type="checkbox" />区分大小写</label>
-        <button v-if="status" class="folder" :disabled="busy" :title="status.folder + ' · 切换文件夹'" @click="choose">
+        <button v-if="status" class="folder" :disabled="busy" title="管理索引文件夹" @click="edit(); folders?.showModal()">
           <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
           <span>{{ status.folder }}</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
         </button>
       </nav>
     </header>
 
-    <aside v-if="notice" role="alert">{{ notice }}<button @click="notice = ''">知道了</button></aside>
-    <aside v-if="busy && status" role="status">正在建立新索引，当前仍在搜索上一个文件夹。</aside>
+    <aside v-if="notice" role="alert">{{ notice }}<button v-if="stopped" @click="monitor">重试</button><button v-else @click="notice = ''">知道了</button></aside>
+    <aside v-if="busy && status" role="status">正在添加文件夹，索引未完成，结果可能不全。</aside>
+    <aside v-if="status?.offline" role="status">{{ status.offline }} 个文件夹暂时无法读取，仍可检索上次保存的内容。</aside>
     <section v-if="hits.length" class="results" aria-label="搜索结果">
       <div class="summary" role="status">
         找到 {{ hits.length }} 份 PDF <span v-if="elapsed != null">用时 {{ elapsed }} 毫秒</span>
@@ -142,13 +201,13 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       <template v-else-if="!status">
         <img :src="folder" alt="" width="215" height="127" />
         <h2>从一个文件夹开始</h2>
-        <p>兔搜会在本机为其中的 PDF 建立索引，退出后清除。</p>
+        <p>PDF 索引保存在本机，文件变化时自动更新。</p>
         <button class="primary" @click="choose">选择文件夹</button>
       </template>
       <template v-else-if="!status.indexed">
         <h2>{{ status.failed.length ? '没有可检索的 PDF' : '文件夹里没有 PDF' }}</h2>
-        <p>{{ status.failed.length ? '点击底部的未索引数量，查看每份文件的失败原因。' : '请换一个包含 PDF 的文件夹。' }}</p>
-        <button class="primary" :disabled="busy" @click="choose">重新选择</button>
+        <p>{{ status.failed.length ? '点击底部的未索引数量，查看每份文件的失败原因。' : '可以放入 PDF，或再添加一个文件夹。' }}</p>
+        <button class="primary" :disabled="busy" @click="choose">添加文件夹</button>
       </template>
       <template v-else-if="problem"><h2>请修改搜索条件</h2><p>{{ problem }}</p></template>
       <template v-else-if="pending"><p>正在搜索…</p></template>
@@ -173,6 +232,31 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       <input v-model="path" aria-label="文件夹完整路径" placeholder="本机文件夹的完整路径" autofocus required />
       <div><button type="button" @click="dialog?.close()">取消</button><button class="primary">建立索引</button></div>
     </form>
+  </dialog>
+  <dialog ref="folders" class="folders">
+    <template v-if="!editing">
+      <h2>索引文件夹</h2>
+      <ul><li v-for="root in status?.roots" :key="root.id">
+        <button class="entry" @click="edit(root)"><strong>{{ root.label }}</strong><span>排除规则与移除 ›</span></button>
+      </li></ul>
+      <div class="actions"><button @click="folders?.close()">完成</button>
+        <button class="primary" @click="folders?.close(); choose()">添加文件夹</button></div>
+    </template>
+    <template v-else>
+      <h2>{{ editing.label }}</h2>
+      <p v-if="removing">移除后将清理这个文件夹的索引，原文件会保留。</p>
+      <template v-else>
+        <label for="rules">排除规则，每行一条</label>
+        <textarea id="rules" v-model="rules" rows="5" placeholder="草稿/**&#10;*.tmp.pdf" spellcheck="false"></textarea>
+        <p>可填写文件名或相对路径。* 匹配一层，** 匹配多层。</p>
+      </template>
+      <p v-if="folderError" role="alert">{{ folderError }}</p>
+      <div class="actions">
+        <button v-if="!removing" class="remove" @click="removing = true">移除文件夹</button>
+        <button @click="edit()">返回</button>
+        <button class="primary" @click="saveFolder">{{ removing ? '确认移除' : '保存' }}</button>
+      </div>
+    </template>
   </dialog>
   <dialog ref="failures">
     <h2>未索引的 PDF</h2>

@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
+mod watch;
+pub use watch::{Monitor, index};
+mod scan;
+pub use scan::Report;
+mod roots;
+pub use roots::{add_root, list_roots, remove_root, update_excludes};
 mod folder;
-pub use folder::{FileRecord, build_folder};
+pub use folder::{FileRecord, build_folder, files};
 mod pool;
 mod samples;
 use extract::PdfParser;
@@ -45,13 +51,10 @@ impl Drop for Process {
 
 #[derive(Serialize, Deserialize)]
 enum Request {
+    Initialize(PathBuf),
     Samples(PathBuf),
     Recover(PathBuf),
-    Build {
-        root: PathBuf,
-        data: PathBuf,
-        resume: bool,
-    },
+    Index { data: PathBuf, watch: bool },
 }
 
 fn run_job<T: serde::de::DeserializeOwned>(request: Request) -> io::Result<T> {
@@ -83,16 +86,22 @@ fn restore(data: &std::path::Path) -> io::Result<(store::Writer, usize, usize)> 
     Ok((writer, pending, replayed))
 }
 
+fn initialize(data: &std::path::Path) -> io::Result<()> {
+    run_job(Request::Initialize(data.to_owned()))
+}
+
 fn worker() -> io::Result<()> {
     match ipc::receive(&mut io::stdin().lock())? {
+        Request::Initialize(data) => {
+            let _writer = store::Writer::create(&data).map_err(io::Error::other)?;
+            search::synchronize(&data).map_err(io::Error::other)?;
+            ipc::send(&mut io::stdout().lock(), &())
+        }
         Request::Recover(data) => {
             let (_writer, pending, replayed) = restore(&data)?;
             ipc::send(&mut io::stdout().lock(), &(pending, replayed))
         }
-        Request::Build { root, data, resume } => {
-            let files = folder::build(&root, &data, resume)?;
-            ipc::send(&mut io::stdout().lock(), &files)
-        }
+        Request::Index { data, watch } => watch::run(&data, watch).map_err(io::Error::other),
         Request::Samples(root) => {
             let rows = samples::collect(&root)?;
             ipc::send(&mut io::stdout().lock(), &rows)

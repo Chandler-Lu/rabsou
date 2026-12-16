@@ -4,6 +4,7 @@
 use rabsou::{Hit, SearchRequest, Session, Status};
 use std::{
     path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
     sync::{Arc, Mutex, OnceLock},
     time::Instant,
 };
@@ -13,7 +14,8 @@ struct Desktop {
     start: Instant,
     ready: OnceLock<u64>,
     current: Mutex<Option<Arc<Session>>>,
-    building: Mutex<()>,
+    updates: Mutex<Option<Channel<Update>>>,
+    listening: AtomicBool,
 }
 
 impl Desktop {
@@ -57,37 +59,109 @@ fn choose_folder() -> Result<Option<PathBuf>, &'static str> {
     Err("请填写本机文件夹路径")
 }
 
+#[derive(Clone, serde::Serialize)]
+#[serde(tag = "event", content = "data", rename_all = "lowercase")]
+enum Update {
+    Ready(Status),
+    Failed(&'static str),
+}
+
+fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, &'static str> {
+    app.path()
+        .app_local_data_dir()
+        .map_err(|_| "无法确定数据目录")
+}
+
+fn publish(
+    app: &tauri::AppHandle,
+    dir: &std::path::Path,
+    offline: usize,
+) -> Result<(), &'static str> {
+    let state = app.state::<Desktop>();
+    let generation = state.session().map_or(1, |s| s.status.generation + 1);
+    let session = Session::open(dir, generation, offline)?;
+    let status = session.status.clone();
+    let old = state.current.lock().unwrap().replace(Arc::new(session));
+    drop(old);
+    if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+        let _ = channel.send(Update::Ready(status));
+    }
+    Ok(())
+}
+
 #[tauri::command]
-async fn add_root(app: tauri::AppHandle, path: PathBuf) -> Result<Status, &'static str> {
+fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), &'static str> {
+    let data = data_dir(&app)?;
+    let state = app.state::<Desktop>();
+    if let Ok(current) = state.session() {
+        let _ = on_event.send(Update::Ready(current.status.clone()));
+    }
+    *state.updates.lock().unwrap() = Some(on_event);
+    if state.listening.swap(true, Ordering::AcqRel) {
+        return Ok(());
+    }
+    std::thread::spawn(move || {
+        // 先打开上一份可读索引。检查变化和恢复只在子进程执行。
+        if data.join("main.db").is_file() {
+            let _ = publish(&app, &data, 0);
+        }
+        for _ in 0..2 {
+            let Ok(mut monitor) = indexer::Monitor::start(&data) else {
+                break;
+            };
+            while let Ok(report) = monitor.next_report() {
+                if publish(&app, &data, report.offline).is_err() {
+                    break;
+                }
+            }
+        }
+        let state = app.state::<Desktop>();
+        state.listening.store(false, Ordering::Release);
+        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+            let _ = channel.send(Update::Failed(
+                "索引监听已停止，请检查数据目录权限或关闭其他索引进程后重试",
+            ));
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn add_root(app: tauri::AppHandle, path: PathBuf) -> Result<i64, &'static str> {
+    if !path.is_absolute() {
+        return Err("请使用完整的文件夹路径");
+    }
+    let data = data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let desktop = app.state::<Desktop>();
-        let _guard = desktop.building.try_lock().map_err(|_| "正在建立索引")?;
-        if !path.is_absolute() {
-            return Err("请使用完整的文件夹路径");
-        }
-        let dir = app
-            .path()
-            .app_local_data_dir()
-            .map_err(|_| "无法确定数据目录")?;
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        builder
-            .recursive(true)
-            .create(&dir)
-            .map_err(|_| "无法创建应用数据目录，请检查权限")?;
-        let generation = desktop.session().map_or(1, |s| s.status.generation + 1);
-        let next = Session::build(&path, &dir, generation)?;
-        let status = next.status.clone();
-        let previous = desktop.current.lock().unwrap().replace(Arc::new(next));
-        drop(previous);
-        Ok(status)
+        indexer::add_root(&data, &path).map_err(|_| "无法添加文件夹，请检查读取权限")
     })
     .await
-    .map_err(|_| "索引任务异常退出")?
+    .map_err(|_| "无法添加文件夹")?
+}
+
+#[tauri::command]
+async fn update_root(
+    app: tauri::AppHandle,
+    id: i64,
+    excludes: Vec<String>,
+) -> Result<(), &'static str> {
+    let data = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        indexer::update_excludes(&data, id, &excludes)
+            .map_err(|_| "排除规则无效，请填写相对路径或通配符")
+    })
+    .await
+    .map_err(|_| "无法更新排除规则")?
+}
+
+#[tauri::command]
+async fn remove_root(app: tauri::AppHandle, id: i64) -> Result<(), &'static str> {
+    let data = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        indexer::remove_root(&data, id).map_err(|_| "无法移除，请检查索引是否正在更新")
+    })
+    .await
+    .map_err(|_| "无法移除文件夹")?
 }
 
 #[derive(serde::Serialize)]
@@ -184,11 +258,15 @@ fn main() -> std::process::ExitCode {
             start,
             ready: OnceLock::new(),
             current: Mutex::default(),
-            building: Mutex::new(()),
+            updates: Mutex::default(),
+            listening: AtomicBool::new(false),
         })
         .invoke_handler(tauri::generate_handler![
             choose_folder,
             add_root,
+            index_status,
+            update_root,
+            remove_root,
             search,
             input_ready,
             open_file

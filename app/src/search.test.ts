@@ -17,7 +17,7 @@ afterEach(() => {
 
 function setup() {
   const state = scope.run(useSearch)!
-  state.status.value = { folder: '测试目录', indexed: 3, generation: 1, partial: 0, failed: [] }
+  state.status.value = { folder: '测试目录', roots: [], offline: 0, indexed: 3, generation: 1, partial: 0, failed: [] }
   return state
 }
 
@@ -65,7 +65,7 @@ test('有索引后自动执行预先输入的查询，表达式错误可以恢�
   state.query.value = '['
   await vi.advanceTimersByTimeAsync(300)
   expect(search).not.toHaveBeenCalled()
-  state.status.value = { folder: '测试目录', indexed: 1, generation: 1, failed: [], partial: 0 }
+  state.status.value = { folder: '测试目录', roots: [], offline: 0, indexed: 1, generation: 1, failed: [], partial: 0 }
   await vi.advanceTimersByTimeAsync(150)
   expect(state.problem.value).toBe('正则表达式有误')
   expect(state.pending.value).toBe(false)

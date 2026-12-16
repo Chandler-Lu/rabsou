@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 命令行入口。参数错误和执行失败都不回显文件路径、查询或正文。
+mod catalog;
 mod samples;
+use catalog::Operation;
 use rabsou_cli::selftest;
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
@@ -16,11 +18,20 @@ fn main() -> ExitCode {
     }
     let Some(options) = Options::parse(args) else {
         eprintln!(
-            "用法：rabsou-cli [--data <目录>] [--json] (selftest [--queries <正整数>] | samples <目录>)"
+            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | selftest [--queries <正整数>] | samples <目录>)"
         );
         return ExitCode::from(2);
     };
     let queries = match options.command {
+        Command::Catalog(op) => {
+            return match catalog::run(op, options.data, options.json) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => {
+                    eprintln!("操作失败，请检查文件夹、数据目录权限和索引进程状态");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Command::Samples(root) => return samples::run(&root, options.json),
         Command::Selftest(queries) => queries,
     };
@@ -56,6 +67,7 @@ fn main() -> ExitCode {
 enum Command {
     Selftest(usize),
     Samples(PathBuf),
+    Catalog(Operation),
 }
 
 struct Options {
@@ -72,6 +84,36 @@ impl Options {
             match arg.to_str()? {
                 "--data" if data.is_none() => data = Some(PathBuf::from(args.next()?)),
                 "--json" if !json => json = true,
+                "root" if command.is_none() => {
+                    let op = match args.next()?.to_str()? {
+                        "add" => {
+                            let path = args.next()?;
+                            if path.is_empty() || path.to_string_lossy().starts_with("--") {
+                                return None;
+                            }
+                            Operation::Add(path.into())
+                        }
+                        "list" => Operation::List,
+                        "remove" => Operation::Remove(
+                            args.next()?
+                                .to_str()?
+                                .parse::<i64>()
+                                .ok()
+                                .filter(|id| *id > 0)?,
+                        ),
+                        _ => return None,
+                    };
+                    command = Some(Command::Catalog(op));
+                }
+                "status" if command.is_none() => {
+                    command = Some(Command::Catalog(Operation::Status))
+                }
+                "index" if command.is_none() => {
+                    command = Some(Command::Catalog(Operation::Index(false)))
+                }
+                "--watch" if matches!(command, Some(Command::Catalog(Operation::Index(false)))) => {
+                    command = Some(Command::Catalog(Operation::Index(true)))
+                }
                 "selftest" if command.is_none() => command = Some(Command::Selftest(1000)),
                 "samples" if command.is_none() => {
                     let path = args.next()?;

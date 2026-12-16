@@ -76,3 +76,22 @@ fn missing_or_broken_projection_rebuilds_from_sqlite() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn active_search_keeps_the_same_document_snapshot_after_reindex() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    drop(Engine::build(root, [Input::plain("原有文件")])?);
+    let original = Engine::from_snapshot(root, Reader::open(root)?)?;
+    Writer::open(root)?.transaction(|batch| {
+        batch.delete(1)?;
+        batch.put(Input::plain("替换内容"))?;
+        Ok(())
+    })?;
+    synchronize(root)?;
+    let new = Engine::open(root)?;
+    let q = parse("原有文件", Flags::default()).unwrap();
+    assert_eq!(original.search(&q)?.len(), 1);
+    assert!(new.search(&q)?.is_empty());
+    Ok(())
+}

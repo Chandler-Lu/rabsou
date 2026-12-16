@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 主进程维护卷和根目录。索引进程在原文事务中更新文件关联。
+use crate::{Batch, Reader, writer::connect};
+use anyhow::{Result, ensure};
+use rusqlite::{OptionalExtension, params};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Root {
+    pub id: i64,
+    pub uid: String,
+    pub mount: Option<PathBuf>,
+    pub relative: String,
+    pub excludes: Vec<String>,
+}
+
+impl Root {
+    pub fn path(&self) -> Option<PathBuf> {
+        self.mount.as_ref().map(|mount| mount.join(&self.relative))
+    }
+}
+
+pub fn register(dir: &Path, uid: &str, mount: &str, relative: &str, now: i64) -> Result<i64> {
+    let mut db = connect(&dir.join("main.db"), false)?;
+    let tx = db.transaction()?;
+    let volume: i64 = tx.query_row(
+        "INSERT INTO volumes(uid,kind,label,mount_path,last_seen) VALUES(?1,'internal','本机',?2,?3)
+         ON CONFLICT(uid) DO UPDATE SET mount_path=excluded.mount_path,last_seen=excluded.last_seen
+         RETURNING id", params![uid,mount,now], |r| r.get(0))?;
+    tx.execute(
+        "INSERT INTO roots(volume_id,rel_path,added_at) VALUES(?1,?2,?3)
+         ON CONFLICT(volume_id,rel_path) DO NOTHING",
+        params![volume, relative, now],
+    )?;
+    let id = tx.query_row(
+        "SELECT id FROM roots WHERE volume_id=?1 AND rel_path=?2",
+        params![volume, relative],
+        |r| r.get(0),
+    )?;
+    tx.commit()?;
+    Ok(id)
+}
+
+pub fn set_excludes(dir: &Path, id: i64, patterns: &[String]) -> Result<()> {
+    let db = connect(&dir.join("main.db"), false)?;
+    ensure!(
+        db.execute(
+            "UPDATE roots SET excludes=?1 WHERE id=?2",
+            params![serde_json::to_string(patterns)?, id]
+        )? == 1,
+        "找不到文件夹"
+    );
+    Ok(())
+}
+
+pub fn remove(dir: &Path, id: i64) -> Result<()> {
+    let db = connect(&dir.join("main.db"), false)?;
+    ensure!(
+        db.execute("DELETE FROM roots WHERE id=?1", [id])? == 1,
+        "找不到文件夹"
+    );
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileMeta {
+    pub root: i64,
+    pub relative: String,
+    pub size: i64,
+    pub mtime: i64,
+    pub ctime: i64,
+}
+
+pub struct StoredFile {
+    pub id: i64,
+    pub meta: FileMeta,
+    pub text_id: Option<i64>,
+    pub version: Option<u32>,
+    pub status: String,
+    pub reason: Option<String>,
+    pub attempts: u8,
+}
+
+impl Reader {
+    pub fn roots(&self) -> Result<Vec<Root>> {
+        let mut stmt = self.0.prepare(
+            "SELECT r.id,v.uid,v.mount_path,r.rel_path,r.excludes FROM roots r
+             JOIN volumes v ON r.volume_id=v.id ORDER BY r.id",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            result.push(Root {
+                id: row.get(0)?,
+                uid: row.get(1)?,
+                mount: row.get::<_, Option<String>>(2)?.map(PathBuf::from),
+                relative: row.get(3)?,
+                excludes: serde_json::from_str(&row.get::<_, String>(4)?)?,
+            });
+        }
+        Ok(result)
+    }
+
+    pub fn files(&self) -> Result<Vec<StoredFile>> {
+        let mut stmt = self.0.prepare(
+            "SELECT f.id,f.root_id,f.rel_path,f.size,f.mtime,f.ctime,f.text_id,
+                    t.parser_version,f.status,f.reason,f.attempts
+             FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(StoredFile {
+                id: r.get(0)?,
+                meta: FileMeta {
+                    root: r.get(1)?,
+                    relative: r.get(2)?,
+                    size: r.get(3)?,
+                    mtime: r.get(4)?,
+                    ctime: r.get(5)?,
+                },
+                text_id: r.get(6)?,
+                version: r.get(7)?,
+                status: r.get(8)?,
+                reason: r.get(9)?,
+                attempts: r.get(10)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn cached(
+        &self,
+        hash: &[u8; 32],
+        parser: &str,
+        version: u32,
+    ) -> Result<Option<(i64, bool)>> {
+        Ok(self.0.prepare_cached(
+            "SELECT id,flags & 1 FROM texts WHERE content_hash=?1 AND parser=?2 AND parser_version>=?3")?
+            .query_row(params![hash.as_slice(),parser,version], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+    }
+}
+
+impl Batch<'_> {
+    pub fn save_file(
+        &self,
+        meta: &FileMeta,
+        name: &str,
+        result: Result<(i64, bool), &str>,
+        attempts: u8,
+    ) -> Result<()> {
+        let (text_id, status, reason) = match result {
+            Ok((id, partial)) => (Some(id), if partial { "partial" } else { "ok" }, None),
+            Err(reason) => (None, "failed", Some(reason)),
+        };
+        let ext = name
+            .rsplit_once('.')
+            .map_or(String::new(), |(_, ext)| ext.to_ascii_lowercase());
+        self.db.prepare_cached(
+            "INSERT INTO files(root_id,rel_path,name,ext,size,mtime,ctime,text_id,status,reason,attempts)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
+             ON CONFLICT(root_id,rel_path) DO UPDATE SET name=excluded.name,ext=excluded.ext,
+             size=excluded.size,mtime=excluded.mtime,ctime=excluded.ctime,text_id=excluded.text_id,
+             status=excluded.status,reason=excluded.reason,attempts=excluded.attempts"
+        )?.execute(params![meta.root,meta.relative,name,ext,meta.size,meta.mtime,meta.ctime,text_id,status,reason,attempts])?;
+        Ok(())
+    }
+
+    pub fn unlink_file(&self, id: i64) -> Result<()> {
+        self.db
+            .prepare_cached("DELETE FROM files WHERE id=?1")?
+            .execute([id])?;
+        Ok(())
+    }
+
+    /// 等所有新路径都已关联后才清理。改名或移动不会先丢掉唯一的内容副本。
+    pub fn collect_unreferenced(&mut self, parser: &str) -> Result<usize> {
+        let ids = self.db.prepare(
+            "SELECT t.id FROM texts t WHERE parser=?1 AND NOT EXISTS (SELECT 1 FROM files f WHERE f.text_id=t.id)"
+        )?.query_map([parser],|r|r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+        for &id in &ids {
+            self.delete(id)?;
+        }
+        Ok(ids.len())
+    }
+}

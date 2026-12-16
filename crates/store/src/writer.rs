@@ -17,7 +17,7 @@ fn prepare_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn connect(path: &Path, create: bool) -> Result<Connection> {
+pub(crate) fn connect(path: &Path, create: bool) -> Result<Connection> {
     let mut flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     if create {
         flags |= OpenFlags::SQLITE_OPEN_CREATE;
@@ -126,7 +126,7 @@ impl Writer {
 }
 
 pub struct Batch<'a> {
-    db: &'a Connection,
+    pub(crate) db: &'a Connection,
     seq: i64,
 }
 

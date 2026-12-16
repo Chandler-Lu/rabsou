@@ -35,13 +35,18 @@ fn verify() -> Result<(), &'static str> {
         session.status.failed.len()
     );
     drop(session);
-    if std::fs::read_dir(cache.path())
-        .map_err(|_| "检查临时目录失败")?
-        .next()
-        .is_some()
-    {
-        return Err("索引未清理");
+    let second = indexer::index(cache.path()).map_err(|_| "重启失败")?;
+    if second.parsed != 0 {
+        return Err("重启后重复解析");
     }
+    let restored = Session::open(cache.path(), 2, second.offline)?;
+    if restored.status.indexed != second.indexed {
+        return Err("文件清单不一致");
+    }
+    println!(
+        "重新打开后已索引={} 重复解析={}",
+        second.indexed, second.parsed
+    );
     if total == 0 || matched != total {
         return Err("词表验证失败");
     }

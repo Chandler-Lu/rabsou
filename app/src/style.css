@@ -82,3 +82,12 @@ li { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .empty { padding-bottom: 15px; }
   .empty .primary, .empty img { margin: 9px 0; }
 }
+.folders h2 { overflow-wrap: anywhere; }
+.folders .entry, .folders .actions { display: flex; align-items: center; gap: 15px; }
+.folders .entry { width: 100%; justify-content: space-between; padding: 8px 0; }
+.folders .entry span { color: var(--green); flex-shrink: 0; }
+.folders .entry strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folders .actions { justify-content: flex-end; margin-top: 20px; }
+.folders label { display: block; margin: 18px 0 6px; }
+.folders textarea { width: 100%; padding: 9px; resize: vertical; font: inherit; outline-color: var(--green); border: 1px solid #a5bcb6; border-radius: 7px; }
+.folders .remove, .folders [role=alert] { color: #9a3412; margin-right: auto; }
