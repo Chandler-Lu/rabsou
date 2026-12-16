@@ -32,6 +32,7 @@ pub struct Preview {
     pub offset: usize,
     pub more: bool,
     pub partial: bool,
+    pub low_confidence: Vec<u32>,
     pub marks: Vec<(usize, usize)>,
     /// 与 marks 一一对应的全文命中序号，跨窗口的同一命中仍使用同一编号。
     pub ordinals: Vec<usize>,
@@ -51,7 +52,7 @@ pub struct LocRange {
 }
 
 impl Engine {
-    fn read_preview<T>(
+    pub(super) fn read_preview<T>(
         &self,
         id: i64,
         read: impl FnOnce(&store::Reader, i64) -> Result<T>,
@@ -83,7 +84,12 @@ impl Engine {
         stop: &AtomicBool,
     ) -> Result<Preview> {
         let doc = self.preview_document(text_id)?;
-        window(&doc, query, has_hits && !query.name_only, request, stop)
+        let mut preview = window(&doc, query, has_hits && !query.name_only, request, stop)?;
+        if doc.spans.iter().any(|s| matches!(s.loc, Loc::Ocr { .. })) {
+            preview.low_confidence =
+                self.read_preview(text_id, store::Reader::low_confidence_pages)?;
+        }
+        Ok(preview)
     }
 }
 
@@ -259,7 +265,7 @@ fn window(
         if let Some(last) = locs.last_mut() {
             // 换行由规范文本单列；PDF 同一页的连续位置可能被拆成许多小片段。
             if span.loc == Loc::Whole && &source[a..b] == "\n"
-                || matches!(span.loc, Loc::Pdf {page,..} if last.kind == "page" && last.page == Some(page))
+                || matches!(span.loc, Loc::Pdf {page,..} | Loc::Ocr {page,..} if last.kind == "page" && last.page == Some(page))
             {
                 last.end = offset(b);
                 continue;
@@ -275,6 +281,7 @@ fn window(
         offset: source[..start].encode_utf16().count(),
         more: end < source.len(),
         partial: doc.partial,
+        low_confidence: vec![],
         marks,
         ordinals,
         locs,

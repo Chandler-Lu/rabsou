@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 文字框与对应正文共用一次事务。读取时按正文标记的引擎选择缓存版本。
+use crate::{Batch, Reader};
+use anyhow::Result;
+use rusqlite::{OptionalExtension, params};
+use text::OcrLine;
+
+pub const PENDING: u32 = 2;
+pub const GARBLED: u32 = 4;
+pub const LOW_CONFIDENCE: u32 = 8;
+
+fn lines(blob: &[u8]) -> Result<Vec<OcrLine>> {
+    let length = zstd::zstd_safe::get_frame_content_size(blob)
+        .ok()
+        .flatten()
+        .filter(|n| *n <= text::MAX_TEXT_BYTES as u64)
+        .ok_or_else(|| anyhow::anyhow!("无效的识别结果"))?;
+    let bytes = zstd::bulk::decompress(blob, length as usize)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+impl Batch<'_> {
+    pub fn cached_page(
+        &self,
+        hash: &[u8; 32],
+        page: u32,
+        engine: &str,
+    ) -> Result<Option<Vec<OcrLine>>> {
+        let bytes: Option<Vec<u8>> = self
+            .db
+            .query_row(
+                "SELECT result FROM ocr_pages WHERE content_hash=?1 AND page=?2 AND engine=?3",
+                params![hash.as_slice(), page, engine],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(bytes.and_then(|data| lines(&data).ok()))
+    }
+
+    pub fn save_page(
+        &self,
+        hash: &[u8; 32],
+        page: u32,
+        engine: &str,
+        rows: &[OcrLine],
+    ) -> Result<()> {
+        let conf = confidence(rows);
+        let result = zstd::bulk::compress(&serde_json::to_vec(rows)?, 3)?;
+        self.db.execute(
+            "INSERT OR REPLACE INTO ocr_pages(content_hash,page,engine,confidence,result)
+            VALUES(?1,?2,?3,?4,?5)",
+            params![hash.as_slice(), page, engine, conf, result],
+        )?;
+        Ok(())
+    }
+}
+
+pub fn confidence(rows: &[OcrLine]) -> Option<f32> {
+    (!rows.is_empty()).then(|| rows.iter().map(|line| line.conf).sum::<f32>() / rows.len() as f32)
+}
+
+impl Reader {
+    pub fn recognized_page(&self, id: i64, page: u32) -> Result<Option<Vec<OcrLine>>> {
+        let bytes: Option<Vec<u8>> = self
+            .0
+            .query_row(
+                "SELECT o.result FROM texts t JOIN ocr_pages o ON t.content_hash=o.content_hash
+             AND instr(t.parser,'@')>0 AND o.engine=substr(t.parser,instr(t.parser,'@')+1)
+             WHERE t.id=?1 AND o.page=?2",
+                params![id, page],
+                |r| r.get(0),
+            )
+            .optional()?;
+        bytes.map(|v| lines(&v)).transpose()
+    }
+
+    pub fn low_confidence_pages(&self, id: i64) -> Result<Vec<u32>> {
+        let mut stmt = self.0.prepare(
+            "SELECT o.page FROM texts t JOIN ocr_pages o ON t.content_hash=o.content_hash
+            AND o.engine=substr(t.parser,instr(t.parser,'@')+1)
+            WHERE t.id=?1 AND t.flags & 8 != 0 AND o.confidence<0.8 ORDER BY o.page",
+        )?;
+        Ok(stmt
+            .query_map([id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+#[test]
+fn page_cache_isolated_by_engine_and_low_confidence_survives_reopen() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut writer = crate::Writer::create(dir.path())?;
+    let mut item = crate::Input::plain("合成样本");
+    let hash = item.hash;
+    item.parser = "image@ppocrv6-small";
+    let id = writer.transaction(|batch| {
+        for (engine, conf) in [("ppocrv6-small", 0.65), ("ppocrv6-medium", 0.95)] {
+            batch.save_page(
+                &hash,
+                0,
+                engine,
+                &[OcrLine {
+                    text: "测试".into(),
+                    rect: [0., 0., 1., 1.],
+                    conf,
+                }],
+            )?;
+        }
+        assert!(batch.cached_page(&hash, 1, "ppocrv6-small")?.is_none());
+        batch.put_with_flags(item, LOW_CONFIDENCE)
+    })?;
+    let db = Reader::open(dir.path())?;
+    assert_eq!(db.low_confidence_pages(id)?, [0]);
+    assert_eq!(db.recognized_page(id, 0)?.unwrap()[0].conf, 0.65);
+    assert!(!db.document(id)?.partial);
+    Ok(())
+}

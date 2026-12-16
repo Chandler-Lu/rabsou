@@ -119,6 +119,7 @@ fn windows_folders() -> windows::core::Result<Vec<PathBuf>> {
 #[serde(tag = "event", content = "data", rename_all = "lowercase")]
 enum Update {
     Ready(Status),
+    Model(bool),
     Progress(Vec<(i64, usize, usize)>),
     Paused(bool),
     Failed(&'static str),
@@ -182,7 +183,10 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
             }
             while let Ok(event) = monitor.next_event() {
                 match event {
-                    indexer::MonitorEvent::Snapshot(_, scan) => {
+                    indexer::MonitorEvent::Snapshot(report, scan) => {
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::Model(report.needs_model));
+                        }
                         if publish(&app, &data, Some(scan)).is_err() {
                             break;
                         }

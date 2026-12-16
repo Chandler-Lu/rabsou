@@ -33,7 +33,12 @@ fn dimensions(w: f32, h: f32, scale: f32) -> Result<(i32, i32), Failure> {
         return Err(Failure::Corrupt);
     }
     // 限制异常大纸张的位图和编码工作区。
-    let scale = scale.min(3200.0 / w.max(h));
+    let limit = if scale == 200.0 / 72.0 {
+        4000.0
+    } else {
+        3200.0
+    };
+    let scale = scale.min(limit / w.max(h));
     Ok((
         (w * scale).round().max(1.0) as i32,
         (h * scale).round().max(1.0) as i32,

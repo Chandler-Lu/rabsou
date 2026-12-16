@@ -20,6 +20,7 @@ fn cjk(c: char) -> bool {
 
 #[derive(Default)]
 pub(super) struct Page {
+    recognized: bool,
     current: Vec<Glyph>,
     lines: Vec<Line>,
     pub notes: Vec<String>,
@@ -303,9 +304,16 @@ pub(super) fn reflow(mut pages: Vec<Page>) -> (CanonicalText, usize) {
             }
             for g in &line.glyphs {
                 out.push(
-                    Loc::Pdf {
-                        page: p as u32,
-                        char_start: g.index,
+                    if page.recognized {
+                        Loc::Ocr {
+                            page: p as u32,
+                            box_index: g.index,
+                        }
+                    } else {
+                        Loc::Pdf {
+                            page: p as u32,
+                            char_start: g.index,
+                        }
                     },
                     g.c.encode_utf8(&mut [0; 4]),
                 );
@@ -328,6 +336,41 @@ pub(super) fn reflow(mut pages: Vec<Page>) -> (CanonicalText, usize) {
         }
     }
     (out.finish(), count)
+}
+
+/// 按相对坐标恢复行间距和缩进，每个字保留所属的行框编号。
+pub fn recognized(lines: &[Vec<text::OcrLine>]) -> CanonicalText {
+    let pages = lines
+        .iter()
+        .map(|rows| {
+            let mut page = Page {
+                recognized: true,
+                ..Default::default()
+            };
+            for (i, line) in rows.iter().enumerate() {
+                let [left, top, right, bottom] = line.rect.map(|v| v * 1000.);
+                let step = (right - left) / line.text.chars().count().max(1) as f32;
+                let em = (bottom - top).max(1.);
+                for (n, c) in line.text.chars().enumerate() {
+                    if c.is_whitespace() {
+                        page.space(i as u32);
+                        continue;
+                    }
+                    page.push(Glyph {
+                        c,
+                        index: i as u32,
+                        left: left + step * n as f32,
+                        right: left + step * (n + 1) as f32,
+                        y: -bottom,
+                        em,
+                    });
+                }
+                page.end_line();
+            }
+            page
+        })
+        .collect();
+    reflow(pages).0
 }
 
 #[cfg(test)]
@@ -446,4 +489,36 @@ mod tests {
             })
         );
     }
+}
+
+#[test]
+fn ocr_lines_share_layout_rules_and_keep_distinct_box_ids() {
+    let rows = ["高温电", "解液"]
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let y = i as f32 * 0.06;
+            text::OcrLine {
+                text: s.to_string(),
+                conf: 0.99,
+                rect: [0.1, y, 0.22, y + 0.04],
+            }
+        })
+        .collect();
+    let doc = recognized(&[rows]);
+    assert_eq!(doc.text, "高温电解液");
+    assert_eq!(
+        doc.loc_at(0),
+        Some(Loc::Ocr {
+            page: 0,
+            box_index: 0
+        })
+    );
+    assert_eq!(
+        doc.loc_at("高温电".len()),
+        Some(Loc::Ocr {
+            page: 0,
+            box_index: 1
+        })
+    );
 }

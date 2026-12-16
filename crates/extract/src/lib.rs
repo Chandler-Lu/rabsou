@@ -2,6 +2,9 @@
 //! 解析子进程内的文件提取入口。每个进程按需加载一个 PDFium 实例。
 mod layout;
 mod pdf;
+mod picture;
+pub use layout::recognized;
+pub use picture::render_image;
 
 pub use pdf::{GlyphBox, PdfParser, RenderedPage};
 use serde::{Deserialize, Serialize};
@@ -38,13 +41,14 @@ mod plain;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Kind {
+    Image,
     Pdf,
     Office,
     Plain,
 }
 
 impl Kind {
-    pub const ALL: [Self; 3] = [Self::Pdf, Self::Office, Self::Plain];
+    pub const ALL: [Self; 4] = [Self::Image, Self::Pdf, Self::Office, Self::Plain];
 
     pub fn for_path(path: &std::path::Path) -> Option<Self> {
         let name = path.file_name()?.to_str()?;
@@ -62,6 +66,7 @@ impl Kind {
             return Some(Self::Plain);
         }
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "png" | "jpg" | "jpeg" | "bmp" | "webp" | "tif" | "tiff" => Some(Self::Image),
             "pdf" => Some(Self::Pdf),
             "docx" | "xlsx" | "pptx" => Some(Self::Office),
             "txt" | "md" | "markdown" | "rst" | "csv" | "tsv" | "json" | "jsonc" | "jsonl"
@@ -78,6 +83,7 @@ impl Kind {
 
     pub fn parser(self) -> &'static str {
         match self {
+            Self::Image => "image",
             Self::Pdf => "pdf",
             Self::Office => "office",
             Self::Plain => "plain",
@@ -85,12 +91,23 @@ impl Kind {
     }
 
     pub fn version(self) -> u32 {
-        1
+        if self == Self::Pdf { 2 } else { 1 }
     }
 }
 
 pub fn read_document(path: &std::path::Path, kind: Kind) -> Result<Extracted, Failure> {
     let document = match kind {
+        Kind::Image => {
+            return Ok(Extracted {
+                document: CanonicalText::default(),
+                pages: vec![PageStats {
+                    no_text: true,
+                    needs_ocr: true,
+                    garbled: false,
+                }],
+                joins: 0,
+            });
+        }
         Kind::Office => office::read(path)?,
         Kind::Plain => plain::read(path)?,
         Kind::Pdf => return Err(Failure::Unsupported),

@@ -35,7 +35,7 @@ export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, partial: boolean, offline: boolean
 }
 export type Counts = [number, number, number][]
-type Update = { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
+type Update = { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]
@@ -90,7 +90,7 @@ export type Location = {
   kind: 'line' | 'page' | 'cell' | 'notes' | 'paragraph' | 'slide' | 'text'
 }
 export type Preview = {
-  text: string, offset: number, more: boolean, partial: boolean
+  text: string, offset: number, more: boolean, partial: boolean, lowConfidence?: number[]
   marks: [number, number][], ordinals: number[], locs: Location[]
 }
 export type PageMark = { ordinal: number, x: number, y: number, w: number, h: number }

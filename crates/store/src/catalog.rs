@@ -105,13 +105,17 @@ pub struct ScanFile {
     pub ctime: i64,
     pub version: Option<u32>,
     pub failed: bool,
+    pub pending_ocr: bool,
+    pub engine: Option<String>,
 }
 
 impl Reader {
     /// 周期扫描只需文件时间和解析状态，避免加载全部显示名称、扩展名与失败原因。
     pub fn scan_files(&self) -> Result<std::collections::BTreeMap<(i64, String), ScanFile>> {
         let mut stmt = self.0.prepare(
-            "SELECT f.root_id,f.rel_path,f.id,f.size,f.mtime,f.ctime,t.parser_version,f.status='failed'
+            "SELECT f.root_id,f.rel_path,f.id,f.size,f.mtime,f.ctime,t.parser_version,f.status='failed',
+             COALESCE(t.flags & 2 != 0,f.reason='unsupported' AND f.attempts=0,0),
+             CASE WHEN instr(t.parser,'@')>0 THEN substr(t.parser,instr(t.parser,'@')+1) END
              FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.root_id,f.rel_path")?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -123,6 +127,8 @@ impl Reader {
                     ctime: r.get(5)?,
                     version: r.get(6)?,
                     failed: r.get(7)?,
+                    pending_ocr: r.get(8)?,
+                    engine: r.get(9)?,
                 },
             ))
         })?;
@@ -209,12 +215,29 @@ impl Reader {
         version: u32,
     ) -> Result<Option<(i64, bool)>> {
         Ok(self.0.prepare_cached(
-            "SELECT id,flags & 1 FROM texts WHERE content_hash=?1 AND parser=?2 AND parser_version>=?3")?
+            "SELECT id,flags & 1 FROM texts WHERE content_hash=?1 AND parser=?2 AND parser_version>=?3 AND flags & 2=0")?
             .query_row(params![hash.as_slice(),parser,version], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
     }
 }
 
 impl Batch<'_> {
+    pub fn root_matches(&self, roots: &[Root], id: i64) -> Result<bool> {
+        let Some(root) = roots.iter().find(|r| r.id == id) else {
+            return Ok(false);
+        };
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM roots r JOIN volumes v ON v.id=r.volume_id
+            WHERE r.id=?1 AND v.uid=?2 AND r.rel_path=?3 AND r.excludes=?4)",
+            params![
+                id,
+                root.uid,
+                root.relative,
+                serde_json::to_string(&root.excludes)?
+            ],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn save_file(
         &self,
         meta: &FileMeta,
@@ -249,7 +272,7 @@ impl Batch<'_> {
     /// 等所有新路径都已关联后才清理。改名或移动不会先丢掉唯一的内容副本。
     pub fn collect_unreferenced(&mut self, parser: &str) -> Result<usize> {
         let ids = self.db.prepare(
-            "SELECT t.id FROM texts t WHERE parser=?1 AND NOT EXISTS (SELECT 1 FROM files f WHERE f.text_id=t.id)"
+            "SELECT t.id FROM texts t WHERE (parser=?1 OR substr(parser,1,length(?1)+1)=?1||'@') AND NOT EXISTS (SELECT 1 FROM files f WHERE f.text_id=t.id)"
         )?.query_map([parser],|r|r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
         for &id in &ids {
             self.delete(id)?;

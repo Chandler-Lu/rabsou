@@ -52,7 +52,17 @@ async function stop() {
   stopping.value = true
   try { await backend.stopModel() } catch (e) { failed(e); stopping.value = false }
 }
-defineExpose({ show })
+async function need() {
+  if (active.value || changing.value || dialog.value?.open) return
+  try {
+    const data = await backend.models()
+    if (!data.preferences.download || data.ready[data.preferences.model === 'medium' ? 0 : 1]) return
+    status.value = data
+    await install(false)
+    return error.value
+  } catch { return t.error }
+}
+defineExpose({ show, need })
 </script>
 
 <template>

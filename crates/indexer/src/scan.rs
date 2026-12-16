@@ -37,6 +37,9 @@ pub struct Report {
     pub removed: usize,
     pub offline: usize,
     pub polling: bool,
+    pub needs_model: bool,
+    pub ocr_pages: usize,
+    pub ocr_reused: usize,
 }
 
 #[derive(Default)]
@@ -228,6 +231,8 @@ impl Scanner {
         gate: &Gate,
         mut progress: impl FnMut(&Counts) -> Result<()>,
     ) -> Result<Option<Report>> {
+        let mut local = crate::recognize::Local::new(data);
+        let mut needs_model = false;
         let mut retries = BTreeSet::new();
         let mut rescan = BTreeSet::new();
         for job in jobs {
@@ -281,7 +286,18 @@ impl Scanner {
             for (kind, meta) in files.drain(..) {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
-                let retry = rescan.contains(&root.id)
+                let visual = matches!(kind, Kind::Image | Kind::Pdf);
+                let pending_model = visual && previous.as_ref().is_some_and(|r| r.pending_ocr);
+
+                let change_model = visual
+                    && local.ready
+                    && previous
+                        .as_ref()
+                        .and_then(|r| r.engine.as_ref())
+                        .is_some_and(|s| s != local.engine());
+                let retry = change_model
+                    || (pending_model && local.ready)
+                    || rescan.contains(&root.id)
                     || previous
                         .as_ref()
                         .is_some_and(|row| row.failed && retries.contains(&row.id));
@@ -291,6 +307,7 @@ impl Scanner {
                             && (row.version.is_some_and(|v| v >= kind.version()) || row.failed)
                     })
                 {
+                    needs_model |= pending_model && !local.ready;
                     continue;
                 }
                 if self.ready(&key, Some(&meta), now, instant || retry) {
@@ -331,6 +348,7 @@ impl Scanner {
         let mut report = Report {
             offline: offline.len(),
             removed: removed.len(),
+            needs_model,
             ..Default::default()
         };
         let mut counts = Counts::new();
@@ -365,13 +383,18 @@ impl Scanner {
         let mut cached = Vec::new();
         let mut fresh = Vec::new();
         for ((kind, hash), files) in groups {
-            if let Some(found) = db.cached(&hash, kind.parser(), kind.version())? {
+            let mut found = db.cached(&hash, kind.parser(), kind.version())?;
+            if found.is_none() && matches!(kind, Kind::Image | Kind::Pdf) {
+                found = db.cached(&hash, &local.parser(kind), kind.version())?;
+            }
+            if let Some(found) = found {
                 cached.push((found, files));
             } else {
                 fresh.push(((kind, hash), files));
             }
         }
         drop(db);
+        let mut scans = Vec::new();
         writer.transaction(|batch| {
             for item in errors {
                 item.save(batch, Err(Failure::Io), 0)?;
@@ -384,7 +407,50 @@ impl Scanner {
                     advance(item.meta.root)?;
                 }
             }
-            parse_groups(&fresh, batch, &mut report, &mut advance)?;
+            parse_groups(&fresh, batch, &mut report, &mut advance, &mut scans)?;
+            Ok(())
+        })?;
+        // 慢速识别不能占用写事务。每页缓存可独立恢复，正文和文件关联同时提交。
+        for (index, mut doc, attempts) in scans {
+            gate.wait();
+            let ((kind, hash), files) = &fresh[index];
+            let flags = local.apply(writer, &files[0].path, *hash, &mut doc, &mut report)?;
+            let mut changed = Vec::new();
+            for item in files {
+                changed.push(fingerprint(&item.path).ok() != Some(*hash));
+            }
+            writer.transaction(|batch| {
+                let waiting = matches!(flags, Err(Failure::Unsupported)) && !local.ready;
+                let result = match flags {
+                    Err(reason) => Err(reason),
+                    Ok(flags) => {
+                        let partial = doc.document.partial;
+                        let id = batch.put_with_flags(
+                            Input {
+                                hash: *hash,
+                                parser: &local.parser(*kind),
+                                version: kind.version(),
+                                document: doc.document,
+                            },
+                            flags,
+                        )?;
+                        report.reused += files.len() - 1;
+                        Ok((id, partial))
+                    }
+                };
+                for (file, stale) in files.iter().zip(changed) {
+                    if stale || !batch.root_matches(&roots, file.meta.root)? {
+                        continue;
+                    }
+                    file.save(batch, result, if waiting { 0 } else { attempts })?;
+                }
+                Ok(())
+            })?;
+            for file in files {
+                advance(file.meta.root)?;
+            }
+        }
+        writer.transaction(|batch| {
             for id in removed {
                 batch.unlink_file(id)?;
             }
@@ -408,6 +474,7 @@ fn parse_groups(
     batch: &mut Batch<'_>,
     report: &mut Report,
     advance: &mut impl FnMut(i64) -> Result<()>,
+    scans: &mut Vec<(usize, crate::Extracted, u8)>,
 ) -> Result<()> {
     if groups.is_empty() {
         return Ok(());
@@ -430,6 +497,10 @@ fn parse_groups(
             // 正文必须来自计算哈希时的那一版，避免把改写中的文件错挂到旧哈希。
             let result = match row.result {
                 Ok(_) if fingerprint(&files[0].path).ok() != Some(*hash) => Err(Failure::Io),
+                Ok(doc) if doc.pages.iter().any(|page| page.needs_ocr) => {
+                    scans.push((row.id, doc, row.attempts));
+                    continue;
+                }
                 Ok(doc) if doc.document.text.trim().is_empty() => Err(Failure::Empty),
                 Ok(doc) => {
                     let partial = doc.document.partial;

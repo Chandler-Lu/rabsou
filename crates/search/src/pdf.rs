@@ -14,6 +14,56 @@ pub struct PdfRun {
 }
 
 impl Engine {
+    /// 同一文字框命中多个关键词时保留各自的跳转编号。
+    pub fn ocr_boxes(
+        &self,
+        query: &Query,
+        id: i64,
+        page: u32,
+        stop: &AtomicBool,
+    ) -> Result<Vec<(usize, [f32; 4])>> {
+        let doc = self.preview_document(id)?;
+        let segments = doc
+            .spans
+            .iter()
+            .enumerate()
+            .filter_map(|(i, s)| {
+                let Loc::Ocr { page: p, box_index } = s.loc else {
+                    return None;
+                };
+                (page == p).then(|| {
+                    (
+                        s.start as usize,
+                        doc.spans
+                            .get(i + 1)
+                            .map_or(doc.text.len(), |s| s.start as usize),
+                        box_index as usize,
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        if segments.is_empty() {
+            return Ok(Vec::new());
+        }
+        let lines = self
+            .read_preview(id, |db, id| db.recognized_page(id, page))?
+            .ok_or_else(|| anyhow::anyhow!("找不到文字框"))?;
+        let mut marks = Vec::new();
+        for (ordinal, hit) in query.preview_ranges(&doc.text, stop).enumerate() {
+            let start = segments.partition_point(|&(_, end, _)| end <= hit.start);
+            for &(a, _, index) in &segments[start..] {
+                if a >= hit.end {
+                    break;
+                }
+                if let Some(line) = lines.get(index) {
+                    marks.push((ordinal, line.rect));
+                }
+            }
+        }
+        ensure!(!stop.load(Ordering::Relaxed), "查询已取消");
+        Ok(marks)
+    }
+
     pub fn pdf_runs(
         &self,
         query: &Query,

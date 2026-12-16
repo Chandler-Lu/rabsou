@@ -132,6 +132,10 @@ pub struct Batch<'a> {
 
 impl Batch<'_> {
     pub fn put(&mut self, input: Input<'_>) -> Result<i64> {
+        self.put_with_flags(input, 0)
+    }
+
+    pub fn put_with_flags(&mut self, input: Input<'_>, flags: u32) -> Result<i64> {
         let doc = input.document;
         ensure!(doc.text.len() <= MAX_TEXT_BYTES, "文本超限");
         let positions = rmp_serde::to_vec(&(doc.spans, doc.sheet_names))?;
@@ -151,7 +155,7 @@ impl Batch<'_> {
              RETURNING id"
         )?.query_row(params![
             next, input.hash.as_slice(), input.parser, input.version, u32::try_from(doc.text.chars().count())?,
-            zstd::bulk::compress(doc.text.as_bytes(), 3)?, zstd::bulk::compress(&positions, 3)?, doc.partial
+            zstd::bulk::compress(doc.text.as_bytes(), 3)?, zstd::bulk::compress(&positions, 3)?, flags | u32::from(doc.partial)
         ], |r| r.get(0)).optional()?;
         if let Some(id) = changed {
             self.seq = next;

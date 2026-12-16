@@ -112,8 +112,13 @@ impl Session {
             return Err("该文件不在结果中");
         }
         let file = indexer::find_file(&self.files, key.file)
-            .filter(|f| f.ext == "pdf")
-            .ok_or("仅支持 PDF 页面")?;
+            .filter(|f| {
+                matches!(
+                    indexer::Kind::for_path(&f.path),
+                    Some(indexer::Kind::Image | indexer::Kind::Pdf)
+                )
+            })
+            .ok_or("仅支持 PDF 和图片")?;
         check_file(file)?;
         let cached = || self.pages.cache.lock().unwrap().get(key);
         if let Some(page) = cached() {
@@ -143,7 +148,7 @@ impl Session {
             .map_err(|e| match e {
                 indexer::Failure::Io => UPDATED,
                 indexer::Failure::Password => "文件已加密，无法显示页面",
-                _ => "无法渲染 PDF 页面",
+                _ => "无法渲染页面",
             })?;
         check_file(file)?;
         let page = Arc::new(page);
@@ -215,7 +220,22 @@ impl Session {
             .engine
             .pdf_runs(query, id, page, &active.stop)
             .map_err(|_| "无法定位命中")?;
-        let marks = rectangles(&data.glyphs, runs);
+        let mut marks = rectangles(&data.glyphs, runs);
+        let boxes = self
+            .engine
+            .ocr_boxes(query, id, page, &active.stop)
+            .map_err(|_| "无法读取识别框")?;
+        marks.extend(
+            boxes
+                .into_iter()
+                .map(|(ordinal, [x, y, right, bottom])| PageMark {
+                    ordinal,
+                    x,
+                    y,
+                    w: right - x,
+                    h: bottom - y,
+                }),
+        );
         if active.cancelled() {
             return Err(STALE);
         }

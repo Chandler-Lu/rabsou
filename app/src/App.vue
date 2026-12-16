@@ -3,7 +3,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
-import { appName, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
+import { appName, modelText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
 import { backend, percent, sizeLabel, type SortKey, type Counts } from './backend'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
@@ -102,6 +102,7 @@ function focusSearch() {
 }
 const stopped = ref(false)
 const notice = ref('')
+const needsModel = ref(false)
 const shortcut = ref('⌘ F')
 const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
 
@@ -129,6 +130,13 @@ async function monitor() {
   }
   try {
     await backend.monitor(message => {
+      if (message.event === 'model') {
+        if (message.data && !needsModel.value) {
+          void settings.value?.needModel()?.then(error => { if (error && needsModel.value) notice.value = error })
+        }
+        needsModel.value = message.data
+        return
+      }
       if (message.event === 'paused') { paused.value = message.data; return }
       if (message.event === 'progress') { counts.value = message.data; return }
       counts.value = []
@@ -241,6 +249,7 @@ onUnmounted(() => {
 
     <aside v-if="notice" role="alert">{{ notice }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
     <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
+    <aside v-if="needsModel" role="status">{{ modelText.pending }}<button @click="settings?.models()">{{ modelText.manage }}</button></aside>
     <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
     <section v-if="hits.length" class="results" :aria-label="t.results">
       <div class="summary" role="status">

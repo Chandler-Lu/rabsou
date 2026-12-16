@@ -2,6 +2,7 @@
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
 mod watch;
 pub use watch::{Control, Controller, Monitor, MonitorEvent, ScanStatus, index};
+mod recognize;
 mod scan;
 pub use scan::Report;
 mod roots;
@@ -166,8 +167,9 @@ enum ParseRequest {
     Render(PageRequest),
 }
 
-fn render(parser: &PdfParser, request: PageRequest) -> Result<RenderedPage, Failure> {
+fn render(parser: Option<&PdfParser>, request: PageRequest) -> Result<RenderedPage, Failure> {
     use std::io::Seek;
+    let image = Kind::for_path(&request.path) == Some(Kind::Image);
     let mut file = std::fs::File::open(request.path).map_err(|_| Failure::Io)?;
     if let Some(expected) = request.hash {
         let mut hash = blake3::Hasher::new();
@@ -177,7 +179,12 @@ fn render(parser: &PdfParser, request: PageRequest) -> Result<RenderedPage, Fail
         }
         file.rewind().map_err(|_| Failure::Io)?;
     }
-    parser.render(file, request.page, request.scale)
+    if image {
+        return extract::render_image(file, request.page);
+    }
+    parser
+        .ok_or(Failure::Unsupported)?
+        .render(file, request.page, request.scale)
 }
 
 fn parser() -> io::Result<()> {
@@ -193,11 +200,12 @@ fn parser() -> io::Result<()> {
         let path = match ipc::receive(&mut input)? {
             ParseRequest::Extract(path) => path,
             ParseRequest::Render(request) => {
-                let result = pdf
-                    .get_or_insert_with(load)
-                    .as_ref()
-                    .map_err(|e| *e)
-                    .and_then(|parser| render(parser, request));
+                let parser = if Kind::for_path(&request.path) == Some(Kind::Image) {
+                    None
+                } else {
+                    pdf.get_or_insert_with(load).as_ref().ok()
+                };
+                let result = render(parser, request);
                 ipc::send(&mut output, &result)?;
                 continue;
             }

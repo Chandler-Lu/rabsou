@@ -730,3 +730,46 @@ window.checkModels = async () => {
     return { imports, downloads, ready: data.ready, progress: true, retry: true }
   } finally { commands.invoke = old }
 }
+
+window.checkPicture = async () => {
+  const core = window.__TAURI__.core
+  const old = core.invoke
+  const ext = rows[0].ext
+  const el = selector => document.querySelector(selector)
+  const field = el('.searchbox input')
+  let automatic = 0
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'ocr_models') return { preferences: { download: true, model: 'medium' }, ready: [false, false] }
+    if (cmd === 'install_model') { automatic++; return { preferences: { model: 'medium' }, ready: [true, false] } }
+    if (cmd === 'preview') return { ...mockPreview(1), lowConfidence: [0] }
+    if (cmd === 'page_image') {
+      args.onCount.onmessage(1)
+      return Uint8Array.from(atob(window.samplePages[0].bytes), c => c.charCodeAt(0)).buffer
+    }
+    if (cmd === 'page_marks') return window.samplePages[0].marks
+    return old(cmd, args)
+  }
+  try {
+    sendIndex('model', true)
+    await nextFrame()
+    if (automatic !== 1) throw Error('缺少首次识别模型请求')
+    sendIndex('model', false)
+    rows[0].ext = 'png'
+    field.value = '扫描'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await pause(390)
+    if (!el('.preview-error')?.textContent.includes('识别结果可能不准')) throw Error('低置信度提示缺失')
+    if (el('.view-mode button:last-child')?.textContent !== '原图') throw Error('没有原图预览')
+    el('.view-mode button:last-child').click()
+    await nextFrame()
+    await nextFrame()
+    await el('.pdf-paper img').decode()
+    if (document.querySelectorAll('.pdf-paper i').length !== window.samplePages[0].marks.length) throw Error('图片高亮缺失')
+    el('.view-mode button').click()
+    await nextFrame()
+    return { automatic, original: true, marked: true, lowConfidence: true }
+  } finally {
+    rows[0].ext = ext
+    core.invoke = old
+  }
+}

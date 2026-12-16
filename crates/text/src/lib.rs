@@ -11,3 +11,12 @@ pub use index::{
 
 #[cfg(test)]
 mod tests;
+
+/// OCR 文字行。坐标相对原页归一化，顺序为左、上、右、下。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct OcrLine {
+    pub text: String,
+    #[serde(rename = "box")]
+    pub rect: [f32; 4],
+    pub conf: f32,
+}

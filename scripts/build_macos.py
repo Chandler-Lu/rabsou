@@ -18,7 +18,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("pdfium", type=Path, help="Apple 芯片的 libpdfium.dylib")
     parser.add_argument("licenses", type=Path, help="该 PDFium 构建所附的许可目录")
+    parser.add_argument("--onnxruntime", type=Path, required=True, help="解压后的 ONNX Runtime 1.31.0 Apple 芯片目录")
     args = parser.parse_args()
+    runtime = args.onnxruntime.resolve()
+    ort = runtime / "lib/libonnxruntime.dylib"
+    if not ort.is_file() or (runtime / "VERSION_NUMBER").read_text().strip() != "1.31.0":
+        parser.error("请提供 ONNX Runtime 1.31.0")
+    run("lipo", "-verify_arch", "arm64", ort)
     library = args.pdfium.resolve()
     licenses = args.licenses.resolve()
     if not library.is_file() or not licenses.is_dir():
@@ -54,6 +60,11 @@ def main():
         shutil.copytree(licenses, resources / "PDFium-LICENSES")
         dylib = resources / "libpdfium.dylib"
         shutil.copy(library, dylib)
+        engine = resources / ort.name
+        shutil.copy(ort, engine)
+        for name in ("LICENSE", "ThirdPartyNotices.txt", "Privacy.md"):
+            shutil.copy(runtime / name, resources / ("ONNXRuntime-" + name))
+        run("codesign", "--force", "--sign", "-", engine)
         info = {
             "CFBundleIdentifier": config["identifier"],
             "CFBundleExecutable": binary,
@@ -78,6 +89,7 @@ def main():
         package.rename(destination)
     shutil.copy(source / "rabsou-cli", release)
     shutil.copy(destination / "Contents/Resources/libpdfium.dylib", release)
+    shutil.copy(destination / "Contents/Resources/libonnxruntime.dylib", release)
     print(destination)
 
 

@@ -68,7 +68,7 @@ async function save() {
   } finally { saving.value = false }
 }
 
-defineExpose({ show })
+defineExpose({ show, models: () => models.value?.show(), needModel: () => models.value?.need() })
 </script>
 
 <template>

@@ -146,8 +146,9 @@ export const folderText = {
 }
 
 export const previewText = {
-  text: '文本', pdf: '原页', pageView: 'PDF 原页预览', previousPage: '上一页', nextPage: '下一页',
-  zoomIn: '放大', zoomOut: '缩小', fit: '适应宽度', pageFailed: '无法显示 PDF 页面',
+  text: '文本', pdf: '原页', picture: '原图', pageView: '原页预览', uncertain: '识别结果可能不准',
+  uncertainPages: (pages: number[]) => '第 ' + pages.map(i => i + 1).join('、') + ' 页识别结果可能不准', previousPage: '上一页', nextPage: '下一页',
+  zoomIn: '放大', zoomOut: '缩小', fit: '适应宽度', pageFailed: '无法显示页面',
   page: (n: number) => '第 ' + n + ' 页',
   title: '正文预览', toggle: '预览', resize: '调整预览宽度',
   open: '打开原文件', reveal: '在文件夹中显示', copy: '复制路径', copied: '已复制路径',
@@ -190,7 +191,7 @@ export const privacyText = {
 }
 
 export const modelText = {
-  title: '本地 OCR', high: '高精度', light: '轻量', installed: '已校验', missing: '未安装或不完整',
+  title: '本地 OCR', pending: '部分图片或扫描页等待识别，请检查本地模型。', manage: '管理模型', high: '高精度', light: '轻量', installed: '已校验', missing: '未安装或不完整',
   download: '允许从 GitHub 下载模型', get: '下载模型', cancel: '停止', retry: '重新下载',
   import: '从文件夹导入', loading: '正在校验本地模型…', done: '模型已就绪', stop: '正在停止…',
   explain: '下载只获取模型文件，不上传文档。关闭下载仍可从本地导入。',

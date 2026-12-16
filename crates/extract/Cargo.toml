@@ -11,6 +11,7 @@ publish.workspace = true
 office_oxide = "=0.1.17"
 encoding_rs = "0.8"
 image-webp = "=0.2.5"
+image = { version="0.25", default-features=false, features=["png","webp","bmp","jpeg","tiff"] }
 pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdfium_8125", "thread_safe"] }
 regex.workspace = true
 text.workspace = true

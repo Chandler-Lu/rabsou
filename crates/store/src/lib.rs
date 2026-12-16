@@ -2,6 +2,7 @@
 //! 原文库。建库和只读查询分别使用独立连接。
 pub mod catalog;
 pub mod egress;
+pub mod ocr;
 pub mod projects;
 mod writer;
 use anyhow::{Result, ensure};

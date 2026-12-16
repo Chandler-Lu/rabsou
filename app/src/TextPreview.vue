@@ -140,9 +140,9 @@ defineExpose({ jump })
       </button>
     </div>
     <div class="preview-tools">
-      <div v-if="hit.ext === 'pdf'" class="view-mode">
+      <div v-if="['pdf','png','jpg','jpeg','bmp','webp','tif','tiff'].includes(hit.ext)" class="view-mode">
         <button :aria-pressed="!original" @click="original = false; nextTick(center)">{{ t.text }}</button>
-        <button :aria-pressed="original" :disabled="hit.offline || (loading && !first)" @click="original = true">{{ t.pdf }}</button>
+        <button :aria-pressed="original" :disabled="hit.offline || (loading && !first)" @click="original = true">{{ hit.ext === 'pdf' ? t.pdf : t.picture }}</button>
       </div>
       <span :title="label">{{ original ? '' : label }}</span>
       <small v-if="hit.offline">{{ t.offline }}</small>
@@ -157,6 +157,7 @@ defineExpose({ jump })
         </button>
       </div>
     </div>
+    <div v-if="first?.lowConfidence?.length" class="preview-error" role="status" :title="t.uncertainPages(first.lowConfidence)">{{ t.uncertain }}</div>
     <div v-if="error" class="preview-error" role="alert">{{ error }} <button @click="read(retry)">{{ t.retry }}</button></div>
     <PdfView v-if="original" :file-id="hit.fileId" :query-id="queryId" :current="current"
       :target="location?.page" :loading="loading" />

@@ -1,0 +1,112 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 只用 tests/ocr/generate.py 生成的样本，核对真实索引、位置、切换引擎和改名复用。
+use ocr::models::{Model, Preferences};
+use rabsou::{SearchRequest, Session};
+use std::{collections::BTreeSet, fs, path::PathBuf, process::ExitCode, sync::Arc};
+
+fn verify() -> Result<(), &'static str> {
+    let mut args = std::env::args_os().skip(1);
+    let source = PathBuf::from(args.next().ok_or("缺少合成样本目录")?);
+    let models = PathBuf::from(args.next().ok_or("缺少公开模型目录")?);
+    let root = tempfile::tempdir().unwrap();
+    let db = tempfile::tempdir().unwrap();
+    let folder = root.path();
+    let data = db.path();
+    let expected = fs::read_to_string(source.join("expected.txt")).unwrap();
+    let grams: BTreeSet<_> = expected
+        .lines()
+        .flat_map(|s| {
+            s.chars()
+                .collect::<Vec<_>>()
+                .windows(4)
+                .map(|v| v.iter().collect::<String>())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert!(!grams.is_empty());
+    for file in ["sample.pdf", "sample.png"] {
+        fs::copy(source.join(file), folder.join(file)).unwrap();
+    }
+    indexer::add_root(data, folder).unwrap();
+    let missing = indexer::index(data).unwrap();
+    assert!(missing.needs_model && missing.indexed == 0 && missing.failed == 2);
+    let mut query_id = 0;
+    for model in [Model::Medium, Model::Small, Model::Medium] {
+        Preferences {
+            model,
+            download: false,
+        }
+        .save(data)?;
+        model.install(data, Some(&models), |_, _| panic!(), |_| true)?;
+        let report = indexer::index(data).unwrap();
+        println!(
+            "{model:?} 索引={} 失败={} 新识别={} 复用页={}",
+            report.indexed, report.failed, report.ocr_pages, report.ocr_reused
+        );
+        assert_eq!(report.indexed, 2);
+        if query_id > grams.len() {
+            assert_eq!(report.ocr_reused, 2);
+            break;
+        }
+        let session = Arc::new(Session::open(data, 1, 0)?);
+        let mut found = [0usize; 2];
+        let mut boxes = 0;
+        for term in &grams {
+            query_id += 1;
+            let request = SearchRequest {
+                query_id: query_id as u64,
+                text: term.clone(),
+                regex: false,
+                case_sensitive: false,
+                word: false,
+                name_only: false,
+                filter: Default::default(),
+                order: Default::default(),
+            };
+            for hit in session.search(&request)? {
+                assert!(hit.count > 0);
+                found[usize::from(hit.ext == "pdf")] += 1;
+                if term == "高温电解" {
+                    let preview = session
+                        .preview(request.query_id, hit.file_id, Default::default())?
+                        .unwrap();
+                    assert!(preview.text.contains(term));
+                    assert!(preview.locs.iter().any(|loc| loc.page == Some(0)));
+                    let page = session.page_image(Some(request.query_id), hit.file_id, 0, 2.)?;
+                    assert_eq!(page.count, 1);
+                    let marks = session.page_marks(request.query_id, hit.file_id, 0, 2.)?;
+                    assert_eq!(marks.len(), 1);
+                    let b = &marks[0];
+                    assert!(b.x < 0.10 && b.y < 0.10 && b.w > 0.60 && b.h < 0.10 && b.h > 0.01);
+                    boxes += 1;
+                }
+            }
+        }
+        println!(
+            "四字词={} 图片命中={} 扫描 PDF 命中={} 原图高亮={boxes}",
+            grams.len(),
+            found[0],
+            found[1]
+        );
+        assert_eq!(boxes, 2);
+        assert!(found.iter().all(|v| v * 100 >= grams.len() * 95));
+    }
+    fs::rename(folder.join("sample.png"), folder.join("renamed.png")).unwrap();
+    let report = indexer::index(data).unwrap();
+    assert_eq!((report.parsed, report.ocr_pages), (0, 0));
+    println!("改名后重新解析=0 重新识别=0");
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    if let Some(code) = indexer::run_child() {
+        return code;
+    }
+    match verify() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(reason) => {
+            eprintln!("{reason}");
+            ExitCode::FAILURE
+        }
+    }
+}
