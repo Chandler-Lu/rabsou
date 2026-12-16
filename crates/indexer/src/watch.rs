@@ -159,6 +159,9 @@ fn notify_roots(
     })
     .ok()?;
     for root in &scanner.roots {
+        if root.kind != store::catalog::VolumeKind::Internal {
+            continue;
+        }
         watcher
             .watch(&root.path()?, RecursiveMode::Recursive)
             .ok()?;

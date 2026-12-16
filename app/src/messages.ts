@@ -115,6 +115,8 @@ export const folderText = {
   controlFailed: '操作失败，请稍后重试', retrying: '重试中…', allDone: '没有未索引文件',
   list: '已索引的文件', listError: '无法读取文件清单', listEmpty: '还没有已索引文件',
   partialFile: '部分正文', next: '下一页', prev: '上一页',
+  removable: '移动硬盘', network: '网络盘',
+  externalHint: '重新连接时自动核对，以后每 30 分钟检查一次。也可以立即重扫。',
   indexing: '正在建立索引',
   queryHint: '可以先输入关键词，建好后会自动搜索。',
   start: '从一个项目开始',

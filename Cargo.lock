@@ -2448,6 +2448,7 @@ dependencies = [
  "libc",
  "notify",
  "ocr",
+ "percent-encoding",
  "search",
  "serde",
  "serde_json",
@@ -2455,6 +2456,7 @@ dependencies = [
  "tempfile",
  "text",
  "unicode-normalization",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

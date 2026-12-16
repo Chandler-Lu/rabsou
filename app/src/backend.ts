@@ -2,6 +2,7 @@
 import { searchText as t } from './messages'
 
 export type Folder = {
+  kind?: 'internal' | 'removable' | 'network'
   id: number, label: string, path: string, excludes: string[], shared: boolean, offline: boolean
 }
 export type Project = { id: number, name: string, roots: number[] }

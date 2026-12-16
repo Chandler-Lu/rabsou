@@ -67,6 +67,9 @@ pub(crate) struct Pages {
 }
 
 fn check_file(file: &FileRecord) -> Result<(), &'static str> {
+    if !file.available() {
+        return Err(OFFLINE);
+    }
     let meta = file.path.symlink_metadata().map_err(|_| OFFLINE)?;
     if !meta.is_file() {
         return Err(OFFLINE);
@@ -119,6 +122,9 @@ impl Session {
                 )
             })
             .ok_or("仅支持 PDF 和图片")?;
+        if self.offline(file) {
+            return Err(OFFLINE);
+        }
         check_file(file)?;
         let cached = || self.pages.cache.lock().unwrap().get(key);
         if let Some(page) = cached() {

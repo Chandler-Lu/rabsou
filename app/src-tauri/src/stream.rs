@@ -146,7 +146,7 @@ impl Session {
             mtime: file.mtime,
             count: found.count,
             name_hit: found.name_hit,
-            offline: !file.path.is_file(),
+            offline: self.offline(file),
             score: found.score,
         })
     }

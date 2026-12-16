@@ -15,6 +15,7 @@ pub struct FileRecord {
     pub name: String,
     pub ext: String,
     pub path: PathBuf,
+    pub external: Option<std::sync::Arc<store::catalog::Root>>,
     pub size: u64,
     pub mtime: u64,
     pub text_id: Option<i64>,
@@ -22,13 +23,36 @@ pub struct FileRecord {
     pub partial: bool,
 }
 
+impl FileRecord {
+    /// 显示大量命中时使用卷快照，打开原文件和渲染页面时另行核对当前卷。
+    pub fn offline(&self) -> bool {
+        self.external
+            .as_ref()
+            .map_or_else(|| !self.path.is_file(), |root| root.mount.is_none())
+    }
+    pub fn available(&self) -> bool {
+        self.external
+            .as_ref()
+            .is_none_or(|root| super::roots::online(root))
+    }
+}
+
 pub fn files(db: &Reader) -> Result<Vec<FileRecord>> {
-    let roots: BTreeMap<_, _> = db.roots()?.into_iter().map(|r| (r.id, r.path())).collect();
+    let roots: BTreeMap<_, _> = db
+        .roots()?
+        .into_iter()
+        .map(|r| (r.id, std::sync::Arc::new(r)))
+        .collect();
     db.files()?
         .into_iter()
         .map(|file| {
-            let base = roots.get(&file.meta.root).and_then(Option::as_ref);
-            let path = base.map_or_else(PathBuf::new, |root| root.join(&file.meta.relative));
+            let root = roots
+                .get(&file.meta.root)
+                .ok_or_else(|| anyhow::anyhow!("文件夹已移除"))?;
+            let path = root.display_path().join(&file.meta.relative);
+            let external = (root.kind != store::catalog::VolumeKind::Internal
+                || root.mount.is_none())
+            .then(|| root.clone());
             let failure = if file.text_id.is_none() {
                 Some(
                     file.reason
@@ -48,6 +72,7 @@ pub fn files(db: &Reader) -> Result<Vec<FileRecord>> {
                 name: file.name,
                 ext: file.ext,
                 path,
+                external,
                 size: file.meta.size as u64,
                 mtime: file.meta.mtime as u64,
                 text_id: file.text_id,

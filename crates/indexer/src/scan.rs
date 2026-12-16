@@ -22,6 +22,7 @@ use store::{
 };
 use unicode_normalization::UnicodeNormalization;
 
+const EXTERNAL_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const QUIET: Duration = Duration::from_secs(2);
 type Key = (i64, String);
 type Hash = [u8; 32];
@@ -45,6 +46,8 @@ pub struct Report {
 #[derive(Default)]
 pub(crate) struct Scanner {
     pub plan: store::egress::Plan,
+    checked: BTreeMap<i64, Instant>,
+    model: Option<String>,
     waiting: BTreeMap<Key, (Option<FileMeta>, Instant)>,
     pub roots: Vec<Root>,
     pub offline: BTreeSet<i64>,
@@ -188,6 +191,10 @@ impl Pending {
         result: Result<(i64, bool), Failure>,
         attempts: u8,
     ) -> Result<()> {
+        // 枚举后掉盘导致的打开失败不能覆盖上一版可检索正文。
+        if result.is_err() && !self.path.is_file() {
+            return Ok(());
+        }
         let name = self
             .path
             .file_name()
@@ -249,8 +256,12 @@ impl Scanner {
                 Control::Pause(_) | Control::Recognized(_) => {}
             }
         }
-        let db = Reader::open(data)?;
-        let roots = db.roots()?;
+        let mut db = Reader::open(data)?;
+        let mut roots = db.roots()?;
+        if crate::volumes::refresh(writer, &roots)? {
+            db = Reader::open(data)?;
+            roots = db.roots()?;
+        }
         // 仅当每个包含父目录的项目都单列了该子目录时，才可跳过父目录下的这棵子树。
         let projects = db.projects()?;
         let paths: BTreeMap<_, _> = roots
@@ -279,13 +290,48 @@ impl Scanner {
         let mut removed = Vec::new();
         let mut pending = BTreeSet::new();
         let now = Instant::now();
+        let mut skipped = BTreeSet::new();
+        let mut checked = BTreeSet::new();
+        let model = local.ready.then(|| local.engine().to_owned());
+        let model_changed = self.model != model;
+        self.model = model;
+        self.checked.retain(|id, _| boundaries.contains_key(id));
         for root in &roots {
             gate.wait();
+            let external = root.kind != store::catalog::VolumeKind::Internal;
+            if root.mount.is_none() {
+                offline.insert(root.id);
+                self.checked.remove(&root.id);
+                continue;
+            }
+            if external
+                && !immediate
+                && !changed_roots
+                && !model_changed
+                && !rescan.contains(&root.id)
+                && retries.is_empty()
+                && self
+                    .checked
+                    .get(&root.id)
+                    .is_some_and(|t| now.duration_since(*t) < EXTERNAL_INTERVAL)
+            {
+                skipped.insert(root.id);
+                if self.offline.contains(&root.id) {
+                    offline.insert(root.id);
+                }
+                continue;
+            }
+            if external {
+                self.checked.insert(root.id, now);
+            }
             let Ok(()) = inventory(root, &boundaries[&root.id], data, &mut files) else {
                 offline.insert(root.id);
                 continue;
             };
-            let instant = immediate || changed_roots;
+            if external {
+                checked.insert(root.id);
+            }
+            let instant = immediate || changed_roots || external;
             for (kind, meta) in files.drain(..) {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
@@ -344,11 +390,20 @@ impl Scanner {
         files.clear();
         self.inventory = files;
         for (key, row) in old {
+            if skipped.contains(&key.0) {
+                needs_model |= row.pending_ocr && !local.ready;
+                continue;
+            }
             if offline.contains(&key.0) {
                 continue;
             }
-            if self.ready(&key, None, now, immediate || changed_roots) {
-                removed.push(row.id);
+            if self.ready(
+                &key,
+                None,
+                now,
+                immediate || changed_roots || checked.contains(&key.0),
+            ) {
+                removed.push((key.0, row.id));
             } else {
                 pending.insert(key);
             }
@@ -365,7 +420,7 @@ impl Scanner {
         }
         let mut report = Report {
             offline: offline.len(),
-            removed: removed.len(),
+            removed: 0,
             needs_model,
             ..Default::default()
         };
@@ -524,9 +579,25 @@ impl Scanner {
                 advance(file.meta.root)?;
             }
         }
+        // 解析期间卷可能已断开或同名挂载点已被别的卷占用。删除前再核对一次。
+        let touched: BTreeSet<_> = removed
+            .iter()
+            .map(|(root, _)| *root)
+            .chain(checked)
+            .collect();
+        for root in roots.iter().filter(|r| touched.contains(&r.id)) {
+            if !online(root) {
+                offline.insert(root.id);
+                self.checked.remove(&root.id);
+            }
+        }
+        report.offline = offline.len();
         writer.transaction(|batch| {
-            for id in removed {
-                batch.unlink_file(id)?;
+            for (root, id) in removed {
+                if !offline.contains(&root) && batch.root_matches(&roots, root)? {
+                    batch.unlink_file(id)?;
+                    report.removed += 1;
+                }
             }
             for kind in Kind::ALL {
                 batch.collect_unreferenced(kind.parser())?;

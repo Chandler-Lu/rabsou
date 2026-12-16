@@ -107,7 +107,7 @@ impl Lookup {
                         "fileId":file.id, "rootId":file.root, "relative":file.relative,
                         "name":file.name, "ext":file.ext, "size":file.size, "mtime":file.mtime,
                         "count":hit.count, "nameHit":hit.name_hit, "score":hit.score,
-                        "offline":!file.path.is_file()
+                        "offline":file.offline() || !file.available()
                     })
                 })
                 .collect();

@@ -21,6 +21,7 @@ pub struct Projects {
 }
 
 pub struct Location {
+    pub kind: crate::catalog::VolumeKind,
     pub uid: String,
     pub mount: String,
     pub relative: String,
@@ -165,7 +166,14 @@ pub fn change(dir: &Path, change: Change) -> Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("找不到项目"))?;
             project.name = name.to_owned();
             for folder in folders {
-                let root = register_in(&tx, &folder.uid, &folder.mount, &folder.relative, now)?;
+                let root = register_in(
+                    &tx,
+                    &folder.uid,
+                    &folder.mount,
+                    &folder.relative,
+                    now,
+                    folder.kind,
+                )?;
                 project.roots.insert(root);
             }
             data.active = Some(id);

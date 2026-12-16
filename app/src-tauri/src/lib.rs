@@ -30,6 +30,7 @@ pub struct Folder {
     pub path: String,
     pub offline: bool,
     pub shared: bool,
+    pub kind: store::catalog::VolumeKind,
     pub excludes: Vec<String>,
 }
 
@@ -103,28 +104,25 @@ impl Session {
             if !current.is_some_and(|p| p.roots.contains(&root.id)) {
                 continue;
             }
-            let path = root.path();
-            if let Some(path) = &path {
-                locations.insert(path.clone(), root.id);
-            }
+            let path = root.display_path();
+            locations.insert(path.clone(), root.id);
             let label = root
                 .relative
                 .rsplit('/')
                 .next()
                 .filter(|s| !s.is_empty())
-                .unwrap_or("本机")
+                .unwrap_or(&root.label)
                 .to_owned();
             roots.push(Folder {
                 id: root.id,
                 label,
-                path: path
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .unwrap_or(root.relative),
+                path: path.to_string_lossy().into_owned(),
+                kind: root.kind,
                 shared: projects
                     .items
                     .iter()
                     .any(|p| Some(p.id) != projects.active && p.roots.contains(&root.id)),
-                offline: false,
+                offline: root.mount.is_none(),
                 excludes: root.excludes,
             });
         }
@@ -154,8 +152,8 @@ impl Session {
             projects: projects.items,
             project_id: projects.active,
             indexing: false,
+            offline: offline.max(roots.iter().filter(|r| r.offline).count()),
             roots,
-            offline,
             indexed: files.len() - failed.len(),
             partial: files.iter().filter(|f| f.partial).count(),
             failed,
@@ -178,7 +176,7 @@ impl Session {
             .iter()
             .any(|r| !scan.scanned.contains(&r.id));
         for root in &mut self.status.roots {
-            root.offline = scan.offline.contains(&root.id);
+            root.offline |= scan.offline.contains(&root.id);
         }
         self.status.offline = self.status.roots.iter().filter(|r| r.offline).count();
     }
@@ -196,13 +194,26 @@ impl Session {
                 root: file.root,
                 failure: file.failure,
                 partial: file.partial,
-                offline: !file.path.is_file(),
+                offline: self.offline(file),
             })
             .collect()
     }
 
+    fn offline(&self, file: &FileRecord) -> bool {
+        file.offline()
+            || (self.status.offline > 0
+                && self
+                    .status
+                    .roots
+                    .iter()
+                    .any(|r| r.id == file.root && r.offline))
+    }
+
     pub fn file(&self, id: i64) -> Option<PathBuf> {
         let record = indexer::find_file(&self.files, id)?;
+        if self.offline(record) || !record.available() {
+            return None;
+        }
         let path = &record.path;
         if path.symlink_metadata().ok()?.is_file() && indexer::Kind::for_path(path).is_some() {
             Some(path.clone())
@@ -233,6 +244,7 @@ mod tests {
                 std::fs::write(&path, b"").unwrap();
             }
             files.push(FileRecord {
+                external: None,
                 id: i as i64 + 1,
                 root: 1,
                 relative: format!("{i}.pdf"),

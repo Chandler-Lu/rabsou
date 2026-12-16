@@ -5,25 +5,75 @@ use anyhow::{Result, ensure};
 use rusqlite::{OptionalExtension, params};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VolumeKind {
+    Internal,
+    Removable,
+    Network,
+}
+
+impl VolumeKind {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Internal => "internal",
+            Self::Removable => "removable",
+            Self::Network => "network",
+        }
+    }
+    fn label(self, mount: &str) -> &str {
+        if self == Self::Internal {
+            return "本机";
+        }
+        Path::new(mount)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(if self == Self::Network {
+                "网络盘"
+            } else {
+                "移动硬盘"
+            })
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Root {
     pub id: i64,
     pub uid: String,
+    pub volume_id: i64,
+    pub kind: VolumeKind,
+    pub label: String,
     pub mount: Option<PathBuf>,
     pub relative: String,
     pub excludes: Vec<String>,
 }
 
 impl Root {
+    pub fn display_path(&self) -> PathBuf {
+        self.path().unwrap_or_else(|| {
+            PathBuf::from(format!("【{} · {}】", self.label, self.volume_id)).join(&self.relative)
+        })
+    }
     pub fn path(&self) -> Option<PathBuf> {
         self.mount.as_ref().map(|mount| mount.join(&self.relative))
     }
 }
 
 pub fn register(dir: &Path, uid: &str, mount: &str, relative: &str, now: i64) -> Result<i64> {
+    register_volume(dir, uid, mount, relative, now, VolumeKind::Internal)
+}
+
+pub fn register_volume(
+    dir: &Path,
+    uid: &str,
+    mount: &str,
+    relative: &str,
+    now: i64,
+    kind: VolumeKind,
+) -> Result<i64> {
     let mut db = connect(&dir.join("main.db"), false)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let id = register_in(&tx, uid, mount, relative, now)?;
+    let id = register_in(&tx, uid, mount, relative, now, kind)?;
     crate::projects::include_new_root(&tx, id)?;
     tx.commit()?;
     Ok(id)
@@ -35,11 +85,12 @@ pub(crate) fn register_in(
     mount: &str,
     relative: &str,
     now: i64,
+    kind: VolumeKind,
 ) -> Result<i64> {
     let volume: i64 = tx.query_row(
-        "INSERT INTO volumes(uid,kind,label,mount_path,last_seen) VALUES(?1,'internal','本机',?2,?3)
-         ON CONFLICT(uid) DO UPDATE SET mount_path=excluded.mount_path,last_seen=excluded.last_seen
-         RETURNING id", params![uid,mount,now], |r| r.get(0))?;
+        "INSERT INTO volumes(uid,kind,label,mount_path,last_seen) VALUES(?1,?4,?5,?2,?3)
+         ON CONFLICT(uid) DO UPDATE SET mount_path=excluded.mount_path,last_seen=excluded.last_seen,kind=excluded.kind,label=excluded.label
+         RETURNING id", params![uid,mount,now,kind.code(),kind.label(mount)], |r| r.get(0))?;
     tx.execute(
         "INSERT INTO roots(volume_id,rel_path,added_at) VALUES(?1,?2,?3)
          ON CONFLICT(volume_id,rel_path) DO NOTHING",
@@ -163,7 +214,7 @@ impl Reader {
 
     pub fn roots(&self) -> Result<Vec<Root>> {
         let mut stmt = self.0.prepare(
-            "SELECT r.id,v.uid,v.mount_path,r.rel_path,r.excludes FROM roots r
+            "SELECT r.id,v.uid,v.mount_path,r.rel_path,r.excludes,v.kind,v.label,v.id FROM roots r
              JOIN volumes v ON r.volume_id=v.id ORDER BY r.id",
         )?;
         let mut rows = stmt.query([])?;
@@ -172,6 +223,14 @@ impl Reader {
             result.push(Root {
                 id: row.get(0)?,
                 uid: row.get(1)?,
+                volume_id: row.get(7)?,
+                kind: match row.get::<_, String>(5)?.as_str() {
+                    "internal" => VolumeKind::Internal,
+                    "removable" => VolumeKind::Removable,
+                    "network" => VolumeKind::Network,
+                    _ => anyhow::bail!("卷类型无效"),
+                },
+                label: row.get(6)?,
                 mount: row.get::<_, Option<String>>(2)?.map(PathBuf::from),
                 relative: row.get(3)?,
                 excludes: serde_json::from_str(&row.get::<_, String>(4)?)?,
@@ -221,6 +280,19 @@ impl Reader {
 }
 
 impl Batch<'_> {
+    /// 不改变根目录身份、文件关联或索引序号。离线时保留上次卷名和出现时间。
+    pub fn remount(&self, root: &Root, kind: VolumeKind, next: Option<&Path>) -> Result<bool> {
+        let next = next
+            .map(|p| p.to_str().ok_or_else(|| anyhow::anyhow!("卷路径编码无效")))
+            .transpose()?;
+        Ok(self.db.execute(
+            "UPDATE volumes SET kind=?1,mount_path=?2,label=coalesce(?3,label),
+                last_seen=CASE WHEN ?2 IS NULL THEN last_seen ELSE CAST(unixepoch('subsec')*1000 AS INTEGER) END
+             WHERE uid=?4 AND mount_path IS ?5",
+            params![kind.code(),next,next.map(|s|kind.label(s)),root.uid,root.mount.as_deref().and_then(Path::to_str)]
+        )?==1)
+    }
+
     pub fn root_matches(&self, roots: &[Root], id: i64) -> Result<bool> {
         let Some(root) = roots.iter().find(|r| r.id == id) else {
             return Ok(false);
