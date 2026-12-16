@@ -126,6 +126,7 @@ function core() {
 }
 
 export const backend = {
+  openModelPage: () => core().invoke<void>('open_model_page'),
   models: () => core().invoke<Models>('ocr_models'),
   setModel: (preferences: ModelPreferences) => core().invoke<void>('set_ocr_model', { preferences }),
   stopModel: () => core().invoke<void>('stop_model'),

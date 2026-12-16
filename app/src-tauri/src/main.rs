@@ -590,6 +590,7 @@ fn main() -> std::process::ExitCode {
         .setup(background::setup)
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            models::open_model_page,
             models::ocr_models,
             models::set_ocr_model,
             models::install_model,

@@ -8,6 +8,7 @@ use reqwest::{
 };
 use std::time::Duration;
 
+pub const RELEASE_PAGE: &str = "https://github.com/GreatV/oar-ocr/releases/tag/v0.7.0";
 const REPO: &str = "https://github.com/GreatV/oar-ocr/releases/download/v0.7.0";
 const ERROR: &str = "无法下载模型，请检查网络或从本地导入";
 const RANGE_ERROR: &str = "下载服务器返回的文件范围错误，请重试";

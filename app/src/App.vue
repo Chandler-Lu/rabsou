@@ -16,6 +16,7 @@ import FilterDialog from './FilterDialog.vue'
 import { clearGroup, emptyFilters, type Filters } from './filters'
 import TextPreview from './TextPreview.vue'
 import './style.css'
+import './settings.css'
 import './preview.css'
 
 const {

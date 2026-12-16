@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+dialog.sheet {
+  --inset: clamp(16px, 4vw, 24px);
+  --space: 16px;
+  width: min(492px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  box-shadow: 0 14px 56px #061a202b;
+}
+.sheet[open] { display: flex; flex-direction: column; }
+.sheet :is(.heading, .actions, .line) { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.sheet :is(.heading, .actions) { flex: none; padding: var(--space) var(--inset); }
+.sheet .heading { border-bottom: 1px solid var(--line); }
+.sheet h2 { font-size: 18px; }
+.sheet .scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--space) var(--inset); }
+.sheet :is(.stack, .scroll) { display: flex; flex-direction: column; gap: var(--space); }
+.sheet .stack { gap: 8px; }
+.sheet :is(.stack, .scroll, .line) > * { min-width: 0; }
+.sheet :is(.scroll, .stack) > * { flex: none; }
+.sheet .divider { border-top: 1px solid var(--line); padding-top: var(--space); }
+.sheet .actions { border-top: 1px solid var(--line); justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.sheet button { min-height: 32px; max-width: 100%; border-radius: 7px; }
+.sheet button:disabled { opacity: .5; }
+.sheet button:not(.primary):enabled:hover { color: var(--green); background: var(--active); }
+.sheet .actions button { padding: 6px 18px; }
+.sheet .heading button, .sheet .link { font-size: 13px; color: var(--green); }
+.sheet fieldset { padding: 0; border: 0; min-width: 0; }
+.sheet :is(p, small, time, code) { font-size: 12px; line-height: 1.6; color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+.sheet :is([role=alert], .caution) { color: var(--warning); }
+.sheet > [role=alert] { padding: 8px var(--inset); background: var(--warning-bg); max-height: 22vh; overflow: auto; }
+.sheet :is(input:not([type=radio],[type=checkbox]), textarea, select) {
+  padding: 6px 10px; border: 1px solid var(--edge); border-radius: 7px;
+  min-width: 0; max-width: 100%; background: var(--paper);
+}
+.sheet :is(input:not([type=checkbox],[type=radio]), textarea, .scroll):focus-visible { outline: 2px solid var(--green); }
+.sheet :is(input[type=checkbox], input[type=radio]) { margin: 0; flex: none; accent-color: var(--green); }
+.sheet textarea { resize: vertical; width: 100%; }
+.sheet summary { cursor: pointer; font-size: 13px; color: var(--green); }
+.sheet details[open] summary { margin-bottom: 8px; }
+.sheet .segmented { display: flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--mist); }
+.sheet .segmented label { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; flex: 1; padding: 5px 8px; border-radius: 6px; font-size: 13px; }
+.sheet .segmented input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.sheet .segmented label:has(:checked) { background: var(--paper); box-shadow: 0 1px 4px #102f3224; color: var(--green); font-weight: 600; }
+.sheet .segmented label:has(:disabled) { cursor: default; color: var(--muted); }
+.sheet .segmented label:has(:focus-visible) { outline: 2px solid var(--green); }
+@media (max-height: 540px) {
+  dialog.sheet { --space: 9px; max-height: calc(100dvh - 20px); }
+  .sheet .stack { gap: 6px; }
+  .sheet :is(.heading, .actions) { padding-block: 8px; }
+}

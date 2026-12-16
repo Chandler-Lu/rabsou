@@ -685,6 +685,20 @@ window.checkPrivacy = async () => {
   return { modes: 3, folders: privacy.roots.length, decisions: decisions.slice(-2), expired: true, audit: true }
 }
 
+function checkInsets(selector) {
+  const dialog = document.querySelector(selector)
+  const bounds = dialog.getBoundingClientRect()
+  const scroll = dialog.querySelector('.scroll')
+  if (dialog.scrollWidth > dialog.clientWidth || scroll.scrollWidth > scroll.clientWidth
+    || bounds.top < 0 || bounds.bottom > innerHeight) throw Error('设置页超出窗口 ' + selector)
+  for (const item of dialog.querySelectorAll('button, select, textarea, input, code, progress')) {
+    const rect = item.getBoundingClientRect()
+    if (rect.width && (rect.left < bounds.left + 12 || rect.right > bounds.right - 12)) throw Error('控件超出边距 ' + item.tagName)
+  }
+  const actions = dialog.querySelector('.actions').getBoundingClientRect()
+  if (actions.top < scroll.getBoundingClientRect().bottom - 1 || actions.bottom > bounds.bottom) throw Error('底部按钮被遮挡')
+}
+
 window.checkModels = async () => {
   const commands = window.__TAURI__.core
   const old = commands.invoke
@@ -694,8 +708,13 @@ window.checkModels = async () => {
     assets: ['medium', 'small'].map(model => ['det', 'rec'].map(role =>
       ({ name: 'pp-ocrv6_' + model + '_' + role + '.onnx', size: model === 'medium' ? 69000000 : 15500000 }))
       .concat({ name: 'ppocrv6_dict.txt', size: 74947 })) }
-  let downloads = 0, imports = 0, reject
+  let downloads = 0, imports = 0, manual = 0, reject
   commands.invoke = async (cmd, args) => {
+    if (cmd === 'open_model_page') {
+      if (Object.keys(args ?? {}).length) throw Error('不应接收自定义地址')
+      manual++
+      return
+    }
     if (cmd === 'ocr_models') return structuredClone(data)
     if (cmd === 'set_ocr_model') { data.preferences = { ...args.preferences }; return }
     if (cmd === 'choose_folders') return ['/sample/models']
@@ -715,13 +734,20 @@ window.checkModels = async () => {
   }
   try {
     await click('.show-settings')
+    checkInsets('.settings')
     await click('.open-models')
+    await click('.models summary')
+    await click('.open-download')
+    if (manual !== 1 || downloads || imports || data.preferences.download || document.querySelectorAll('.models code').length !== 3)
+      throw Error('手动下载错误')
+    checkInsets('.models')
     if (!el('.models input[value=medium]').checked || !el('.models .primary').disabled) throw Error('默认档位或下载开关错误')
     await click('.models .buttons button')
     if (downloads || imports !== 1 || !el('.models .ready')) throw Error('离线导入异常')
     await click('.models input[value=small]')
     await click('.models .permit input')
     await click('.models .primary')
+    checkInsets('.models')
     if (el('.models progress').position !== 0.2) throw Error('没有显示进度')
     await click('.transfer button')
     if (!el('.models [role=alert]')) throw Error('没有提示中断')
@@ -729,7 +755,7 @@ window.checkModels = async () => {
     if (!el('.models .ready') || downloads !== 2) throw Error('恢复失败')
     await click('.models button')
     await click('.settings .actions button')
-    return { imports, downloads, ready: data.ready, progress: true, retry: true }
+    return { imports, downloads, manual, ready: data.ready, progress: true, retry: true }
   } finally { commands.invoke = old }
 }
 
@@ -805,6 +831,7 @@ window.checkProviders = async () => {
     await set('#pdf-service', 'mineru')
     if (!el('.privacy').textContent.includes('整份 PDF') || !el('.modes [value=manual]').checked) throw Error('未重置授权档位')
     await set('.pdf-select ~ .keys input', crypto.randomUUID())
+    checkInsets('.privacy')
     await set('#pdf-service', 'uniparser')
     if (el('.pdf-select ~ .keys input').value) throw Error('密钥串用')
     await set('.pdf-select ~ .keys input', crypto.randomUUID())
