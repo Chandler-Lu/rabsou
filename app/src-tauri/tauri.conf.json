@@ -9,11 +9,14 @@
     "frontendDist": "../dist"
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
         "title": "兔搜",
         "width": 960,
-        "height": 640
+        "height": 640,
+        "minWidth": 550,
+        "minHeight": 435
       }
     ],
     "security": {

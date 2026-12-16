@@ -1565,10 +1565,13 @@ dependencies = [
 name = "indexer"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "extract",
  "ipc",
  "libc",
+ "search",
  "serde",
+ "store",
  "text",
 ]
 
@@ -2535,8 +2538,14 @@ name = "rabsou"
 version = "0.1.0"
 dependencies = [
  "indexer",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "search",
+ "serde",
  "tauri",
  "tauri-build",
+ "tempfile",
 ]
 
 [[package]]

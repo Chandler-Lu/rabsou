@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
+mod folder;
+pub use folder::{FileRecord, build_folder};
 mod pool;
 mod samples;
 use extract::PdfParser;
@@ -44,6 +46,7 @@ impl Drop for Process {
 #[derive(Serialize, Deserialize)]
 enum Request {
     Samples(PathBuf),
+    Build { root: PathBuf, data: PathBuf },
 }
 
 fn run_job<T: serde::de::DeserializeOwned>(request: Request) -> io::Result<T> {
@@ -59,6 +62,10 @@ fn run_job<T: serde::de::DeserializeOwned>(request: Request) -> io::Result<T> {
 
 fn worker() -> io::Result<()> {
     match ipc::receive(&mut io::stdin().lock())? {
+        Request::Build { root, data } => {
+            let files = folder::build(&root, &data)?;
+            ipc::send(&mut io::stdout().lock(), &files)
+        }
         Request::Samples(root) => {
             let rows = samples::collect(&root)?;
             ipc::send(&mut io::stdout().lock(), &rows)

@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { effectScope } from 'vue'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { backend, percent, sizeLabel, type SearchEvent } from './backend'
+import { useSearch } from './search'
+
+let scope: ReturnType<typeof effectScope>
+beforeEach(() => {
+  vi.useFakeTimers()
+  scope = effectScope()
+})
+afterEach(() => {
+  scope.stop()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+})
+
+function setup() {
+  const state = scope.run(useSearch)!
+  state.status.value = { folder: '测试目录', indexed: 3, generation: 1, partial: 0, failed: [] }
+  return state
+}
+
+test('组字期间不查，停止输入 150 毫秒后只查最后的词', async () => {
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  const state = setup()
+  state.composing.value = true
+  state.query.value = 'tu'
+  await vi.advanceTimersByTimeAsync(200)
+  state.composing.value = false
+  state.query.value = '兔'
+  await vi.advanceTimersByTimeAsync(100)
+  state.query.value = '兔搜'
+  await vi.advanceTimersByTimeAsync(149)
+  expect(search).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(search).toHaveBeenCalledTimes(1)
+  expect(search.mock.calls[0][0].text).toBe('兔搜')
+})
+
+test('迟到的旧结果不会覆盖新查询，清空时丢弃未完成的批次', async () => {
+  const events: ((e: SearchEvent) => void)[] = []
+  vi.spyOn(backend, 'search').mockImplementation(async (_, receive) => { events.push(receive) })
+  const state = setup()
+  state.query.value = '测试'
+  await vi.advanceTimersByTimeAsync(150)
+  state.options.word = true
+  await vi.advanceTimersByTimeAsync(150)
+  const finish = (elapsedMs: number): SearchEvent => ({
+    event: 'done', data: { elapsedMs, order: [], scores: [], total: 0 },
+  })
+  events[1](finish(12))
+  events[0](finish(99))
+  expect(state.elapsed.value).toBe(12)
+  state.query.value = ''
+  events[1](finish(22))
+  expect(state.elapsed.value).toBeUndefined()
+  expect(state.pending.value).toBe(false)
+})
+
+test('有索引后自动执行预先输入的查询，表达式错误可以恢复', async () => {
+  const state = scope.run(useSearch)!
+  const search = vi.spyOn(backend, 'search').mockRejectedValueOnce('正则表达式有误')
+  state.options.regex = true
+  state.query.value = '['
+  await vi.advanceTimersByTimeAsync(300)
+  expect(search).not.toHaveBeenCalled()
+  state.status.value = { folder: '测试目录', indexed: 1, generation: 1, failed: [], partial: 0 }
+  await vi.advanceTimersByTimeAsync(150)
+  expect(state.problem.value).toBe('正则表达式有误')
+  expect(state.pending.value).toBe(false)
+  state.query.value = '测试'
+  expect(state.problem.value).toBe('')
+})
+
+test('命中按本次最高分换算，大小按二进制单位显示', () => {
+  expect(percent(1, 3)).toBe(33)
+  expect(percent(0, 0)).toBe(0)
+  expect(sizeLabel(1024)).toBe('1 KB')
+  expect(sizeLabel(2 ** 20)).toBe('1.0 MB')
+})

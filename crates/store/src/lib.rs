@@ -88,6 +88,13 @@ impl Reader {
         Ok(Self(db))
     }
 
+    pub fn text_id(&self, hash: &[u8; 32], parser: &str) -> Result<i64> {
+        Ok(self
+            .0
+            .prepare_cached("SELECT id FROM texts WHERE content_hash=?1 AND parser=?2")?
+            .query_row(params![hash.as_slice(), parser], |row| row.get(0))?)
+    }
+
     pub fn sequence(&self) -> Result<i64> {
         let seq: String =
             self.0
