@@ -7,7 +7,7 @@ use unicode_normalization::char::{
 pub const MAX_TEXT_BYTES: usize = 64 * 1024 * 1024;
 
 /// 各序号从零开始。Pdf 的 char_start 为 PDFium 字符序号。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Loc {
     Line { line: u32 },
     Para { index: u32, heading: u8 },
@@ -31,7 +31,7 @@ impl Loc {
 }
 
 /// start 为规范文本的 UTF-8 字节偏移，终点为下一段的起点或文本末尾。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Span {
     pub start: u32,
     pub loc: Loc,

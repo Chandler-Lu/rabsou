@@ -44,6 +44,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: 运行 Rust 测试
         run: cargo test --workspace --locked
+      - name: 随机查询与全量核对比对
+        run: cargo run --locked -p rabsou-cli -- selftest --queries 1000
       - name: 检查依赖来源、公告、许可证和联网限制
         run: cargo deny --locked check
       - name: 编译命令行工具

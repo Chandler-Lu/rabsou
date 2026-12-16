@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 按参考程序的种子生成查询，比较候选核对和跳过索引的全部核对。
+use anyhow::{Result, ensure};
+use search::{Engine, Flags, Input, parse};
+use serde_json::{Value, json};
+use std::path::Path;
+
+struct Rng(u64);
+impl Rng {
+    fn n(&mut self, m: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % m.max(1) as u64) as usize
+    }
+}
+
+/// 随机查询：从原文截取片段，再随机改写，比对“索引 + 核对”与“全部核对”。
+fn random_query(r: &mut Rng, docs: &[String]) -> (String, Flags) {
+    let mut f = Flags {
+        regex: r.n(3) == 0,
+        case: r.n(3) == 0,
+        word: r.n(5) == 0,
+    };
+    let piece = |r: &mut Rng| -> Vec<char> {
+        loop {
+            let d: Vec<char> = docs[r.n(docs.len())].chars().collect();
+            if d.len() < 20 {
+                continue;
+            }
+            let s = r.n(d.len() - 14);
+            let l = 1 + r.n(12);
+            let p: Vec<char> = d[s..s + l]
+                .iter()
+                .copied()
+                .take_while(|c| *c != '\n')
+                .collect();
+            if p.iter().any(|c| !c.is_whitespace()) {
+                return p;
+            }
+        }
+    };
+    let p = piece(r);
+    if !f.regex {
+        let mut s = String::new();
+        for c in p {
+            if c == '"' {
+                continue;
+            }
+            match r.n(12) {
+                0 if text::is_cjk(c) => {
+                    s.push(' ');
+                    s.push(c)
+                }
+                1 if c.is_ascii_graphic() => s.push(char::from_u32(c as u32 + 0xFEE0).unwrap()),
+                2 if !f.case => s.extend(c.to_uppercase()),
+                _ => s.push(c),
+            }
+        }
+        let q: String = piece(r)
+            .iter()
+            .filter(|c| !c.is_whitespace() && **c != '"')
+            .collect();
+        return (
+            match r.n(5) {
+                0 => format!("\"{s}\" \"{q}\""),
+                1 => format!("\"{s}\" OR \"{q}\""),
+                2 => format!("\"{s}\" -{q}"),
+                _ => format!("\"{s}\""),
+            },
+            f,
+        );
+    }
+    let mut s = String::new();
+    for c in p {
+        let e = regex::escape(&c.to_string());
+        s += &match r.n(12) {
+            0 => ".".into(),
+            1 => format!("[{e}x]"),
+            2 => format!("{e}+"),
+            3 => format!("(?:{e}|zz)"),
+            4 => format!("{e}\\s*"),
+            5 if c.is_ascii_digit() => "\\d".into(),
+            _ => e,
+        }
+    }
+    if r.n(6) == 0 {
+        s = format!(
+            "{s}|{}",
+            regex::escape(&piece(r).iter().collect::<String>())
+        )
+    }
+    f.word = f.word && r.n(2) == 0;
+    (s, f)
+}
+
+/// 只使用可复现的合成语料，不依赖用户目录。混合大小写、宽度、分隔符和硬边界。
+fn corpus() -> Vec<String> {
+    let phrases = [
+        "使用 Kubernetes 部署",
+        "智慧水 务平台",
+        "第３章（草案）",
+        "负载均衡",
+        "NodePort nodeport",
+        "rollout restart",
+        "set_x reset 使用set命令",
+        "foo\t bar",
+        "foobar",
+        "计量 K ſ Ｓ",
+        "部署\n服务",
+        "甲 乙 OR 丙",
+        "💡运行状态😀",
+        "école Café",
+        "水　务",
+        "한 글",
+        "ΔΣ σς",
+        "上海2026年",
+        "镜像[v2.0]+",
+        "a+b? #1",
+        "局部匹配 -abc",
+        "a a a",
+        "数据库_123",
+        "原文中的“短语”",
+        "设备? * [配置]",
+        "한글テスト",
+        "a\nb",
+        "abc\nabc",
+    ];
+    let mut rng = Rng(73);
+    (0..96)
+        .map(|id| {
+            let mut doc = format!("资料第{id}号 2026-{:02}-{:02} ", id % 12 + 1, id % 28 + 1);
+            for _ in 0..8 {
+                doc.push_str(phrases[rng.n(phrases.len())]);
+                doc.push([' ', '\t', '\n', '，'][rng.n(4)]);
+            }
+            doc.push_str(["章", "结尾", "😀", "ABC"][id % 4]);
+            doc
+        })
+        .collect()
+}
+
+pub fn run(queries: usize, data: Option<&Path>) -> Result<Value> {
+    let docs = corpus();
+    let temp = match data {
+        Some(path) => {
+            std::fs::create_dir_all(path)?;
+            tempfile::tempdir_in(path)?
+        }
+        None => tempfile::tempdir()?,
+    };
+    let engine = Engine::build(temp.path(), docs.iter().map(|s| Input::plain(s)))?;
+    let mut rng = Rng(20261216);
+    let (mut used, mut skipped, mut hits, mut regex, mut mismatches) = (0, 0, 0, 0, 0);
+    while used < queries {
+        let (input, flags) = random_query(&mut rng, &docs);
+        let Ok(query) = parse(&input, flags) else {
+            skipped += 1;
+            ensure!(skipped <= queries.saturating_add(100), "无效查询过多");
+            continue;
+        };
+        let indexed = engine.search(&query)?;
+        let full = engine.full_scan(&query)?;
+        used += 1;
+        regex += usize::from(flags.regex);
+        hits += usize::from(!full.is_empty());
+        mismatches += usize::from(indexed != full);
+    }
+    Ok(
+        json!({"queries":used,"documents":docs.len(),"regex":regex,"literal":used-regex,
+        "matched":hits,"skipped":skipped,"mismatches":mismatches}),
+    )
+}
