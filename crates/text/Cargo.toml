@@ -6,3 +6,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+unicode-normalization = "0.1.26"
+
+[build-dependencies]
+regex-syntax = { version = "0.8", default-features = false, features = ["unicode-case"] }
+
+[dev-dependencies]
+regex = "1"
+regex-syntax = "0.8"
