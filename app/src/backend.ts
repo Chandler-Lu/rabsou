@@ -9,7 +9,9 @@ export type ProjectEdit =
   | { action: 'save', id: number | null, name: string, paths: string[] }
   | { action: 'select' | 'delete', id: number }
   | { action: 'detach', project: number, root: number }
-export type Settings = { background: boolean, shortcut: string, warning?: string }
+export type Settings = {
+  background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, warning?: string
+}
 export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, partial: boolean, offline: boolean
 }

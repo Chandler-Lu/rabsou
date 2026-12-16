@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import icon from '../src-tauri/icons/icon.svg'
 import { onMounted, ref } from 'vue'
 import { backend, type Settings } from './backend'
 import { folderText as f, settingsText as t } from './messages'
@@ -8,13 +9,16 @@ const emit = defineEmits<{ warning: [message: string] }>()
 const dialog = ref<HTMLDialogElement>()
 const saving = ref(false)
 const message = ref('')
-const draft = ref<Settings>({ background: false, shortcut: '' })
+const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false })
 const mac = navigator.platform.includes('Mac')
 const display = (s: string) => mac ? s.replace('Meta', '⌘').replace('Alt', '⌥').replace('Ctrl', '⌃').replace('Shift', '⇧') : s.replace('Meta', 'Win')
 
 async function load() {
   const value = await backend.settings()
-  draft.value = { background: value.background, shortcut: value.shortcut }
+  draft.value = {
+    background: value.background, shortcut: value.shortcut,
+    trayStyle: value.trayStyle ?? 'color', hideDock: value.hideDock ?? false,
+  }
   return value.warning
 }
 
@@ -68,8 +72,25 @@ defineExpose({ show })
 <template>
   <dialog class="settings" ref="dialog" aria-labelledby="settings-heading">
     <h2 id="settings-heading">{{ t.title }}</h2>
-    <label class="background"><input type="checkbox" v-model="draft.background" />{{ t.background }}</label>
-    <p>{{ t.tray }}</p>
+    <label class="switch">{{ t.background }}<input type="checkbox" v-model="draft.background" /></label>
+    <label v-if="mac" class="switch dock">{{ t.hideDock }}<input type="checkbox" v-model="draft.hideDock" /></label>
+    <div class="tray-style" role="group" :aria-label="mac ? t.menuIcon : t.trayIcon">
+      <strong>{{ mac ? t.menuIcon : t.trayIcon }}</strong>
+      <div class="choice">
+        <label>
+          <input type="radio" name="tray-style" value="color" v-model="draft.trayStyle" />
+          <img :src="icon" width="19" height="19" alt="" />{{ t.color }}
+        </label>
+        <label>
+          <input type="radio" name="tray-style" value="monochrome" v-model="draft.trayStyle" />
+          <svg viewBox="0 0 128 128" aria-hidden="true">
+            <path d="M44 50C14 16 38 5 52 45M60 44C60 5 89 9 68 48M75 89l20 19"/>
+            <circle cx="56" cy="70" r="26"/><circle cx="66" cy="65" r="1"/>
+          </svg>{{ t.monochrome }}
+        </label>
+      </div>
+    </div>
+    <p>{{ mac ? t.menu : t.tray }}</p>
     <label for="hotkey">{{ t.shortcut }}</label>
     <div class="capture">
       <input id="hotkey" readonly :placeholder="t.prompt" :value="display(draft.shortcut)" @keydown="record" />
@@ -85,8 +106,23 @@ defineExpose({ show })
 </template>
 
 <style scoped>
-.settings label { display: flex; gap: 9px; margin-top: 18px; align-items: center; font-weight: 600; }
-.settings p { font-size: 13px; }
+.settings { width: min(440px, 92%); color: var(--ink); }
+.settings h2 { margin-bottom: 18px; }
+.settings label, .tray-style, .choice { display: flex; align-items: center; gap: 6px; }
+.switch, .tray-style { margin-top: 14px; justify-content: space-between; }
+.switch input { appearance: none; width: 33px; height: 19px; border-radius: 12px; background: var(--edge); padding: 3px; }
+.switch input::after { content: ""; display: block; border-radius: 50%; background: white; width: 13px; height: 13px; box-shadow: 0 1px 2px #0002; }
+.switch input:checked { background: var(--accent); }
+.switch input:checked::after { transform: translateX(14px); }
+.tray-style strong { font-weight: 400; }
+.choice { padding: 3px; background: var(--mist); border-radius: 8px; gap: 2px; }
+.choice label { position: relative; padding: 4px 11px; border-radius: 6px; font-size: 13px; }
+.choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.choice label:has(:checked) { background: var(--paper); box-shadow: 0 1px 4px #102f3224; color: var(--green); font-weight: 600; }
+.choice label:has(:focus-visible) { outline: 2px solid var(--green); }
+.choice svg { stroke-width: 9; width: 20px; color: var(--ink); }
+.settings label[for=hotkey] { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 15px; }
+.settings p { font-size: 12px; }
 .settings [role=alert] { color: var(--warning); }
 .capture, .actions { display: flex; gap: 18px; }
 .capture { margin-top: 8px; color: var(--green); }
@@ -94,4 +130,13 @@ defineExpose({ show })
 .capture input:focus-visible { outline: 2px solid var(--green); }
 .capture button:disabled { opacity: .5; }
 .actions { margin-top: 23px; justify-content: flex-end; }
+@media (max-height: 500px) {
+  .settings { padding: 15px 20px; }
+  .settings h2, .switch, .tray-style, .actions, .settings label[for=hotkey] { margin-block: 9px; }
+  .settings h2 { margin-top: 0; }
+  .settings label[for=hotkey] { padding-top: 10px; }
+  .actions { margin-bottom: 0; }
+  .capture { margin-top: 0; }
+  .actions .primary { padding-block: 6px; }
+}
 </style>

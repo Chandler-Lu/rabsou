@@ -22,7 +22,7 @@ let sendIndex
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   if (command === 'wake_ready') return 42
   if (command === 'input_ready') return 210
-  if (command === 'get_settings') return { background: false, shortcut: '' }
+  if (command === 'get_settings') return { background: false, shortcut: '', trayStyle: 'color', hideDock: false }
   if (command === 'index_status') {
     sendIndex = (event, data) => args.onEvent.onmessage({ event, data })
     updateStatus = data => sendIndex('ready', data)
@@ -597,25 +597,33 @@ window.checkDesktop = async () => {
     await click('.catalog .heading button')
     await click('.show-settings')
     if (el('#hotkey').value || el('.settings input').checked) throw Error('默认设置错误')
+    const mac = navigator.platform.includes('Mac')
+    if (!!el('.settings .dock') !== mac || !el('[value="color"]').checked) throw Error('图标默认值错误')
     await click('.settings input')
+    await click('.choice label:last-child')
+    if (mac) await click('.dock input')
     await record('KeyR', 'r')
     await click('.settings .primary')
     if (!saved.background || saved.shortcut !== 'Alt+Shift+R') throw Error('设置保存失败')
+    if (saved.trayStyle !== 'monochrome' || saved.hideDock !== mac) throw Error('图标设置保存失败')
     await click('.show-settings')
+    if (!el('[value="monochrome"]').checked || (mac && !el('.dock input').checked)) throw Error('图标设置丢失')
     await record('KeyX', 'x')
     await click('.settings .primary')
     has('.settings [role=alert]', '快捷键已被占用')
     if (saved.shortcut !== 'Alt+Shift+R') throw Error('冲突后覆盖了旧快捷键')
+    await click('.choice label:first-child')
+    if (mac) await click('.dock input')
     await click('.capture button')
     await click('.settings .primary')
-    if (saved.shortcut) throw Error('清除快捷键失败')
+    if (saved.shortcut || saved.hideDock || saved.trayStyle !== 'color') throw Error('恢复默认图标或清除快捷键失败')
     el('.show-settings').focus()
     window.dispatchEvent(new Event('rabsou-show'))
     await wait()
     await wait()
     has('footer', '唤出 42 ms')
     if (document.activeElement !== field || controls !== 2 || attempts !== 1) throw Error('唤出焦点或索引控制错误')
-    return { states: 6, project: [7, 16], controls, attempts, settings: true, conflict: true, focus: true }
+    return { states: 6, project: [7, 16], controls, attempts, settings: true, conflict: true, focus: true, iconModes: 2, dock: mac }
   } finally {
     core.invoke = invoke
   }

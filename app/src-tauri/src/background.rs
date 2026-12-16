@@ -5,25 +5,38 @@ use global_hotkey::{
 };
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path, sync::Mutex};
-use tauri::{AppHandle, Manager, State, menu::MenuBuilder, tray::TrayIconBuilder};
+use tauri::{AppHandle, Manager, State, image::Image, menu::MenuBuilder, tray::TrayIconBuilder};
 
 const TRAY: &str = "rabsou";
 const INVALID: &str = "请按下修饰键和字母、数字或空格的组合";
 const CONFLICT: &str = "无法注册全局快捷键，可能已被占用，请换一组";
 const SAVE: &str = "无法保存设置，请检查数据目录权限";
 
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum TrayStyle {
+    #[default]
+    Color,
+    Monochrome,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub(super) struct Settings {
     background: bool,
+    tray_style: TrayStyle,
+    hide_dock: bool,
     shortcut: String,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     warning: Option<&'static str>,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct Patch {
     background: Option<bool>,
+    tray_style: Option<TrayStyle>,
+    hide_dock: Option<bool>,
     shortcut: Option<String>,
 }
 
@@ -60,29 +73,88 @@ fn read(dir: &Path) -> Settings {
         .unwrap_or_default()
 }
 
-fn tray(app: &AppHandle, visible: bool) -> tauri::Result<()> {
-    if let Some(tray) = app.tray_by_id(TRAY) {
-        return tray.set_visible(visible);
+impl Settings {
+    fn tray_visible(&self) -> bool {
+        self.background || (cfg!(target_os = "macos") && self.hide_dock)
     }
-    if visible {
-        let menu = MenuBuilder::new(app)
-            .text("show_search", "显示兔搜")
-            .separator()
-            .text("exit_search", "退出兔搜")
-            .build()?;
-        let icon = app
-            .default_window_icon()
-            .ok_or_else(|| std::io::Error::other("未找到图标"))?;
-        TrayIconBuilder::with_id(TRAY)
-            .icon(icon.clone())
-            .tooltip("兔搜")
-            .menu(&menu)
-            .on_menu_event(|app, event| match event.id().as_ref() {
-                "show_search" => show(app),
-                "exit_search" => app.exit(0),
-                _ => {}
-            })
-            .build(app)?;
+
+    fn patched(&self, patch: Patch) -> Self {
+        Self {
+            background: patch.background.unwrap_or(self.background),
+            tray_style: patch.tray_style.unwrap_or(self.tray_style),
+            hide_dock: patch.hide_dock.unwrap_or(self.hide_dock),
+            shortcut: patch.shortcut.unwrap_or_else(|| self.shortcut.clone()),
+            warning: None,
+        }
+    }
+}
+
+fn monochrome(icon: &Image<'_>) -> Image<'static> {
+    let mut pixels = icon.rgba().to_vec();
+    for pixel in pixels.chunks_exact_mut(4) {
+        // 现有标志中，绿底的红通道为 17，兔子和圆点为 255。保留抗锯齿的过渡。
+        let coverage = u16::from(pixel[0].saturating_sub(17)) * 255 / 238;
+        if cfg!(target_os = "macos") {
+            let alpha = (u16::from(pixel[3]) * coverage / 255) as u8;
+            pixel.copy_from_slice(&[0, 0, 0, alpha]);
+        } else {
+            pixel[..3].fill(coverage as u8);
+        }
+    }
+    Image::new_owned(pixels, icon.width(), icon.height())
+}
+
+fn tray(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
+    let existing = app.tray_by_id(TRAY);
+    if !settings.tray_visible() {
+        return existing.map_or(Ok(()), |tray| tray.set_visible(false));
+    }
+    let icon = app
+        .default_window_icon()
+        .ok_or_else(|| std::io::Error::other("未找到图标"))?;
+    if let Some(tray) = existing {
+        match settings.tray_style {
+            TrayStyle::Color => tray.set_icon(Some(icon.clone()))?,
+            TrayStyle::Monochrome => tray.set_icon_templated(Some(monochrome(icon)))?,
+        }
+        return tray.set_visible(true);
+    }
+    let menu = MenuBuilder::new(app)
+        .text("show_search", "显示兔搜")
+        .separator()
+        .text("exit_search", "退出兔搜")
+        .build()?;
+    let builder = TrayIconBuilder::with_id(TRAY);
+    let builder = match settings.tray_style {
+        TrayStyle::Color => builder.icon(icon.clone()),
+        TrayStyle::Monochrome => builder.icon_templated(monochrome(icon)),
+    };
+    builder
+        .tooltip("兔搜")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "show_search" => show(app),
+            "exit_search" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+fn apply_icons(app: &AppHandle, old: &Settings, new: &Settings) -> Result<(), &'static str> {
+    // 隐藏 Dock 前确保菜单栏可用，反向切换时先恢复 Dock。
+    #[cfg(target_os = "macos")]
+    if old.hide_dock && !new.hide_dock {
+        app.set_dock_visibility(true)
+            .map_err(|_| "无法恢复 Dock 图标")?;
+    }
+    if old.tray_visible() != new.tray_visible() || old.tray_style != new.tray_style {
+        tray(app, new).map_err(|_| "无法更新菜单栏或托盘图标")?;
+    }
+    #[cfg(target_os = "macos")]
+    if !old.hide_dock && new.hide_dock {
+        app.set_dock_visibility(false)
+            .map_err(|_| "无法隐藏 Dock 图标")?;
     }
     Ok(())
 }
@@ -131,9 +203,11 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     if let Ok(dir) = super::data_dir(&handle) {
         state.settings = read(&dir);
     }
-    if state.settings.background && tray(&handle, true).is_err() {
+    if let Err(error) = apply_icons(&handle, &Settings::default(), &state.settings) {
+        let _ = apply_icons(&handle, &state.settings, &Settings::default());
         state.settings.background = false;
-        state.settings.warning = Some("托盘不可用，关闭窗口时将退出");
+        state.settings.hide_dock = false;
+        state.settings.warning = Some(error);
     }
     GlobalHotKeyEvent::set_event_handler(Some(move |event: GlobalHotKeyEvent| {
         if event.state() == HotKeyState::Pressed {
@@ -195,33 +269,19 @@ pub(super) fn set_settings(
 ) -> Result<Settings, &'static str> {
     let dir = super::data_dir(&app)?;
     let mut state = state.lock().unwrap();
-    let settings = Settings {
-        background: patch.background.unwrap_or(state.settings.background),
-        shortcut: patch
-            .shortcut
-            .unwrap_or_else(|| state.settings.shortcut.clone()),
-        warning: None,
-    };
+    let settings = state.settings.patched(patch);
     let key = shortcut(&settings.shortcut)?;
     let changed = key != state.key;
     // 新组合注册成功并落盘后才释放旧键。发生冲突时旧组合仍可唤出。
     if changed && let Some(k) = key {
         state.register(k)?;
     }
-    let update_tray = settings.background != state.settings.background;
-    let result = (|| {
-        if update_tray {
-            tray(&app, settings.background).map_err(|_| "无法切换托盘状态")?;
-        }
-        save(&dir, &settings)
-    })();
+    let result = apply_icons(&app, &state.settings, &settings).and_then(|()| save(&dir, &settings));
     if let Err(error) = result {
         if changed {
             state.unregister(key);
         }
-        if update_tray {
-            let _ = tray(&app, state.settings.background);
-        }
+        let _ = apply_icons(&app, &settings, &state.settings);
         return Err(error);
     }
     if changed {
@@ -248,11 +308,54 @@ mod tests {
     }
 
     #[test]
+    fn old_settings_and_partial_edits_preserve_shortcut() {
+        let old: Settings =
+            serde_json::from_str(r#"{"background":true,"shortcut":"Alt+Space"}"#).unwrap();
+        assert!(!old.hide_dock);
+        assert_eq!(old.tray_style, TrayStyle::Color);
+        let next = old.patched(
+            serde_json::from_str(r#"{"trayStyle":"monochrome","hideDock":true}"#).unwrap(),
+        );
+        assert_eq!(next.shortcut, old.shortcut);
+        assert!(next.background && next.hide_dock && next.tray_visible());
+        assert_eq!(next.tray_style, TrayStyle::Monochrome);
+        let hidden = next.patched(serde_json::from_str(r#"{"background":false}"#).unwrap());
+        assert_eq!(hidden.tray_visible(), cfg!(target_os = "macos"));
+        assert!(!Settings::default().tray_visible());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn template_uses_rabbit_outline_without_the_colored_tile() {
+        let icon = tauri::include_image!("icons/icon.png");
+        let template = monochrome(&icon);
+        let width = template.width() as usize;
+        let alpha = |x: usize, y: usize| template.rgba()[(width * y + x) * 4 + 3];
+        assert_eq!(alpha(width / 8, width / 2), 0);
+        assert_eq!(alpha(width * 66 / 128, width * 65 / 128), 255);
+        assert_eq!(alpha(width * 30 / 128, width * 70 / 128), 255);
+        assert!(
+            template
+                .rgba()
+                .chunks_exact(4)
+                .all(|px| px[..3] == [0, 0, 0])
+        );
+        assert!(
+            template
+                .rgba()
+                .chunks_exact(4)
+                .any(|px| (1..255).contains(&px[3]))
+        );
+    }
+
+    #[test]
     fn settings_round_trip_and_recover_defaults() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()), Settings::default());
         let settings = Settings {
             background: true,
+            tray_style: TrayStyle::Monochrome,
+            hide_dock: true,
             shortcut: "Alt+Space".into(),
             warning: None,
         };

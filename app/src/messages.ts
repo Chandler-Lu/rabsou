@@ -160,8 +160,11 @@ export const previewText = {
 
 export const settingsText = {
   title: '设置', background: '关闭窗口后在后台运行', shortcut: '全局唤出快捷键',
-  tray: '后台继续更新索引。通过菜单栏或托盘图标可以重新打开或退出兔搜。',
+  tray: '后台继续更新索引，可从托盘打开或退出兔搜。',
+  menu: '开启后台运行或隐藏 Dock 图标后，菜单栏会显示兔搜。',
+  hideDock: '隐藏 Dock 图标', menuIcon: '菜单栏图标', trayIcon: '托盘图标',
+  color: '彩色', monochrome: '黑白',
   prompt: '点击并按下组合键', clear: '清除', invalid: '请搭配 Ctrl、Alt 或系统键使用字母、数字或空格。',
-  hint: '默认关闭。兔搜运行时，按下组合键即可回到搜索框。',
+  hint: '兔搜运行时，按下组合键即可回到搜索框。',
   readFailed: '无法读取设置', saveFailed: '无法保存设置', saved: '设置已保存',
 }
