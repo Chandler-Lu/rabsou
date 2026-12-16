@@ -60,3 +60,78 @@ fn rejects_invalid_sample_sizes() {
         assert_eq!(result.status.code(), Some(2));
     }
 }
+
+#[test]
+fn samples_only_shares_numbers_and_reason_codes() {
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("private-folder");
+    std::fs::create_dir(&nested).unwrap();
+    for path in [
+        dir.path().join("private-file.PDF"),
+        nested.join("private-file.pdf"),
+        nested.join("skip.txt"),
+    ] {
+        std::fs::write(path, b"%PDF-invalid-private-body").unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path(), nested.join("loop")).unwrap();
+    for json in [true, false] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_rabsou-cli"));
+        if json {
+            cmd.arg("--json");
+        }
+        let result = cmd.arg("samples").arg(dir.path()).output().unwrap();
+        assert!(result.status.success());
+        assert!(result.stderr.is_empty());
+        let output = String::from_utf8(result.stdout).unwrap();
+        assert!(!output.contains("private-"));
+        assert!(!output.contains(&*dir.path().to_string_lossy()));
+        if json {
+            let data: serde_json::Value = serde_json::from_str(&output).unwrap();
+            assert_eq!(data["total"], 2);
+            assert_eq!(data["failed"], 2);
+            assert_eq!(data["pages"], 0);
+            for (i, row) in data["files"].as_array().unwrap().iter().enumerate() {
+                assert_eq!(row["id"], i + 1);
+                assert_eq!(row.as_object().unwrap().len(), 6);
+                assert!(matches!(
+                    row["failure"].as_str(),
+                    Some("corrupt" | "unsupported")
+                ));
+            }
+        } else {
+            assert!(output.contains("文件=2"));
+            assert!(output.contains("失败=2"));
+        }
+    }
+}
+
+#[test]
+fn samples_distinguishes_empty_missing_and_invalid_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let cmd = || Command::new(env!("CARGO_BIN_EXE_rabsou-cli"));
+    let empty = cmd()
+        .arg("samples")
+        .arg(dir.path())
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(empty.status.success());
+    let data: serde_json::Value = serde_json::from_slice(&empty.stdout).unwrap();
+    assert_eq!(data["total"], 0);
+    let missing = cmd()
+        .arg("samples")
+        .arg(dir.path().join("private-path"))
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(missing.stdout.is_empty());
+    assert!(!String::from_utf8_lossy(&missing.stderr).contains("private"));
+    for args in [
+        vec!["samples"],
+        vec!["samples", "--json"],
+        vec!["samples", ".", "--queries", "2"],
+    ] {
+        assert_eq!(cmd().args(args).output().unwrap().status.code(), Some(2));
+    }
+}

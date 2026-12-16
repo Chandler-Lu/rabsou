@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 命令行入口。参数错误和执行失败都不回显文件路径、查询或正文。
+mod samples;
 mod selftest;
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
@@ -14,10 +15,16 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let Some(options) = Options::parse(args) else {
-        eprintln!("用法：rabsou-cli [--data <目录>] [--json] selftest [--queries <正整数>]");
+        eprintln!(
+            "用法：rabsou-cli [--data <目录>] [--json] (selftest [--queries <正整数>] | samples <目录>)"
+        );
         return ExitCode::from(2);
     };
-    match selftest::run(options.queries, options.data.as_deref()) {
+    let queries = match options.command {
+        Command::Samples(root) => return samples::run(&root, options.json),
+        Command::Selftest(queries) => queries,
+    };
+    match selftest::run(queries, options.data.as_deref()) {
         Ok(report) => {
             if options.json {
                 println!("{report}");
@@ -46,22 +53,36 @@ fn main() -> ExitCode {
     }
 }
 
+enum Command {
+    Selftest(usize),
+    Samples(PathBuf),
+}
+
 struct Options {
     data: Option<PathBuf>,
     json: bool,
-    queries: usize,
+    command: Command,
 }
 
 impl Options {
     fn parse(args: Vec<OsString>) -> Option<Self> {
         let mut args = args.into_iter();
-        let (mut data, mut json, mut queries, mut command) = (None, false, None, false);
+        let (mut data, mut json, mut queries, mut command) = (None, false, None, None);
         while let Some(arg) = args.next() {
             match arg.to_str()? {
                 "--data" if data.is_none() => data = Some(PathBuf::from(args.next()?)),
                 "--json" if !json => json = true,
-                "selftest" if !command => command = true,
-                "--queries" if command && queries.is_none() => {
+                "selftest" if command.is_none() => command = Some(Command::Selftest(1000)),
+                "samples" if command.is_none() => {
+                    let path = args.next()?;
+                    if path.is_empty() || path.to_string_lossy().starts_with("--") {
+                        return None;
+                    }
+                    command = Some(Command::Samples(path.into()));
+                }
+                "--queries"
+                    if matches!(command, Some(Command::Selftest(_))) && queries.is_none() =>
+                {
                     queries = Some(
                         args.next()?
                             .to_str()?
@@ -73,10 +94,10 @@ impl Options {
                 _ => return None,
             }
         }
-        command.then_some(Self {
+        Some(Self {
             data,
             json,
-            queries: queries.unwrap_or(1000),
+            command: queries.map(Command::Selftest).or(command)?,
         })
     }
 }

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
 mod pool;
+mod samples;
 use extract::PdfParser;
 pub use extract::{Extracted, Failure};
 pub use pool::Pool;
+pub use samples::{Sample, samples};
 use serde::{Deserialize, Serialize};
 use std::{
     io,
@@ -39,37 +41,29 @@ impl Drop for Process {
     }
 }
 
-/// 批次内编号从 0 开始。每收到一份结果就交给调用方，避免缓存所有原文。
-pub fn parse_files(
-    files: &[PathBuf],
-    mut accept: impl FnMut(Outcome) -> io::Result<()>,
-) -> io::Result<()> {
-    if files.is_empty() {
-        return Ok(());
-    }
+#[derive(Serialize, Deserialize)]
+enum Request {
+    Samples(PathBuf),
+}
+
+fn run_job<T: serde::de::DeserializeOwned>(request: Request) -> io::Result<T> {
     let mut worker = Process::start("--worker")?;
-    ipc::send(worker.0.stdin.as_mut().unwrap(), &files)?;
+    ipc::send(worker.0.stdin.as_mut().unwrap(), &request)?;
     drop(worker.0.stdin.take());
-    let mut seen = vec![false; files.len()];
-    for _ in files {
-        let outcome: Outcome = ipc::receive(worker.0.stdout.as_mut().unwrap())?;
-        if outcome.id >= files.len() || seen[outcome.id] {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        seen[outcome.id] = true;
-        accept(outcome)?;
-    }
+    let response = ipc::receive(worker.0.stdout.as_mut().unwrap())?;
     if !worker.0.wait()?.success() {
         return Err(io::ErrorKind::BrokenPipe.into());
     }
-    Ok(())
+    Ok(response)
 }
 
 fn worker() -> io::Result<()> {
-    let paths: Vec<PathBuf> = ipc::receive(&mut io::stdin().lock())?;
-    Pool::default().run(&paths, |outcome| {
-        ipc::send(&mut io::stdout().lock(), &outcome)
-    })
+    match ipc::receive(&mut io::stdin().lock())? {
+        Request::Samples(root) => {
+            let rows = samples::collect(&root)?;
+            ipc::send(&mut io::stdout().lock(), &rows)
+        }
+    }
 }
 
 fn library() -> io::Result<PathBuf> {
