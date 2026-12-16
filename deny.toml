@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+[graph]
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc"]
+
+[advisories]
+ignore = []
+
+[licenses]
+allow = [
+    "MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib",
+    "Unicode-3.0", "CC0-1.0", "MPL-2.0", "BSL-1.0",
+]
+
+# 仅允许根证书数据使用 CDLA。
+exceptions = [
+    { name = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+    { name = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[licenses.private]
+# 工作区内部包均为 publish = false，采用项目自身的 AGPL-3.0-only。
+ignore = true
+
+[bans]
+deny = [
+    { name = "reqwest", wrappers = ["egress"], reason = "联网请求必须经过 egress" },
+    { name = "hyper", wrappers = ["reqwest", "hyper-util"], reason = "禁止绕过 HTTP 客户端" },
+    { name = "hyper-util", wrappers = ["reqwest"], reason = "禁止绕过 HTTP 客户端" },
+    { name = "socket2", wrappers = ["egress", "tokio", "hyper-util"], reason = "限制直接使用网络套接字" },
+    { name = "ureq", wrappers = ["egress"], reason = "联网请求必须经过 egress" },
+    { name = "curl", wrappers = ["egress"], reason = "联网请求必须经过 egress" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
