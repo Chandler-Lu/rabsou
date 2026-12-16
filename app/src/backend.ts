@@ -25,7 +25,10 @@ export type Hit = {
   score: number
 }
 
-export type Request = {
+export type SortKey = 'default' | 'score' | 'size' | 'mtime' | 'type'
+export type SortOrder = { sort: SortKey, desc: boolean }
+
+export type Request = SortOrder & {
   queryId: number
   text: string
   regex: boolean
@@ -70,6 +73,8 @@ export const backend = {
     return core().invoke<void>('index_status', { onEvent })
   },
   open: (fileId: number, generation: number) => core().invoke<void>('open_file', { fileId, generation }),
+  reorder: (queryId: number, generation: number, order: SortOrder) =>
+    core().invoke<number[]>('sort_results', { queryId, generation, order }),
   search(req: Request, receive: Channel<SearchEvent>['onmessage']) {
     const onEvent = new (core().Channel)<SearchEvent>()
     onEvent.onmessage = receive

@@ -19,7 +19,7 @@ fn main() -> ExitCode {
     }
     let Some(options) = Options::parse(args) else {
         eprintln!(
-            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录>)"
+            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--sort default|score|size|mtime|type] [--asc] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录>)"
         );
         return ExitCode::from(2);
     };

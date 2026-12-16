@@ -53,6 +53,8 @@ jobs:
         run: cargo deny --locked check
       - name: 编译命令行工具
         run: cargo build --locked -p rabsou-cli
+      - name: 独立核对匹配度和五种排序
+        run: python3 tests/ranking/check_scores.py target/debug/rabsou-cli
       - name: 编译桌面程序并嵌入前端
         working-directory: app
         run: npm run tauri build -- --ci --debug --no-bundle -- --locked

@@ -21,6 +21,7 @@ fn verify() -> Result<(), &'static str> {
             word: false,
             name_only: false,
             filter: Default::default(),
+            order: Default::default(),
             case_sensitive: false,
         })?;
         if !hits.is_empty()

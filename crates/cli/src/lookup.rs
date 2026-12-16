@@ -2,7 +2,7 @@
 //! 搜索只读已提交的文件清单。明确请求的结果使用相对路径，失败时不回显用户输入。
 use anyhow::Result;
 use indexer::FileFilter;
-use search::{Engine, Flags};
+use search::{Engine, Flags, SortKey, SortOrder};
 use serde_json::json;
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
@@ -14,6 +14,8 @@ pub struct Lookup {
     since: Option<String>,
     until: Option<String>,
     limit: Option<usize>,
+    sort: Option<SortKey>,
+    asc: bool,
 }
 
 impl Lookup {
@@ -29,6 +31,10 @@ impl Lookup {
             "--case" if !self.flags.case => self.flags.case = true,
             "--word" if !self.flags.word => self.flags.word = true,
             "--name-only" if !self.flags.name_only => self.flags.name_only = true,
+            "--sort" if self.sort.is_none() => {
+                self.sort = Some(serde_json::from_value(json!(value()?)).ok()?);
+            }
+            "--asc" if !self.asc => self.asc = true,
             "--root" if self.filter.root_ids.is_empty() => self
                 .filter
                 .root_ids
@@ -86,7 +92,11 @@ impl Lookup {
         }
         let files = indexer::files(&db)?;
         let engine = Engine::from_snapshot(&dir, db)?;
-        let mut hits = indexer::search_files(&engine, &query, &files, &self.filter)?;
+        let order = SortOrder {
+            sort: self.sort.unwrap_or_default(),
+            desc: !self.asc,
+        };
+        let mut hits = indexer::search_files(&engine, &query, &files, &self.filter, order)?;
         let total = hits.len();
         hits.truncate(self.limit.unwrap_or(50));
         if json {
@@ -107,11 +117,12 @@ impl Lookup {
             for (file, hit) in hits {
                 let name = if hit.name_hit { " 文件名命中" } else { "" };
                 println!(
-                    "[{}] {}{} 正文命中={} 次",
+                    "[{}] {}{} 正文命中={} 次 得分={:.6}",
                     file.root,
                     file.relative.escape_debug(),
                     name,
-                    hit.count
+                    hit.count,
+                    hit.score
                 );
             }
         }

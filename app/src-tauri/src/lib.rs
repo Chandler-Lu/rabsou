@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
-use search::{Engine, Flags};
+use search::{Engine, Flags, SortOrder};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +37,8 @@ pub struct SearchRequest {
     pub name_only: bool,
     #[serde(flatten)]
     pub filter: indexer::FileFilter,
+    #[serde(flatten)]
+    pub order: SortOrder,
 }
 
 #[derive(Serialize)]
@@ -53,7 +56,13 @@ pub struct Hit {
     pub score: f64,
 }
 
+struct RankedQuery {
+    query_id: u64,
+    hits: Arc<[search::Hit]>,
+}
+
 pub struct Session {
+    ranking: Mutex<Option<RankedQuery>>,
     pub status: Status,
     engine: Engine,
     files: Vec<FileRecord>,
@@ -113,6 +122,7 @@ impl Session {
             failed,
         };
         Ok(Self {
+            ranking: Mutex::default(),
             status,
             files,
             engine,
@@ -147,8 +157,28 @@ impl Session {
                 "请至少输入一个不带排除符的关键词"
             }
         })?;
-        let matches = indexer::search_files(&self.engine, &query, &self.files, &request.filter)
-            .map_err(|_| "读取原文失败，请重新建立索引")?;
+        let matches = indexer::search_files(
+            &self.engine,
+            &query,
+            &self.files,
+            &request.filter,
+            request.order,
+        )
+        .map_err(|_| "读取原文失败，请重新建立索引")?;
+        // 仅保存当前快照下最近一次查询的数字结果。较慢的旧查询不得覆盖新查询。
+        let ranked = RankedQuery {
+            query_id: request.query_id,
+            hits: matches.iter().map(|(_, hit)| *hit).collect(),
+        };
+        {
+            let mut latest = self.ranking.lock().map_err(|_| "无法保存排序结果")?;
+            if latest
+                .as_ref()
+                .is_none_or(|prev| prev.query_id <= ranked.query_id)
+            {
+                *latest = Some(ranked);
+            }
+        }
         let mut hits = Vec::with_capacity(matches.len());
         for (file, found) in matches {
             hits.push(Hit {
@@ -169,13 +199,20 @@ impl Session {
                 score: found.score,
             });
         }
-        hits.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then(b.mtime.cmp(&a.mtime))
-                .then(a.file_id.cmp(&b.file_id))
-        });
         Ok(hits)
+    }
+
+    pub fn reorder(&self, query_id: u64, order: SortOrder) -> Result<Vec<i64>, &'static str> {
+        let hits = self
+            .ranking
+            .lock()
+            .map_err(|_| "无法读取排序结果")?
+            .as_ref()
+            .filter(|q| q.query_id == query_id)
+            .map(|q| Arc::clone(&q.hits))
+            .ok_or("查询已更新，请重新搜索")?;
+        let rows = indexer::sort_hits(&self.files, &hits, order).map_err(|_| "文件清单已更新")?;
+        Ok(rows.into_iter().map(|(_, hit)| hit.id).collect())
     }
 }
 
@@ -207,6 +244,7 @@ mod tests {
             });
         }
         Session {
+            ranking: Mutex::default(),
             status: Status {
                 generation: 1,
                 folder: String::new(),
@@ -233,6 +271,7 @@ mod tests {
             word: false,
             name_only: false,
             filter: Default::default(),
+            order: Default::default(),
         };
         let hits = session.search(&req).unwrap();
         assert_eq!(hits.len(), 2);
@@ -267,6 +306,7 @@ mod tests {
             word: false,
             name_only: false,
             filter: Default::default(),
+            order: Default::default(),
         };
         let rows = session.search(&req).unwrap();
         assert_eq!(rows.len(), 1);
@@ -287,5 +327,32 @@ mod tests {
         assert!(rows[0].offline);
         req.filter.size_min = Some(1);
         assert!(session.search(&req).unwrap().is_empty());
+    }
+
+    #[test]
+    fn request_uses_flat_order_fields_and_reorders_only_the_latest_query() {
+        let mut session = fixture();
+        session.files[0].size = 20;
+        session.files[1].size = 10;
+        let mut req: SearchRequest = serde_json::from_value(serde_json::json!({
+            "queryId": 8, "text":"兔搜", "word":false, "regex":false, "caseSensitive":false,
+            "sort":"size", "desc":false, "exts":["pdf"], "sizeMin":10
+        }))
+        .unwrap();
+        assert_eq!(req.order.sort, search::SortKey::Size);
+        assert!(!req.order.desc);
+        assert_eq!(req.filter.size_min, Some(10));
+        let hits = session.search(&req).unwrap();
+        assert_eq!(hits.iter().map(|h| h.file_id).collect::<Vec<_>>(), [2, 1]);
+        req.query_id = 7;
+        req.text = "没有结果".into();
+        session.search(&req).unwrap();
+        assert!(session.reorder(7, req.order).is_err());
+        req.order.desc = true;
+        assert_eq!(session.reorder(8, req.order).unwrap(), [1, 2]);
+        req.order.sort = search::SortKey::Default;
+        assert_eq!(session.reorder(8, req.order).unwrap(), [2, 1]);
+        req.order.sort = search::SortKey::Score;
+        assert_eq!(session.reorder(8, req.order).unwrap(), [1, 2]);
     }
 }

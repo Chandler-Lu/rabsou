@@ -108,3 +108,60 @@ test('仅有解析失败的文件时也能查询名称', async () => {
   expect(search).toHaveBeenCalledOnce()
   expect(search.mock.calls[0][0]).toMatchObject({ nameOnly: true, text: '*.pdf' })
 })
+
+test('到达的批次只追加，完成和切换排序时按文件编号保持选中并保留最高分', async () => {
+  const state = setup()
+  const request = vi.spyOn(backend, 'search').mockResolvedValue()
+  const reorder = vi.spyOn(backend, 'reorder').mockResolvedValue([3, 9, 7])
+  state.query.value = '报告'
+  await vi.advanceTimersByTimeAsync(150)
+  const [req, send] = request.mock.calls[0]
+  expect(req).toMatchObject({ sort: 'default', desc: true })
+  const row = (fileId: number) => ({
+    fileId, name: '报告.txt', ext: 'txt', dir: '', size: 100, mtime: 0, count: 0,
+    nameHit: true, score: 0, offline: false,
+  })
+  send({ event: 'batch', data: { hits: [row(7), row(9)], verified: 2 } })
+  state.selected.value = 1
+  send({ event: 'batch', data: { hits: [row(3)], verified: 3 } })
+  expect(state.hits.value.map(h => h.fileId)).toEqual([7, 9, 3])
+  send({ event: 'done', data: { total: 3, order: [9, 7, 3], scores: [1, 4, 2], elapsedMs: 10 } })
+  expect(state.selected.value).toBe(0)
+  expect(state.bestScore.value).toBe(4)
+  expect(state.hits.value.map(h => percent(h.score, state.bestScore.value))).toEqual([25, 100, 50])
+  const next = { sort: 'size', desc: false } as const
+  await state.reorder(next)
+  expect(reorder).toHaveBeenCalledWith(req.queryId, 1, next)
+  expect(request).toHaveBeenCalledOnce()
+  expect(state.selected.value).toBe(1)
+  expect(state.hits.value.map(h => h.fileId)).toEqual([3, 9, 7])
+  expect(state.hits.value.map(h => h.score)).toEqual([2, 1, 4])
+  expect(state.order.value).toEqual(next)
+  state.query.value = '其他'
+  await vi.advanceTimersByTimeAsync(150)
+  expect(request.mock.calls[1][0]).toMatchObject(next)
+})
+
+test('排序失败保留原结果，过期排序不会覆盖新查询', async () => {
+  const state = setup()
+  const request = vi.spyOn(backend, 'search').mockResolvedValue()
+  const reorder = vi.spyOn(backend, 'reorder').mockRejectedValueOnce('失败')
+  state.query.value = '测试'
+  await vi.advanceTimersByTimeAsync(150)
+  const send = request.mock.calls[0][1]
+  const hit = { fileId: 5, name: '测试.md', ext: 'md', dir: '', size: 4, mtime: 0, count: 1, nameHit: true, offline: false, score: 0 }
+  send({ event: 'batch', data: { hits: [hit], verified: 1 } })
+  send({ event: 'done', data: { total: 1, order: [5], scores: [3], elapsedMs: 2 } })
+  await state.reorder({ sort: 'type', desc: true })
+  expect(state.order.value.sort).toBe('default')
+  expect(state.hits.value[0].fileId).toBe(5)
+  expect(state.problem.value).toContain('排序失败')
+  reorder.mockResolvedValueOnce([5])
+  const inflight = state.reorder({ sort: 'mtime', desc: false })
+  state.query.value = '修改'
+  await inflight
+  expect(state.hits.value).toEqual([])
+  expect(state.sorting.value).toBe(false)
+  expect(state.order.value.sort).toBe('default')
+  expect(state.problem.value).toBe('')
+})

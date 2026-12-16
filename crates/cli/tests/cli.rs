@@ -360,6 +360,11 @@ fn search_combines_files_with_shared_bodies_and_filters() {
         ],
         vec!["search", "private", "--limit", "0"],
         vec!["search", "private", "--ext", "md,"],
+        vec!["search", "private", "--sort", "unknown"],
+        vec!["search", "private", "--sort"],
+        vec!["search", "private", "--sort", "type", "--sort", "score"],
+        vec!["search", "private", "--asc", "--asc"],
+        vec!["index", "--sort", "score"],
         vec!["index", "--name-only"],
     ] {
         let output = cmd(&args);

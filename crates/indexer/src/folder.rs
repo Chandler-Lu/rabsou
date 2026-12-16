@@ -100,6 +100,7 @@ pub fn search_files<'a>(
     query: &search::Query,
     files: &'a [FileRecord],
     filter: &FileFilter,
+    order: search::SortOrder,
 ) -> Result<Vec<(&'a FileRecord, search::Hit)>> {
     let selected = files
         .iter()
@@ -111,12 +112,31 @@ pub fn search_files<'a>(
             mtime: f.mtime,
         })
         .collect::<Vec<_>>();
-    engine
-        .search_files(query, &selected)?
-        .into_iter()
+    let hits = engine.matching_files(query, &selected)?;
+    sort_hits(files, &hits, order)
+}
+
+/// 同一快照切换排序方式时，仅重排已核对的文件。
+pub fn sort_hits<'a>(
+    files: &'a [FileRecord],
+    hits: &[search::Hit],
+    order: search::SortOrder,
+) -> Result<Vec<(&'a FileRecord, search::Hit)>> {
+    let mut rows = hits
+        .iter()
         .map(|hit| {
             let file = find_file(files, hit.id).ok_or_else(|| anyhow::anyhow!("文件记录已失效"))?;
-            Ok((file, hit))
+            Ok((file, *hit))
         })
-        .collect()
+        .collect::<Result<Vec<_>>>()?;
+    let rank = |(file, hit): &(&'a FileRecord, search::Hit)| search::Rank {
+        id: hit.id,
+        score: hit.score,
+        name_hit: hit.name_hit,
+        size: file.size,
+        mtime: file.mtime,
+        ext: &file.ext,
+    };
+    rows.sort_unstable_by(|a, b| order.compare(rank(a), rank(b)));
+    Ok(rows)
 }

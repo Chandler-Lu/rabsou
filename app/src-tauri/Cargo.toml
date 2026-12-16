@@ -22,3 +22,6 @@ tempfile.workspace = true
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSURL", "NSString"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSOpenPanel", "NSSavePanel", "NSWorkspace", "NSWindow", "NSApplication"] }
+
+[dev-dependencies]
+serde_json.workspace = true

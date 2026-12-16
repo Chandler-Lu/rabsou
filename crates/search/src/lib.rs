@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 按文件合并名称与正文命中。相同原文只核对一次，不同副本分别判定。
 mod query;
+mod rank;
+use rank::Corpus;
+pub use rank::{Rank, SortKey, SortOrder};
 
 pub use query::{Flags, Query, parse};
 pub use store::Input;
@@ -14,7 +17,7 @@ use std::{
 };
 use store::Reader;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Hit {
     pub id: i64,
     pub count: usize,
@@ -26,7 +29,7 @@ pub struct Engine {
     path: PathBuf,
     index: Candidates,
     lengths: BTreeMap<i64, u32>,
-    average: f64,
+    chars: u64,
     snapshot: Option<std::sync::Mutex<Reader>>,
 }
 
@@ -66,13 +69,12 @@ impl Engine {
     pub fn from_snapshot(dir: &Path, db: Reader) -> Result<Self> {
         let index = Candidates::open(dir, db.sequence()?)?;
         let lengths: BTreeMap<_, _> = db.lengths()?.into_iter().collect();
-        let average =
-            lengths.values().map(|&len| f64::from(len)).sum::<f64>() / lengths.len().max(1) as f64;
+        let chars = lengths.values().map(|&len| u64::from(len)).sum();
         Ok(Self {
             path: dir.into(),
             index,
             lengths,
-            average,
+            chars,
             snapshot: Some(std::sync::Mutex::new(db)),
         })
     }
@@ -111,11 +113,44 @@ impl Engine {
                 mtime: 0,
             })
             .collect::<Vec<_>>();
-        self.verify(query, work, self.lengths.len())
+        let mut hits = self.verify(
+            query,
+            work,
+            Corpus {
+                total: self.lengths.len(),
+                chars: self.chars,
+            },
+        )?;
+        hits.sort_unstable_by(|a, b| b.score.total_cmp(&a.score).then(a.id.cmp(&b.id)));
+        Ok(hits)
     }
 
     /// 文件清单和本引擎必须来自同一份快照。结果编号指向文件，非共享原文。
     pub fn search_files(&self, query: &Query, files: &[FileRef<'_>]) -> Result<Vec<Hit>> {
+        let mut hits = self.matching_files(query, files)?;
+        sort_default(&mut hits, files);
+        Ok(hits)
+    }
+
+    fn corpus(&self, query: &Query, files: &[FileRef<'_>]) -> Corpus {
+        // 平均长度和 N 必须来自同一批文件。共用原文的副本各计一次。
+        let chars = if query.name_only {
+            0
+        } else {
+            files
+                .iter()
+                .filter_map(|f| self.lengths.get(&f.text_id?))
+                .map(|&n| u64::from(n))
+                .sum()
+        };
+        Corpus {
+            total: files.len(),
+            chars,
+        }
+    }
+
+    /// 交给持有文件大小和类型的上层按指定顺序排列，避免二次排序。
+    pub fn matching_files(&self, query: &Query, files: &[FileRef<'_>]) -> Result<Vec<Hit>> {
         let groups = if query.name_only {
             Vec::new()
         } else {
@@ -153,7 +188,7 @@ impl Engine {
             job.files.push(Name { id: file.id, terms });
         }
         work.sort_unstable_by(|a, b| b.name_hit.cmp(&a.name_hit).then(b.mtime.cmp(&a.mtime)));
-        self.verify(query, work, files.len())
+        self.verify(query, work, self.corpus(query, files))
     }
 
     /// 跳过索引并独立逐文件核对。即使多个副本共用一段正文，也逐个读取。
@@ -175,7 +210,9 @@ impl Engine {
                 rows.push((Name { id: file.id, terms }, length, counts));
             }
         }
-        Ok(self.score(rows, files.len()))
+        let mut hits = self.corpus(query, files).score(rows);
+        sort_default(&mut hits, files);
+        Ok(hits)
     }
 
     fn read_body(&self, id: i64, local: &mut Option<Reader>) -> Result<String> {
@@ -194,7 +231,7 @@ impl Engine {
         }
     }
 
-    fn verify(&self, query: &Query, jobs: Vec<Job>, total: usize) -> Result<Vec<Hit>> {
+    fn verify(&self, query: &Query, jobs: Vec<Job>, corpus: Corpus) -> Result<Vec<Hit>> {
         let batches = jobs
             .into_par_iter()
             .chunks(64)
@@ -223,48 +260,21 @@ impl Engine {
                 Ok(matches)
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(self.score(batches.into_iter().flatten().collect(), total))
+        Ok(corpus.score(batches.into_iter().flatten().collect()))
     }
+}
 
-    fn score(&self, rows: Vec<(Name, u32, Vec<usize>)>, total: usize) -> Vec<Hit> {
-        let Some((_, _, first)) = rows.first() else {
-            return Vec::new();
-        };
-        let n = total as f64;
-        let weights: Vec<_> = (0..first.len())
-            .map(|i| {
-                let found = rows
-                    .iter()
-                    .filter(|(name, _, counts)| counts[i] > 0 || name.terms[i])
-                    .count() as f64;
-                ((n - found + 0.5) / (found + 0.5)).ln_1p()
-            })
-            .collect();
-        let mut hits: Vec<_> = rows
-            .into_iter()
-            .map(|(name, length, counts)| {
-                let length = f64::from(length) / self.average.max(f64::EPSILON);
-                let score = counts
-                    .iter()
-                    .zip(&weights)
-                    .zip(&name.terms)
-                    .map(|((&count, &weight), &in_name)| {
-                        let f = count as f64;
-                        let body = (f * 2.2) / (f + 1.2 * (0.25 + 0.75 * length));
-                        weight * (body + if in_name { 1.5 } else { 0.0 })
-                    })
-                    .sum();
-                Hit {
-                    id: name.id,
-                    count: counts.iter().sum(),
-                    name_hit: name.terms.contains(&true),
-                    score,
-                }
-            })
-            .collect();
-        hits.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.id.cmp(&b.id)));
-        hits
-    }
+fn sort_default(hits: &mut [Hit], files: &[FileRef<'_>]) {
+    let times: HashMap<_, _> = files.iter().map(|f| (f.id, f.mtime)).collect();
+    let rank = |h: &Hit| Rank {
+        id: h.id,
+        name_hit: h.name_hit,
+        score: h.score,
+        size: 0,
+        mtime: times[&h.id],
+        ext: "",
+    };
+    hits.sort_unstable_by(|a, b| SortOrder::default().compare(rank(a), rank(b)));
 }
 
 /// 文件名使用库中已规范化的末级名称，保留扩展名，不含所在目录。

@@ -4,11 +4,28 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
 import { appName } from './messages'
-import { backend, failureText, percent, sizeLabel, type Folder } from './backend'
+import { backend, failureText, percent, sizeLabel, type Folder, type SortKey } from './backend'
 import { useSearch } from './search'
 import './style.css'
 
-const { status, query, composing, options, hits, elapsed, problem, pending, selected } = useSearch()
+const {
+  status, query, composing, options, hits, elapsed, problem, pending, selected,
+  order, sorting, reorder, bestScore,
+} = useSearch()
+
+async function changeOrder(sort: SortKey, desc: boolean) {
+  await reorder({ sort, desc })
+  await nextTick()
+  document.querySelector('.result.current')?.scrollIntoView({ block: 'nearest' })
+}
+
+function selectSort(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const next = select.value as SortKey
+  select.value = order.value.sort
+  void changeOrder(next, order.value.desc)
+}
+
 const prompt = computed(() => {
   if (options.regex) return options.nameOnly ? '用正则表达式搜索文件名' : '用正则表达式搜索文件名和正文'
   return options.nameOnly ? '搜索文件名，例如 *.docx' : '搜索文件名和正文'
@@ -189,7 +206,23 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
     <section v-if="hits.length" class="results" aria-label="搜索结果">
       <div class="summary" role="status">
         找到 {{ hits.length }} 个文件 <span v-if="elapsed != null">用时 {{ elapsed }} 毫秒</span>
-        <span>按匹配度排序</span>
+        <span v-if="problem" role="alert">{{ problem }}</span>
+        <div class="ordering">
+          <select :value="order.sort" aria-label="排序方式" :disabled="pending || sorting || composing" @change="selectSort">
+            <option value="default">默认排序</option>
+            <option value="score">匹配度</option>
+            <option value="size">文件大小</option>
+            <option value="mtime">修改时间</option>
+            <option value="type">文件类型</option>
+          </select>
+          <button :disabled="pending || sorting || composing" :aria-label="order.desc ? '切换为升序' : '切换为降序'"
+            @click="changeOrder(order.sort, !order.desc)">
+            <svg viewBox="0 0 16 16" aria-hidden="true" :class="{ ascending: !order.desc }">
+              <path d="M3 3h10M3 8h7M3 13h4"/>
+            </svg>
+            {{ order.desc ? '降序' : '升序' }}
+          </button>
+        </div>
       </div>
       <div class="scroll">
         <button v-for="(hit, i) of hits" :key="hit.fileId" class="result" :class="{ current: selected === i }"
@@ -198,7 +231,8 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
           <div class="details"><div class="filename"><strong>{{ hit.name }}</strong><span v-if="hit.nameHit">文件名命中</span></div><span :title="hit.dir">{{ hit.dir }}</span></div>
           <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
           <div class="details rank" title="本次得分除以最高得分，只能在本次搜索中比较">
-            <strong>{{ percent(hit.score, hits[0].score) }}%</strong>
+            <strong v-if="!pending">{{ percent(hit.score, bestScore) }}%</strong>
+            <strong v-else>核对中</strong>
             <span>{{ hit.offline ? '文件已离线' : hit.count ? '正文 ' + hit.count + ' 次' : hit.ext.toUpperCase() }}</span>
           </div>
         </button>

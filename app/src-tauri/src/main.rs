@@ -197,7 +197,10 @@ async fn search(
         let total = hits.len();
         let order = hits.iter().map(|hit| hit.file_id).collect();
         let scores = hits.iter().map(|hit| hit.score).collect();
-        let mut hits = hits.into_iter();
+        let mut hits = hits.into_iter().map(|mut hit| {
+            hit.score = 0.0;
+            hit
+        });
         loop {
             let batch: Vec<_> = hits.by_ref().take(128).collect();
             if batch.is_empty() {
@@ -221,6 +224,22 @@ async fn search(
     })
     .await
     .map_err(|_| "搜索任务异常退出")?
+}
+
+#[tauri::command]
+async fn sort_results(
+    state: State<'_, Desktop>,
+    generation: u64,
+    query_id: u64,
+    order: search::SortOrder,
+) -> Result<Vec<i64>, &'static str> {
+    let session = state.session()?;
+    if generation != session.status.generation {
+        return Err("文件夹已更新，请重新搜索");
+    }
+    tauri::async_runtime::spawn_blocking(move || session.reorder(query_id, order))
+        .await
+        .map_err(|_| "排序任务异常退出")?
 }
 
 #[tauri::command]
@@ -278,6 +297,7 @@ fn main() -> std::process::ExitCode {
             update_root,
             remove_root,
             search,
+            sort_results,
             input_ready,
             open_file
         ])

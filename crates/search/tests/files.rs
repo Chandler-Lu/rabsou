@@ -237,3 +237,33 @@ fn word_case_width_regex_and_exclusions_use_the_verified_field() -> Result<()> {
     )?;
     Ok(())
 }
+
+#[test]
+fn scores_use_the_filtered_file_population_including_copies_and_empty_records() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let engine = Engine::build(
+        tmp.path(),
+        ["兔😀", "无关长文", "不在范围内的很长很长的文档"]
+            .into_iter()
+            .map(Input::plain),
+    )?;
+    let files = [
+        file(1, "普通.txt", Some(1)),
+        file(2, "兔兔.md", Some(1)),
+        file(3, "无关.txt", Some(2)),
+        file(4, "兔.txt", None),
+    ];
+    let q = parse("兔", Flags::default()).unwrap();
+    let hits = engine.search_files(&q, &files)?;
+    assert_eq!(hits.iter().map(|h| h.id).collect::<Vec<_>>(), [2, 4, 1]);
+    // 平均长度 (2+2+4+0)/4 = 2。文件名即使命中两次也只加一次分。
+    let idf = (1.0_f64 + 1.5 / 3.5).ln();
+    for (hit, factor) in hits.iter().zip([2.5, 1.5, 1.0]) {
+        assert!((hit.score - idf * factor).abs() < 1e-12);
+    }
+    let names = engine.search_files(&q, &files[3..])?;
+    assert_eq!(names.len(), 1);
+    assert!((names[0].score - 1.5 * (1.0_f64 + 0.5 / 1.5).ln()).abs() < 1e-12);
+    assert!(engine.search_files(&q, &[])?.is_empty());
+    Ok(())
+}
