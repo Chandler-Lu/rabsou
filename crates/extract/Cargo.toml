@@ -10,6 +10,12 @@ publish.workspace = true
 [dependencies]
 office_oxide = "=0.1.17"
 encoding_rs = "0.8"
+html5ever = "0.40"
+mail-parser = {version="0.11", features=["full_encoding"]}
+quick-xml = "0.42"
+zip = {version="9",default-features=false,features=["deflate-flate2"]}
+flate2 = "1"
+percent-encoding = "2"
 image-webp = "=0.2.5"
 image = { version="0.25", default-features=false, features=["png","webp","bmp","jpeg","tiff"] }
 pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdfium_8125", "thread_safe"] }
@@ -19,3 +25,4 @@ serde.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+tempfile.workspace = true

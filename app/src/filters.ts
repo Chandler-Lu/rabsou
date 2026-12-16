@@ -3,7 +3,7 @@ import type { FileFilter, Folder } from './backend'
 import { filterText as t } from './messages'
 
 export const units = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 }
-export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md']
+export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'doc', 'xls', 'ppt', 'wps', 'et', 'dps', 'ofd', 'html', 'rtf', 'eml', 'epub']
 export type FilterGroup = 'roots' | 'types' | 'date' | 'size'
 
 export function emptyFilters() {

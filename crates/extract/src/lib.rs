@@ -38,17 +38,35 @@ pub enum Failure {
 
 mod office;
 mod plain;
+mod rich;
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Kind {
     Image,
     Pdf,
     Office,
+    Legacy,
+    Html,
+    Rtf,
+    Eml,
+    Epub,
+    Ofd,
     Plain,
 }
 
 impl Kind {
-    pub const ALL: [Self; 4] = [Self::Image, Self::Pdf, Self::Office, Self::Plain];
+    pub const ALL: [Self; 10] = [
+        Self::Image,
+        Self::Pdf,
+        Self::Office,
+        Self::Plain,
+        Self::Legacy,
+        Self::Html,
+        Self::Rtf,
+        Self::Eml,
+        Self::Epub,
+        Self::Ofd,
+    ];
 
     pub fn for_path(path: &std::path::Path) -> Option<Self> {
         let name = path.file_name()?.to_str()?;
@@ -68,6 +86,12 @@ impl Kind {
         match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
             "png" | "jpg" | "jpeg" | "bmp" | "webp" | "tif" | "tiff" => Some(Self::Image),
             "pdf" => Some(Self::Pdf),
+            "html" | "htm" | "xhtml" => Some(Self::Html),
+            "rtf" => Some(Self::Rtf),
+            "eml" => Some(Self::Eml),
+            "epub" => Some(Self::Epub),
+            "ofd" => Some(Self::Ofd),
+            "doc" | "xls" | "ppt" | "wps" | "et" | "dps" => Some(Self::Legacy),
             "docx" | "xlsx" | "pptx" => Some(Self::Office),
             "txt" | "md" | "markdown" | "rst" | "csv" | "tsv" | "json" | "jsonc" | "jsonl"
             | "xml" | "log" | "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "properties"
@@ -85,7 +109,13 @@ impl Kind {
         match self {
             Self::Image => "image",
             Self::Pdf => "pdf",
+            Self::Html => "html",
+            Self::Rtf => "rtf",
+            Self::Eml => "eml",
+            Self::Epub => "epub",
+            Self::Ofd => "ofd",
             Self::Office => "office",
+            Self::Legacy => "legacy",
             Self::Plain => "plain",
         }
     }
@@ -108,8 +138,9 @@ pub fn read_document(path: &std::path::Path, kind: Kind) -> Result<Extracted, Fa
                 joins: 0,
             });
         }
-        Kind::Office => office::read(path)?,
+        Kind::Office | Kind::Legacy => office::read(path)?,
         Kind::Plain => plain::read(path)?,
+        Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd => rich::read(path, kind)?,
         Kind::Pdf => return Err(Failure::Unsupported),
     };
     if document.text.trim().is_empty() {

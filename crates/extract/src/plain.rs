@@ -46,7 +46,7 @@ fn detect(bytes: &[u8], cut: bool) -> (&'static Encoding, usize) {
     }
 }
 
-fn decode(bytes: &[u8], cut: bool) -> Result<Cow<'_, str>, Failure> {
+pub(super) fn decode(bytes: &[u8], cut: bool) -> Result<Cow<'_, str>, Failure> {
     let (enc, skip) = detect(bytes, cut);
     let data = &bytes[skip..];
     let tail = if cut { 3 } else { 0 };

@@ -117,7 +117,7 @@ function retryRegex(pattern: string) {
 }
 
 function formatBadge(ext: string) {
-  const labels: Record<string, string> = { docx: 'DOC', xlsx: 'XLS', pptx: 'PPT', markdown: 'MD' }
+  const labels: Record<string, string> = { docx: 'DOC', xlsx: 'XLS', pptx: 'PPT', markdown: 'MD', html: 'HTM', xhtml: 'HTM', epub: 'EPUB' }
   return labels[ext] ?? (ext && ext.length <= 3 ? ext.toUpperCase() : 'TXT')
 }
 

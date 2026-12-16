@@ -244,14 +244,14 @@ fn mixed_index_shares_only_matching_parsers_and_cleans_up() {
     run(&["root", "add", source.to_str().unwrap()]);
     let result = run(&["index"]);
     assert_eq!(result["indexed"], 7);
-    assert_eq!(result["parsed"], 2);
+    assert_eq!(result["parsed"], 3);
     assert_eq!(result["reused"], 6);
-    assert_eq!(run(&["status"])["reasons"]["corrupt"], 1);
+    assert_eq!(run(&["status"])["reasons"]["corrupt"], 2);
     assert_eq!(run(&["index"])["parsed"], 0);
     std::fs::rename(source.join("sample.md"), source.join("sample.xlsx")).unwrap();
     let result = run(&["index"]);
     assert_eq!(result["indexed"], 6);
-    assert_eq!(result["failed"], 2);
+    assert_eq!(result["failed"], 3);
     assert_eq!(result["parsed"], 1);
     run(&["root", "remove", "1"]);
     run(&["index"]);

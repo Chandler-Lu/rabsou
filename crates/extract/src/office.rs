@@ -20,7 +20,24 @@ pub(super) fn read(path: &Path) -> Result<CanonicalText, Failure> {
     options.limits.memory_bytes = 512 << 20;
     options.limits.embedded_depth = 0;
     options.lazy_pictures = true;
-    let file = Document::open_with(path, &options).map_err(|err| match err {
+    let ext = path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let binary = match ext.as_str() {
+        "wps" => Some(DocumentFormat::Doc),
+        "et" => Some(DocumentFormat::Xls),
+        "dps" => Some(DocumentFormat::Ppt),
+        _ => None,
+    };
+    let file = if let Some(format) = binary {
+        let input = std::fs::File::open(path).map_err(|_| Failure::Io)?;
+        Document::from_reader_with(input, format, &options)
+    } else {
+        Document::open_with(path, &options)
+    }
+    .map_err(|err| match err {
         OfficeError::UnsupportedFormat(reason) if reason.contains("encrypted") => Failure::Password,
         OfficeError::Panic(_) => Failure::Crashed,
         _ => Failure::Corrupt,
@@ -28,7 +45,23 @@ pub(super) fn read(path: &Path) -> Result<CanonicalText, Failure> {
     let mut doc = match file.format() {
         DocumentFormat::Xlsx => workbook(file.as_xlsx().ok_or(Failure::Corrupt)?)?,
         DocumentFormat::Docx | DocumentFormat::Pptx => blocks(&file),
-        _ => return Err(Failure::Unsupported),
+        DocumentFormat::Doc | DocumentFormat::Xls | DocumentFormat::Ppt => {
+            let mut out = TextBuilder::default();
+            for line in file.plain_text().lines() {
+                append(&mut out, Loc::Whole, line);
+            }
+            // 旧版 PPT 的 plain_text 主动忽略备注，按幻灯片补回单独的备注文字。
+            if let Some(deck) = file.as_ppt() {
+                for run in deck.slides.iter().flat_map(|slide| &slide.text_runs) {
+                    if run.text_type == office_oxide::ppt::TextType::Notes {
+                        for line in run.text.split(['\r', '\n', '\u{b}']) {
+                            append(&mut out, Loc::Whole, line);
+                        }
+                    }
+                }
+            }
+            out.finish()
+        }
     };
     doc.partial |= file.damage().iter().any(|item| item.is_loss());
     Ok(doc)
