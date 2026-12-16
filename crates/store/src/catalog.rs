@@ -98,7 +98,50 @@ pub struct StoredFile {
     pub attempts: u8,
 }
 
+pub struct ScanFile {
+    pub id: i64,
+    pub size: i64,
+    pub mtime: i64,
+    pub ctime: i64,
+    pub version: Option<u32>,
+    pub failed: bool,
+}
+
 impl Reader {
+    /// 周期扫描只需文件时间和解析状态，避免加载全部显示名称、扩展名与失败原因。
+    pub fn scan_files(&self) -> Result<std::collections::BTreeMap<(i64, String), ScanFile>> {
+        let mut stmt = self.0.prepare(
+            "SELECT f.root_id,f.rel_path,f.id,f.size,f.mtime,f.ctime,t.parser_version,f.status='failed'
+             FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.root_id,f.rel_path")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                (r.get(0)?, r.get(1)?),
+                ScanFile {
+                    id: r.get(2)?,
+                    size: r.get(3)?,
+                    mtime: r.get(4)?,
+                    ctime: r.get(5)?,
+                    version: r.get(6)?,
+                    failed: r.get(7)?,
+                },
+            ))
+        })?;
+        let mut files = std::collections::BTreeMap::new();
+        for row in rows {
+            let (key, file) = row?;
+            files.insert(key, file);
+        }
+        Ok(files)
+    }
+
+    pub fn index_counts(&self) -> Result<(usize, usize)> {
+        Ok(self.0.query_row(
+            "SELECT count(text_id), count(*)-count(text_id) FROM files",
+            [],
+            |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)),
+        )?)
+    }
+
     /// 本机日历日的毫秒范围，包含起止两端。先加一天再换算，以适应夏令时。
     pub fn local_day(&self, date: &str) -> Result<Option<(i64, i64)>> {
         Ok(self

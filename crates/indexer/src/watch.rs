@@ -84,6 +84,24 @@ impl Monitor {
         Ok(Self(process))
     }
 
+    /// 分别采样当前进程和索引进程的常驻字节数、系统记账的物理内存。
+    #[cfg(target_os = "macos")]
+    pub fn memory_bytes(&self) -> io::Result<[(u64, u64); 2]> {
+        fn usage(pid: u32) -> io::Result<(u64, u64)> {
+            let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::uninit();
+            // 给内核提供与 RUSAGE_INFO_V2 相同版本的缓冲区，调用成功后才读取。
+            let result = unsafe {
+                libc::proc_pid_rusage(pid as i32, libc::RUSAGE_INFO_V2, info.as_mut_ptr().cast())
+            };
+            if result != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let info = unsafe { info.assume_init() };
+            Ok((info.ri_resident_size, info.ri_phys_footprint))
+        }
+        Ok([usage(std::process::id())?, usage(self.0.0.id())?])
+    }
+
     pub fn take_sender(&mut self) -> Option<Controller> {
         self.0.0.stdin.take().map(Controller)
     }

@@ -105,6 +105,7 @@ fn verify() -> Result<(), &'static str> {
             .unwrap();
         }
     }
+    session.release_pages();
     let normal = session.page_marks(1, id, 0, 2.)?;
     let zoom = session.page_marks(1, id, 0, 3.)?;
     assert_eq!(zoom.len(), normal.len());

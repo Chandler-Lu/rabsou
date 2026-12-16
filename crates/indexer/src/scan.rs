@@ -46,6 +46,7 @@ pub(crate) struct Scanner {
     pub offline: BTreeSet<i64>,
     boundaries: BTreeMap<i64, BTreeSet<PathBuf>>,
     started: bool,
+    inventory: Vec<(Kind, FileMeta)>,
 }
 
 fn metadata(root: &Root, path: &Path) -> Result<FileMeta> {
@@ -100,7 +101,8 @@ fn inventory(
     root: &Root,
     boundaries: &BTreeSet<PathBuf>,
     data: &Path,
-) -> Result<Vec<(Kind, FileMeta)>> {
+    files: &mut Vec<(Kind, FileMeta)>,
+) -> Result<()> {
     ensure!(online(root), "目录暂时不可读");
     let base = root.path().unwrap();
     let patterns = root
@@ -110,7 +112,7 @@ fn inventory(
         .map(|s| Pattern::new(&s.nfc().collect::<String>()))
         .collect::<Result<Vec<_>, _>>()?;
     let mut stack = vec![base.clone()];
-    let mut files = Vec::new();
+    files.clear();
     while let Some(dir) = stack.pop() {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
@@ -159,7 +161,7 @@ fn inventory(
         }
     }
     ensure!(online(root), "目录已离线");
-    Ok(files)
+    Ok(())
 }
 
 fn fingerprint(path: &Path) -> Result<Hash> {
@@ -262,34 +264,31 @@ impl Scanner {
         }
         let changed_roots = roots != self.roots || boundaries != self.boundaries;
         let mut offline = BTreeSet::new();
-        let mut old: BTreeMap<_, _> = db
-            .files()?
-            .into_iter()
-            .map(|row| ((row.meta.root, row.meta.relative.clone()), row))
-            .collect();
+        let mut old = db.scan_files()?;
+        // 整个目录读完才判定删除。跨轮次复用清单的容量，不保留上次的文件信息。
+        let mut files = std::mem::take(&mut self.inventory);
         let mut changes = Vec::new();
         let mut removed = Vec::new();
         let mut pending = BTreeSet::new();
         let now = Instant::now();
         for root in &roots {
             gate.wait();
-            let Ok(files) = inventory(root, &boundaries[&root.id], data) else {
+            let Ok(()) = inventory(root, &boundaries[&root.id], data, &mut files) else {
                 offline.insert(root.id);
                 continue;
             };
             let instant = immediate || changed_roots;
-            for (kind, meta) in files {
+            for (kind, meta) in files.drain(..) {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
                 let retry = rescan.contains(&root.id)
                     || previous
                         .as_ref()
-                        .is_some_and(|row| row.status == "failed" && retries.contains(&row.id));
+                        .is_some_and(|row| row.failed && retries.contains(&row.id));
                 if !retry
                     && previous.is_some_and(|row| {
-                        row.meta == meta
-                            && (row.version.is_some_and(|v| v >= kind.version())
-                                || row.status == "failed")
+                        (row.size, row.mtime, row.ctime) == (meta.size, meta.mtime, meta.ctime)
+                            && (row.version.is_some_and(|v| v >= kind.version()) || row.failed)
                     })
                 {
                     continue;
@@ -307,8 +306,10 @@ impl Scanner {
                 }
             }
         }
+        files.clear();
+        self.inventory = files;
         for (key, row) in old {
-            if offline.contains(&row.meta.root) {
+            if offline.contains(&key.0) {
                 continue;
             }
             if self.ready(&key, None, now, immediate || changed_roots) {
@@ -393,13 +394,7 @@ impl Scanner {
             Ok(())
         })?;
         search::synchronize(data)?;
-        for file in Reader::open(data)?.files()? {
-            if file.text_id.is_some() {
-                report.indexed += 1;
-            } else {
-                report.failed += 1;
-            }
-        }
+        (report.indexed, report.failed) = Reader::open(data)?.index_counts()?;
         self.boundaries = boundaries;
         self.roots = roots;
         self.offline = offline;

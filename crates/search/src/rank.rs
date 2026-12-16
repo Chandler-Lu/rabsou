@@ -68,7 +68,7 @@ pub(super) struct Corpus {
 }
 
 impl Corpus {
-    pub fn score(self, rows: Vec<(Name, u32, Vec<usize>)>) -> Vec<Hit> {
+    pub fn score(self, rows: Vec<(Name, u32, crate::Counts)>) -> Vec<Hit> {
         let Some((_, _, first)) = rows.first() else {
             return Vec::new();
         };

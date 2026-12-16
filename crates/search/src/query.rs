@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 查询编译：每个查询项同时产出“圈候选的计划”和“核对原文的正则”。
+use crate::{Counts, NameTerms};
 use index::Plan;
 use regex::{Regex, RegexBuilder};
 use regex_syntax::hir::{Class, Hir, HirKind};
@@ -472,7 +473,7 @@ impl Query {
         self.not.iter().any(|term| term.matches(field))
     }
 
-    pub(crate) fn name_hits(&self, name: &str) -> Vec<bool> {
+    pub(crate) fn name_hits(&self, name: &str) -> NameTerms {
         self.must
             .iter()
             .flatten()
@@ -480,7 +481,7 @@ impl Query {
             .collect()
     }
 
-    pub(crate) fn counts(&self, body: &str, stop: Option<&AtomicBool>) -> Option<Vec<usize>> {
+    pub(crate) fn counts(&self, body: &str, stop: Option<&AtomicBool>) -> Option<Counts> {
         // 单篇正文可能有大量命中，全词边界不合格时也要及时响应取消。
         let Some(flag) = stop else {
             return (!self.excluded(body)).then(|| {
@@ -508,7 +509,7 @@ impl Query {
     }
 
     /// 自测独立按组遍历两个字段，不走候选筛选、跨文件复用或扁平位置计算。
-    pub(crate) fn scan(&self, name: &str, body: Option<&str>) -> Option<(Vec<bool>, Vec<usize>)> {
+    pub(crate) fn scan(&self, name: &str, body: Option<&str>) -> Option<(NameTerms, Counts)> {
         if self
             .not
             .iter()
@@ -516,8 +517,8 @@ impl Query {
         {
             return None;
         }
-        let mut names = Vec::new();
-        let mut counts = Vec::new();
+        let mut names = NameTerms::new();
+        let mut counts = Counts::new();
         for group in &self.must {
             let mut matched = false;
             for term in group {

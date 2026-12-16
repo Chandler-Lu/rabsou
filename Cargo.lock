@@ -3060,6 +3060,7 @@ dependencies = [
  "regex",
  "regex-syntax",
  "serde",
+ "smallvec",
  "store",
  "tempfile",
  "text",

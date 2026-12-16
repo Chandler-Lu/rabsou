@@ -20,6 +20,7 @@ let updateStatus
 let sendIndex
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
+  if (command === 'wake_ready') return 42
   if (command === 'input_ready') return 210
   if (command === 'get_settings') return { background: false, shortcut: '' }
   if (command === 'index_status') {
@@ -610,6 +611,9 @@ window.checkDesktop = async () => {
     if (saved.shortcut) throw Error('清除快捷键失败')
     el('.show-settings').focus()
     window.dispatchEvent(new Event('rabsou-show'))
+    await wait()
+    await wait()
+    has('footer', '唤出 42 ms')
     if (document.activeElement !== field || controls !== 2 || attempts !== 1) throw Error('唤出焦点或索引控制错误')
     return { states: 6, project: [7, 16], controls, attempts, settings: true, conflict: true, focus: true }
   } finally {

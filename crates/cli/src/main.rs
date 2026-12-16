@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 命令行入口。参数错误和执行失败都不回显文件路径、查询或正文。
+mod bench;
 mod catalog;
 mod lookup;
 mod samples;
@@ -19,7 +20,7 @@ fn main() -> ExitCode {
     }
     let Some(options) = Options::parse(args) else {
         eprintln!(
-            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--sort default|score|size|mtime|type] [--asc] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录>)"
+            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--sort default|score|size|mtime|type] [--asc] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录> | bench <目录>)"
         );
         return ExitCode::from(2);
     };
@@ -40,6 +41,7 @@ fn main() -> ExitCode {
             });
         }
         Command::Extract(path, spans) => return extract(path, spans, options.json),
+        Command::Bench(root) => return bench::run(&root, options.data.as_deref(), options.json),
         Command::Samples(root) => return samples::run(&root, options.json),
         Command::Selftest(queries) => queries,
     };
@@ -106,6 +108,7 @@ enum Command {
     Extract(PathBuf, bool),
     Selftest(usize),
     Samples(PathBuf),
+    Bench(PathBuf),
     Catalog(Operation),
 }
 
@@ -163,13 +166,15 @@ impl Options {
                     command = Some(Command::Catalog(Operation::Index(true)))
                 }
                 "selftest" if command.is_none() => command = Some(Command::Selftest(1000)),
-                "samples" | "extract" if command.is_none() => {
+                "samples" | "extract" | "bench" if command.is_none() => {
                     let path = args.next()?;
                     if path.is_empty() || path.to_string_lossy().starts_with("--") {
                         return None;
                     }
                     command = Some(if arg == "extract" {
                         Command::Extract(path.into(), false)
+                    } else if arg == "bench" {
+                        Command::Bench(path.into())
                     } else {
                         Command::Samples(path.into())
                     });

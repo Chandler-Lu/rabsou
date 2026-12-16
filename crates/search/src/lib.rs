@@ -113,7 +113,7 @@ impl Engine {
             .into_iter()
             .map(|id| Job {
                 text_id: Some(id),
-                files: vec![Name {
+                files: smallvec::smallvec![Name {
                     id,
                     terms: query.name_hits(""),
                 }],
@@ -175,11 +175,19 @@ impl Engine {
             query
                 .groups()
                 .take_while(|_| !cancelled.load(Ordering::Relaxed))
-                .map(|plan| self.index.ids(&plan))
+                // 全量候选只需确认文件有正文，避免从倒排索引复制全部编号。
+                .map(|plan| match plan {
+                    index::Plan::All => Ok(None),
+                    _ => self.index.ids(&plan).map(Some),
+                })
                 .collect::<Result<Vec<_>>>()?
         };
-        let mut by_text = HashMap::new();
-        let mut work = Vec::<Job>::new();
+        let mut by_text = HashMap::with_capacity(if query.name_only {
+            0
+        } else {
+            self.lengths.len().min(files.len())
+        });
+        let mut work = Vec::<Job>::with_capacity(files.len());
         for file in files {
             if cancelled.load(Ordering::Relaxed) {
                 return Ok(Vec::new());
@@ -187,7 +195,11 @@ impl Engine {
             let text_id = if query.name_only { None } else { file.text_id };
             let terms = query.name_hits(file.name);
             if !query.satisfied(&terms, |i, _| {
-                text_id.is_some_and(|id| groups[i].binary_search(&id).is_ok())
+                text_id.is_some_and(|id| {
+                    groups[i]
+                        .as_ref()
+                        .is_none_or(|ids| ids.binary_search(&id).is_ok())
+                })
             }) {
                 continue;
             }
@@ -200,14 +212,14 @@ impl Engine {
                     text_id: None,
                     name_hit: terms.contains(&true),
                     mtime: file.mtime,
-                    files: vec![Name { id: file.id, terms }],
+                    files: smallvec::smallvec![Name { id: file.id, terms }],
                 });
                 continue;
             };
             let slot = *by_text.entry(id).or_insert_with(|| {
                 work.push(Job {
                     text_id,
-                    files: Vec::new(),
+                    files: smallvec::SmallVec::new(),
                     name_hit: false,
                     mtime: 0,
                 });
@@ -269,9 +281,9 @@ impl Engine {
         job: &Job,
         local: &mut Option<Reader>,
         stop: Option<&AtomicBool>,
-    ) -> Result<Option<(u32, Vec<usize>)>> {
+    ) -> Result<Option<(u32, Counts)>> {
         let Some(id) = job.text_id else {
-            return Ok(Some((0, vec![0; job.files[0].terms.len()])));
+            return Ok(Some((0, smallvec::smallvec![0; job.files[0].terms.len()])));
         };
         let body = self.read_body(id, local)?;
         Ok(query
@@ -334,14 +346,18 @@ pub struct FileRef<'a> {
     pub mtime: u64,
 }
 
+// 常见查询只有一两个词，多数正文只关联一份文件。将短数组直接存入任务。
+type NameTerms = smallvec::SmallVec<[bool; 8]>;
+type Counts = smallvec::SmallVec<[usize; 2]>;
+
 struct Name {
     id: i64,
-    terms: Vec<bool>,
+    terms: NameTerms,
 }
 
 struct Job {
     text_id: Option<i64>,
-    files: Vec<Name>,
+    files: smallvec::SmallVec<[Name; 1]>,
     name_hit: bool,
     mtime: u64,
 }

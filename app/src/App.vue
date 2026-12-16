@@ -61,6 +61,7 @@ const prompt = computed(() => {
   return options.nameOnly ? t.namePrompt : t.contentPrompt
 })
 const startup = ref<number>()
+const wake = ref<number | null>(null)
 const input = ref<HTMLInputElement>()
 const filterDialog = ref<InstanceType<typeof FilterDialog>>()
 const projects = ref<InstanceType<typeof ProjectDialog>>()
@@ -92,6 +93,9 @@ function focusSearch() {
   if (!document.querySelector('dialog[open]')) {
     input.value?.focus()
     input.value?.select()
+    requestAnimationFrame(() => requestAnimationFrame(async () => {
+      if (document.activeElement === input.value) wake.value = await backend.wake().catch(() => null)
+    }))
   }
 }
 const stopped = ref(false)
@@ -357,7 +361,8 @@ onUnmounted(() => {
         </button>
       </div>
       <span class="local"><i></i>{{ t.local }}</span>
-      <span v-if="startup != null" class="startup" :title="t.startupHint">{{ t.startup(startup) }}</span>
+      <span v-if="wake != null" class="startup" :title="t.wakeHint">{{ t.wake(wake) }}</span>
+      <span v-else-if="startup != null" class="startup" :title="t.startupHint">{{ t.startup(startup) }}</span>
       <button class="show-settings" :aria-label="settingsText.title" :title="settingsText.title" @click="settings?.show()">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.7 2.1 2 .9 2-.9 2 3.5-1.6 1.6v3.6l1.6 1.6-2 3.5-2-.9-2 .9L14 21h-4l-.7-2.1-2-.9-2 .9-2-3.5 1.6-1.6v-3.6L3.3 8.6l2-3.5 2 .9 2-.9Z"/></svg>
       </button>

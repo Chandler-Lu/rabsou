@@ -109,6 +109,7 @@ export const backend = {
   retry: (generation: number, fileId: number) => core().invoke<void>('retry_file', { generation, fileId }),
   pause: (value: boolean) => core().invoke<void>(value ? 'pause_index' : 'resume_index'),
   rescan: (rootId: number) => core().invoke<void>('rescan', { rootId }),
+  wake: () => core().invoke<number | null>('wake_ready'),
   ready: () => core().invoke<number>('input_ready'),
   choose: () => core().invoke<string[]>('choose_folders'),
   changeProject: (edit: ProjectEdit) => core().invoke<void>('change_project', { edit }),

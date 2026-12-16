@@ -78,16 +78,20 @@ pub struct FileFilter {
 
 impl FileFilter {
     pub fn select<'a>(&self, files: &'a [FileRecord]) -> Vec<search::FileRef<'a>> {
-        files
-            .iter()
-            .filter(|f| self.accepts(f))
-            .map(|f| search::FileRef {
-                id: f.id,
-                name: &f.name,
-                text_id: f.text_id,
-                mtime: f.mtime,
-            })
-            .collect()
+        // 频繁切换条件时，避免十万行清单不断扩容并留下大块空闲堆页。
+        let mut selected = Vec::with_capacity(files.len());
+        selected.extend(
+            files
+                .iter()
+                .filter(|f| self.accepts(f))
+                .map(|f| search::FileRef {
+                    id: f.id,
+                    name: &f.name,
+                    text_id: f.text_id,
+                    mtime: f.mtime,
+                }),
+        );
+        selected
     }
 
     fn accepts(&self, f: &FileRecord) -> bool {

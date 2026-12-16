@@ -14,6 +14,7 @@ use tauri::{Manager, State, ipc::Channel};
 struct Desktop {
     start: Instant,
     ready: OnceLock<u64>,
+    wake: Mutex<Option<Instant>>,
     current: Mutex<Option<Arc<Session>>>,
     updates: Mutex<Option<Channel<Update>>>,
     listening: AtomicBool,
@@ -34,6 +35,16 @@ fn input_ready(state: State<'_, Desktop>) -> u64 {
         println!("启动耗时 {elapsed} ms");
         elapsed
     })
+}
+
+#[tauri::command]
+fn wake_ready(state: State<'_, Desktop>) -> Option<u64> {
+    state
+        .wake
+        .lock()
+        .unwrap()
+        .take()
+        .map(|start| start.elapsed().as_millis() as u64)
 }
 
 #[tauri::command]
@@ -522,6 +533,7 @@ fn main() -> std::process::ExitCode {
         .manage(Desktop {
             start,
             ready: OnceLock::new(),
+            wake: Mutex::default(),
             current: Mutex::default(),
             updates: Mutex::default(),
             listening: AtomicBool::new(false),
@@ -551,6 +563,7 @@ fn main() -> std::process::ExitCode {
             reveal_file,
             sort_results,
             input_ready,
+            wake_ready,
             open_file
         ])
         .build(tauri::generate_context!())

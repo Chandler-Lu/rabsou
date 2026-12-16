@@ -84,6 +84,14 @@ fn check_file(file: &FileRecord) -> Result<(), &'static str> {
 }
 
 impl Session {
+    /// 隐藏窗口后保留检索上下文，释放可重新渲染的页面和 PDFium 进程。
+    pub fn release_pages(&self) {
+        self.pages.focus.fetch_add(1, Ordering::Relaxed);
+        let mut renderer = self.pages.renderer.lock().unwrap();
+        *self.pages.cache.lock().unwrap() = Cache::default();
+        *renderer = PageRenderer::default();
+    }
+
     fn page_data(
         &self,
         active: &Active,

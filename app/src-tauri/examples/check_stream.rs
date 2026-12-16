@@ -7,11 +7,8 @@ const BYTES: usize = 10_000;
 
 fn generate(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     fs::create_dir(base)?;
-    let data = base.join("db");
     let root = base.join("files");
     fs::create_dir(&root)?;
-    let mut writer = store::Writer::create(&data)?;
-    let root_id = store::catalog::register(&data, "synthetic", root.to_str().unwrap(), "", 0)?;
     let paragraphs = [
         "仓库核对收货批次与入库时间，按数量统计每周库存。\n",
         "施工记录包含日期、工期、材料及各部门签字确认的信息。\n",
@@ -20,38 +17,23 @@ fn generate(base: &Path) -> Result<(), Box<dyn std::error::Error>> {
     ];
     for part in 0..FILES / 1000 {
         fs::create_dir(root.join(part.to_string()))?;
-        writer.transaction(|batch| {
-            for i in part * 1000..(part + 1) * 1000 {
-                let name = format!("记录-{i:06}.txt");
-                let relative = format!("{part}/{name}");
-                let mut body = format!("记录编号 {i:06}\n");
-                if i % 5 == 0 {
-                    body += "项目预算和合同执行情况\n";
-                }
-                let mut seed = i as u32;
-                while body.len() < BYTES {
-                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                    body.push_str(paragraphs[(seed >> 30) as usize]);
-                }
-                body.truncate(body.floor_char_boundary(BYTES - 1));
-                body.push_str(&"x".repeat(BYTES - body.len()));
-                fs::write(root.join(&relative), body.as_bytes())?;
-                let input = store::Input::plain(&body);
-                assert_eq!(input.document.text.len(), BYTES);
-                let id = batch.put(input)?;
-                let meta = store::catalog::FileMeta {
-                    root: root_id,
-                    relative,
-                    size: BYTES as i64,
-                    mtime: i as i64,
-                    ctime: 0,
-                };
-                batch.save_file(&meta, &name, Ok((id, false)), 1)?;
+        for i in part * 1000..(part + 1) * 1000 {
+            let name = format!("记录-{i:06}.txt");
+            let relative = format!("{part}/{name}");
+            let mut body = format!("记录编号 {i:06}\n");
+            if i % 5 == 0 {
+                body += "项目预算和合同执行情况\n";
             }
-            Ok(())
-        })?;
+            let mut seed = i as u32;
+            while body.len() < BYTES {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                body.push_str(paragraphs[(seed >> 30) as usize]);
+            }
+            body.truncate(body.floor_char_boundary(BYTES - 1));
+            body.push_str(&"x".repeat(BYTES - body.len()));
+            fs::write(root.join(&relative), body.as_bytes())?;
+        }
     }
-    assert_eq!(search::synchronize(&data)?, FILES);
     println!("文件={FILES} 独立正文={FILES} 正文字节={}", FILES * BYTES);
     Ok(())
 }
@@ -100,12 +82,47 @@ fn measure(session: &Session, req: &SearchRequest, expected: usize) -> (Duration
     })
 }
 
-fn main() {
+fn main() -> std::process::ExitCode {
+    if let Some(code) = indexer::run_child() {
+        return code;
+    }
     let path = std::path::PathBuf::from(std::env::args_os().nth(1).expect("请指定样本目录"));
     if !path.exists() && generate(&path).is_err() {
         panic!("生成样本失败");
     }
-    let session = Session::open(&path.join("db"), 1, 0).unwrap();
+    if std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--files-only")) {
+        return std::process::ExitCode::SUCCESS;
+    }
+    let data = path.join("db");
+    if !data.join("main.db").exists() {
+        indexer::add_root(&data, &path.join("files")).unwrap();
+        let start = Instant::now();
+        let report = indexer::index(&data).unwrap();
+        println!(
+            "首次建索引毫秒={} 已索引={} 未索引={}",
+            start.elapsed().as_millis(),
+            report.indexed,
+            report.failed
+        );
+    }
+    let start = Instant::now();
+    let session = Session::open(&data, 1, 0).unwrap();
+    println!("打开快照毫秒={}", start.elapsed().as_millis());
+    let mut monitor = indexer::Monitor::start(&data).unwrap();
+    assert_eq!(monitor.next_report().unwrap().indexed, FILES);
+    let idle = || {
+        #[cfg(target_os = "macos")]
+        {
+            thread::sleep(Duration::from_millis(300));
+            let [(main, a), (worker, b)] = monitor.memory_bytes().unwrap();
+            println!(
+                "常驻字节 会话={main} 监听={worker} 合计={} 物理内存 会话={a} 监听={b} 合计={}",
+                main + worker,
+                a + b
+            );
+        }
+    };
+    idle();
     assert_eq!(session.status.indexed, FILES);
     let mut id = 0;
     let mut passed = true;
@@ -185,4 +202,9 @@ fn main() {
         true
     });
     assert!(finished && verified == FILES);
+    session.cancel(req.query_id);
+    idle();
+    thread::sleep(Duration::from_secs(10));
+    idle();
+    std::process::ExitCode::SUCCESS
 }

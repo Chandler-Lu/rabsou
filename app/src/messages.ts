@@ -68,6 +68,8 @@ export const searchText = {
   nameGuide: '用 * 匹配任意多个字符，用 ? 匹配一个字符。例如 预算?.xlsx',
   textGuide: '空格表示同时包含，OR 表示任选其一，减号排除关键词。用双引号搜索短语。',
   local: '仅本机',
+  wake: (ms: number) => '唤出 ' + ms + ' ms',
+  wakeHint: '从显示窗口指令到搜索框恢复焦点并绘制',
   startupHint: '从主程序入口到搜索框首次可输入',
   stale: '结果已更新',
   sortFailed: '排序失败，请重试',

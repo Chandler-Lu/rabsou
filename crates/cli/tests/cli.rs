@@ -374,3 +374,39 @@ fn search_combines_files_with_shared_bodies_and_filters() {
         assert!(!error.contains("private") && !error.contains(temp.path().to_str().unwrap()));
     }
 }
+
+#[test]
+fn bench_uses_fresh_data_and_prints_only_counters() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = tempfile::tempdir().unwrap();
+    let sentinel = dir.path().join("main.db");
+    std::fs::write(&sentinel, b"untouched").unwrap();
+    for name in ["private-a.txt", "private-b.txt"] {
+        std::fs::write(input.path().join(name), "项目预算记录 secret").unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_rabsou-cli"))
+        .arg("bench")
+        .arg(input.path())
+        .arg("--data")
+        .arg(dir.path())
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert!(output.stderr.is_empty());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        !text.contains("private")
+            && !text.contains("secret")
+            && !text.contains(input.path().to_str().unwrap())
+    );
+    let result: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(result["indexed"], 2);
+    assert_eq!(result["parsed"], 1);
+    assert_eq!(result["reused"], 1);
+    assert_eq!(result["queries"][0]["matches"], 2);
+    assert!(result["queries"][0]["first_us"].is_number());
+    assert!(result["queries"][2]["first_us"].is_null());
+    assert_eq!(std::fs::read(&sentinel).unwrap(), b"untouched");
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+}

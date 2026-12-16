@@ -89,6 +89,7 @@ fn tray(app: &AppHandle, visible: bool) -> tauri::Result<()> {
 
 pub(super) fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        *app.state::<super::Desktop>().wake.lock().unwrap() = Some(std::time::Instant::now());
         #[cfg(target_os = "macos")]
         let _ = app.show();
         let _ = window.unminimize();
@@ -167,6 +168,9 @@ pub(super) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             .background;
         if background && window.hide().is_ok() {
             api.prevent_close();
+            if let Ok(session) = window.state::<super::Desktop>().session() {
+                std::thread::spawn(move || session.release_pages());
+            }
         }
     }
 }
