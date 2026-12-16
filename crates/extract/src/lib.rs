@@ -3,7 +3,7 @@
 mod layout;
 mod pdf;
 
-pub use pdf::PdfParser;
+pub use pdf::{GlyphBox, PdfParser, RenderedPage};
 use serde::{Deserialize, Serialize};
 use text::CanonicalText;
 

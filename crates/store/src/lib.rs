@@ -68,6 +68,13 @@ impl Reader {
             .query_row(params![hash.as_slice(), parser], |row| row.get(0))?)
     }
 
+    pub fn content_hash(&self, id: i64) -> Result<[u8; 32]> {
+        Ok(self
+            .0
+            .prepare_cached("SELECT content_hash FROM texts WHERE id=?1")?
+            .query_row([id], |row| row.get(0))?)
+    }
+
     pub fn sequence(&self) -> Result<i64> {
         let seq: String =
             self.0

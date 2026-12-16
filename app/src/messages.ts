@@ -139,6 +139,9 @@ export const folderText = {
 }
 
 export const previewText = {
+  text: '文本', pdf: '原页', pageView: 'PDF 原页预览', previousPage: '上一页', nextPage: '下一页',
+  zoomIn: '放大', zoomOut: '缩小', fit: '适应宽度', pageFailed: '无法显示 PDF 页面',
+  page: (n: number) => '第 ' + n + ' 页',
   title: '正文预览', toggle: '预览', resize: '调整预览宽度',
   open: '打开原文件', reveal: '在文件夹中显示', copy: '复制路径', copied: '已复制路径',
   copyFailed: '无法复制路径', revealFailed: '无法在文件夹中显示',

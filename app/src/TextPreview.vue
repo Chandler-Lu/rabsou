@@ -5,6 +5,7 @@ import { backend, type Hit, type Preview, type PreviewRequest } from './backend'
 import { previewText as t } from './messages'
 import { fullPath, locationLabel } from './preview'
 import PreviewPage from './PreviewPage.vue'
+import PdfView from './PdfView.vue'
 
 const props = defineProps<{ hit: Hit, queryId: number, generation: number }>()
 const emit = defineEmits<{ open: [], notice: [text: string] }>()
@@ -20,14 +21,14 @@ let retry: PreviewRequest = {}
 const path = computed(() => fullPath(props.hit.dir, props.hit.name))
 const first = computed(() => pages.value[0])
 const last = computed(() => pages.value.at(-1))
-const label = computed(() => {
-  if (!props.hit.count) return t.nameOnly
+const original = ref(false)
+const location = computed(() => {
   for (const page of pages.value) {
     const mark = page.marks[page.ordinals.indexOf(current.value)]
-    if (mark) return locationLabel(page.locs.find(loc => loc.start <= mark[0] && mark[0] < loc.end))
+    if (mark) return page.locs.find(loc => loc.start <= mark[0] && mark[0] < loc.end)
   }
-  return t.title
 })
+const label = computed(() => props.hit.count ? locationLabel(location.value) : t.nameOnly)
 
 function center() {
   const box = reader.value
@@ -139,7 +140,11 @@ defineExpose({ jump })
       </button>
     </div>
     <div class="preview-tools">
-      <span :title="label">{{ label }}</span>
+      <div v-if="hit.ext === 'pdf'" class="view-mode">
+        <button :aria-pressed="!original" @click="original = false; nextTick(center)">{{ t.text }}</button>
+        <button :aria-pressed="original" :disabled="hit.offline || (loading && !first)" @click="original = true">{{ t.pdf }}</button>
+      </div>
+      <span :title="label">{{ original ? '' : label }}</span>
       <small v-if="hit.offline">{{ t.offline }}</small>
       <small v-if="first?.partial">{{ t.partial }}</small>
       <div v-if="hit.count" class="jump">
@@ -153,7 +158,9 @@ defineExpose({ jump })
       </div>
     </div>
     <div v-if="error" class="preview-error" role="alert">{{ error }} <button @click="read(retry)">{{ t.retry }}</button></div>
-    <div ref="reader" class="reader" tabindex="0" :aria-busy="loading" @scroll.passive="scroll">
+    <PdfView v-if="original" :file-id="hit.fileId" :query-id="queryId" :current="current"
+      :target="location?.page" :loading="loading" />
+    <div v-show="!original" ref="reader" class="reader" tabindex="0" :aria-busy="loading" @scroll.passive="scroll">
       <p v-if="!pages.length && !error">{{ loading ? t.loading : t.noText }}</p>
       <button v-if="first?.offset" class="more" :disabled="loading" @click="more('before')">{{ t.before }}</button>
       <PreviewPage v-for="page in pages" :key="page.offset" :page="page" :current="current" :ext="hit.ext" />

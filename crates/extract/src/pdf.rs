@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod render;
 use crate::{
     Extracted, Failure, PageStats,
     layout::{self, Glyph, Page},
 };
 use pdfium_render::prelude::*;
+pub use render::{GlyphBox, RenderedPage};
 use std::{collections::HashSet, path::Path, sync::LazyLock};
 
 pub struct PdfParser(Pdfium);

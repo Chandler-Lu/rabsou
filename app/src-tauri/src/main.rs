@@ -296,6 +296,44 @@ async fn preview(
 }
 
 #[tauri::command]
+async fn page_image(
+    state: State<'_, Desktop>,
+    query_id: Option<u64>,
+    file_id: i64,
+    page: u32,
+    scale: f32,
+    webview: tauri::Webview,
+    on_count: Option<tauri::ipc::JavaScriptChannelId>,
+) -> Result<tauri::ipc::Response, &'static str> {
+    let session = state.session()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let data = session.page_image(query_id, file_id, page, scale)?;
+        if let Some(channel) = on_count {
+            let _ = channel.channel_on(webview).send(data.count);
+        }
+        Ok(tauri::ipc::Response::new(data.webp.clone()))
+    })
+    .await
+    .map_err(|_| "页面渲染任务异常退出")?
+}
+
+#[tauri::command]
+async fn page_marks(
+    state: State<'_, Desktop>,
+    query_id: u64,
+    file_id: i64,
+    page: u32,
+    scale: Option<f32>,
+) -> Result<Vec<rabsou::PageMark>, &'static str> {
+    let session = state.session()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        session.page_marks(query_id, file_id, page, scale.unwrap_or(2.0))
+    })
+    .await
+    .map_err(|_| "高亮任务异常退出")?
+}
+
+#[tauri::command]
 async fn sort_results(
     state: State<'_, Desktop>,
     generation: u64,
@@ -405,6 +443,8 @@ fn main() -> std::process::ExitCode {
             cancel_search,
             snippets,
             preview,
+            page_image,
+            page_marks,
             reveal_file,
             sort_results,
             input_ready,

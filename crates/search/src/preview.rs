@@ -51,6 +51,29 @@ pub struct LocRange {
 }
 
 impl Engine {
+    fn read_preview<T>(
+        &self,
+        id: i64,
+        read: impl FnOnce(&store::Reader, i64) -> Result<T>,
+    ) -> Result<T> {
+        ensure!(self.lengths.contains_key(&id), "原文已更新");
+        if let Some(db) = &self.snapshot {
+            let db = db.lock().map_err(|_| anyhow::anyhow!("原文读取中断"))?;
+            read(&db, id)
+        } else {
+            read(&store::Reader::open(&self.path)?, id)
+        }
+    }
+
+    pub(super) fn preview_document(&self, id: i64) -> Result<CanonicalText> {
+        self.read_preview(id, store::Reader::encoded_document)?
+            .decode()
+    }
+
+    pub fn content_hash(&self, id: i64) -> Result<[u8; 32]> {
+        self.read_preview(id, store::Reader::content_hash)
+    }
+
     pub fn preview(
         &self,
         query: &Query,
@@ -59,15 +82,7 @@ impl Engine {
         request: PreviewRequest,
         stop: &AtomicBool,
     ) -> Result<Preview> {
-        ensure!(self.lengths.contains_key(&text_id), "原文已更新");
-        let encoded = if let Some(db) = &self.snapshot {
-            db.lock()
-                .map_err(|_| anyhow::anyhow!("原文读取中断"))?
-                .encoded_document(text_id)?
-        } else {
-            store::Reader::open(&self.path)?.encoded_document(text_id)?
-        };
-        let doc = encoded.decode()?;
+        let doc = self.preview_document(text_id)?;
         window(&doc, query, has_hits && !query.name_only, request, stop)
     }
 }

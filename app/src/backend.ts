@@ -67,6 +67,7 @@ export type Preview = {
   text: string, offset: number, more: boolean, partial: boolean
   marks: [number, number][], ordinals: number[], locs: Location[]
 }
+export type PageMark = { ordinal: number, x: number, y: number, w: number, h: number }
 export type PreviewRequest = { around?: number, direction?: 'before' | 'after', hitIndex?: number }
 
 export type SearchEvent =
@@ -109,6 +110,13 @@ export const backend = {
   reveal: (fileId: number, generation: number) => core().invoke<void>('reveal_file', { fileId, generation }),
   preview: (queryId: number, fileId: number, request: PreviewRequest) =>
     core().invoke<Preview | null>('preview', { queryId, fileId, ...request }),
+  pageImage(queryId: number, fileId: number, page: number, scale: number, count: (n: number) => void) {
+    const onCount = new (core().Channel)<number>()
+    onCount.onmessage = count
+    return core().invoke<ArrayBuffer>('page_image', { queryId, fileId, page, scale, onCount })
+  },
+  pageMarks: (queryId: number, fileId: number, page: number, scale: number) =>
+    core().invoke<PageMark[]>('page_marks', { queryId, fileId, page, scale }),
   cancel: async (queryId: number) => core().invoke<void>('cancel_search', { queryId }),
   snippets: async (queryId: number, fileIds: number[]) =>
     core().invoke<Snippet[]>('snippets', { queryId, fileIds }),

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use stream::Active;
-pub use stream::{SearchEvent, Snippet};
+pub use stream::{PageMark, SearchEvent, Snippet};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +66,7 @@ pub struct Hit {
 
 pub struct Session {
     active: Mutex<Option<Arc<Active>>>,
+    pages: stream::Pages,
     pub status: Status,
     engine: Engine,
     files: Vec<FileRecord>,
@@ -149,6 +150,7 @@ impl Session {
         };
         Ok(Self {
             active: Mutex::default(),
+            pages: Default::default(),
             status,
             files,
             engine,
@@ -216,6 +218,7 @@ mod tests {
         }
         Session {
             active: Mutex::default(),
+            pages: Default::default(),
             status: Status {
                 generation: 1,
                 projects: vec![],

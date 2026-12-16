@@ -413,3 +413,84 @@ window.checkLongPreview = async () => {
     core.invoke = invoke
   }
 }
+
+// 先运行 checkComposition。用真实解析器生成的页图逐像素核对界面框的位置。
+window.checkPdfView = async (keep = false) => {
+  const core = window.__TAURI__.core
+  const invoke = core.invoke
+  const el = selector => document.querySelector(selector)
+  const frames = async () => { await nextFrame(); await nextFrame() }
+  const click = async selector => { el(selector).click(); await frames() }
+  const press = async shiftKey => {
+    el('.searchbox input').dispatchEvent(new KeyboardEvent('keydown', { key: 'F3', shiftKey, bubbles: true }))
+    await frames()
+  }
+  const results = []
+  const verify = async (page, focus) => {
+    const img = el('.pdf-paper img')
+    await img.decode()
+    const rect = img.getBoundingClientRect()
+    const marks = [...document.querySelectorAll('.pdf-paper i')].map(i => i.getBoundingClientRect())
+    if (marks.length !== window.samplePages[page].marks.length ||
+        document.querySelectorAll('.pdf-paper i.focus').length !== focus ||
+        el('.pdf-tools span').innerText !== (page+1) + ' / 3') throw Error('框数、页码或当前命中错误')
+    const canvas = document.createElement('canvas')
+    const w = canvas.width = img.naturalWidth
+    const h = canvas.height = img.naturalHeight
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0)
+    const pixels = ctx.getImageData(0, 0, w, h).data
+    let ink = 0
+    let missed = 0
+    for (let k = 0; k < w*h; k++) {
+      if (pixels[k*4] > 100) continue
+      ink++
+      const x = rect.left + (k%w + .5)*rect.width/w
+      const y = rect.top + (Math.floor(k/w) + .5)*rect.height/h
+      if (!marks.some(b => b.left-1 <= x && x <= b.right+1 && b.top-1 <= y && y <= b.bottom+1)) missed++
+    }
+    if (!ink || missed) throw Error('高亮未覆盖页面文字 ' + missed + '/' + ink)
+    results.push([page + 1, marks.length, focus, ink, missed])
+  }
+  let fail = false
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'preview') {
+      const data = mockPreview(args.fileId)
+      for (const loc of data.locs) if (loc.page === 1) loc.page = 2
+      return data
+    }
+    if (cmd === 'page_image') {
+      if (fail) throw '原文件不可用'
+      args.onCount.onmessage(3)
+      return Uint8Array.from(atob(window.samplePages[args.page].bytes), c => c.charCodeAt(0)).buffer
+    }
+    if (cmd === 'page_marks') return window.samplePages[args.page].marks
+    return invoke(cmd, args)
+  }
+  try {
+    await click('.result[data-index="1"]')
+    if (el('.view-mode')) throw Error('非 PDF 显示了原页切换')
+    await click('.result[data-index="0"]')
+    await click('.view-mode button:last-child')
+    await verify(0, 2)
+    await click('[aria-label="放大"]')
+    await verify(0, 2)
+    await click('[aria-label="下一页"]')
+    await verify(1, 1)
+    await press(false)
+    await verify(2, 1)
+    await press(true)
+    await verify(0, 2)
+    fail = true
+    await click('[aria-label="下一页"]')
+    if (!el('.pdf-viewport [role=alert]') || el('.pdf-paper')) throw Error('离线未清除旧页')
+    fail = false
+    await click('.pdf-viewport button')
+    await verify(1, 1)
+    await click('[aria-label="上一页"]')
+    if (!keep) await click('.view-mode button:first-child')
+    return results
+  } finally {
+    core.invoke = invoke
+  }
+}

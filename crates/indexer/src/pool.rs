@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{Extracted, Failure, Outcome, Process};
+use super::{Failure, Outcome, PageRequest, Process, RenderedPage};
 use std::{
     io,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         atomic::{AtomicUsize, Ordering},
         mpsc,
@@ -73,7 +73,7 @@ impl Pool {
                             if child.is_none() {
                                 child = Some(Process::start("--parser")?);
                             }
-                            let result = self.parse(child.as_mut().unwrap(), path);
+                            let result = self.exchange(child.as_mut().unwrap(), path);
                             if matches!(result, Err(Failure::Timeout | Failure::Crashed)) {
                                 child = None;
                                 if attempts < 2 {
@@ -98,7 +98,11 @@ impl Pool {
         })
     }
 
-    fn parse(&self, child: &mut Process, path: &Path) -> Result<Extracted, Failure> {
+    fn exchange<I: serde::Serialize + Sync, O: serde::de::DeserializeOwned + Send>(
+        &self,
+        child: &mut Process,
+        request: &I,
+    ) -> Result<O, Failure> {
         let mut input = child.0.stdin.take().unwrap();
         let mut output = child.0.stdout.take().unwrap();
         let start = Instant::now();
@@ -106,7 +110,7 @@ impl Pool {
         let (tx, rx) = mpsc::sync_channel(1);
         let result = thread::scope(|scope| {
             scope.spawn(|| {
-                let reply = ipc::send(&mut input, &path).and_then(|_| ipc::receive(&mut output));
+                let reply = ipc::send(&mut input, request).and_then(|_| ipc::receive(&mut output));
                 let _ = tx.send(reply);
             });
             loop {
@@ -133,5 +137,29 @@ impl Pool {
         child.0.stdin = Some(input);
         child.0.stdout = Some(output);
         result
+    }
+}
+
+/// 页面请求串行复用独立解析器，与索引共用超时、内存监督和崩溃重试。
+#[derive(Default)]
+pub struct PageRenderer(Option<Process>);
+
+impl PageRenderer {
+    pub fn render(&mut self, request: &PageRequest) -> Result<RenderedPage, Failure> {
+        let pool = Pool::default();
+        for attempt in 0..2 {
+            if self.0.is_none() {
+                self.0 = Some(Process::start("--parser").map_err(|_| Failure::Io)?);
+            }
+            let result = pool.exchange(self.0.as_mut().unwrap(), request);
+            if matches!(result, Err(Failure::Crashed | Failure::Timeout)) {
+                self.0 = None;
+                if attempt == 0 {
+                    continue;
+                }
+            }
+            return result;
+        }
+        unreachable!()
     }
 }

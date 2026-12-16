@@ -11,8 +11,8 @@ pub use folder::{FileFilter, FileRecord, build_folder, files, find_file, search_
 mod pool;
 mod samples;
 use extract::PdfParser;
-pub use extract::{Extracted, Failure, Kind};
-pub use pool::Pool;
+pub use extract::{Extracted, Failure, GlyphBox, Kind, RenderedPage};
+pub use pool::{PageRenderer, Pool};
 pub use samples::{Sample, samples};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -150,26 +150,65 @@ fn library() -> io::Result<PathBuf> {
     Err(io::ErrorKind::NotFound.into())
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct PageRequest {
+    pub path: PathBuf,
+    pub hash: Option<[u8; 32]>,
+    pub page: u32,
+    pub scale: f32,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ParseRequest {
+    Extract(PathBuf),
+    Render(PageRequest),
+}
+
+fn render(parser: &PdfParser, request: PageRequest) -> Result<RenderedPage, Failure> {
+    use std::io::Seek;
+    let mut file = std::fs::File::open(request.path).map_err(|_| Failure::Io)?;
+    if let Some(expected) = request.hash {
+        let mut hash = blake3::Hasher::new();
+        hash.update_reader(&mut file).map_err(|_| Failure::Io)?;
+        if hash.finalize().as_bytes() != &expected {
+            return Err(Failure::Io);
+        }
+        file.rewind().map_err(|_| Failure::Io)?;
+    }
+    parser.render(file, request.page, request.scale)
+}
+
 fn parser() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut pdf = None;
     loop {
-        let path: PathBuf = ipc::receive(&mut input)?;
+        let load = || {
+            library()
+                .map_err(|_| Failure::Unsupported)
+                .and_then(|lib| PdfParser::load(&lib))
+        };
+        let path = match ipc::receive(&mut input)? {
+            ParseRequest::Extract(path) => path,
+            ParseRequest::Render(request) => {
+                let result = pdf
+                    .get_or_insert_with(load)
+                    .as_ref()
+                    .map_err(|e| *e)
+                    .and_then(|parser| render(parser, request));
+                ipc::send(&mut output, &result)?;
+                continue;
+            }
+        };
         let result = match Kind::for_path(&path) {
             None => Err(Failure::Unsupported),
             Some(_) if !path.is_file() => Err(Failure::Io),
-            Some(Kind::Pdf) => {
-                let loaded = pdf.get_or_insert_with(|| {
-                    library()
-                        .map_err(|_| Failure::Unsupported)
-                        .and_then(|lib| PdfParser::load(&lib))
-                });
-                match loaded {
-                    Ok(parser) => parser.extract(&path),
-                    Err(reason) => Err(*reason),
-                }
-            }
+            Some(Kind::Pdf) => pdf
+                .get_or_insert_with(load)
+                .as_ref()
+                .map_err(|e| *e)
+                .and_then(|parser| parser.extract(&path)),
             Some(kind) => extract::read_document(&path, kind),
         };
         ipc::send(&mut output, &result)?;

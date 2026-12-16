@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 一次查询的核对、排序和按需摘要共用同一份文件清单与编译后的查询。
+mod pages;
 use super::{Hit, SearchRequest, Session};
+pub use pages::PageMark;
+pub(super) use pages::Pages;
 use search::{Flags, Progress, Query};
 use serde::Serialize;
 use std::{
