@@ -6,3 +6,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[dependencies]
+pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdfium_8125", "thread_safe"] }
+regex.workspace = true
+text.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

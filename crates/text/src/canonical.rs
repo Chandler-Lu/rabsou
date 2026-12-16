@@ -37,7 +37,7 @@ pub struct Span {
     pub loc: Loc,
 }
 
-#[derive(Default, Debug, PartialEq, Eq)]
+#[derive(Default, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CanonicalText {
     pub text: String,
     pub spans: Vec<Span>,
