@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod background;
 use rabsou::{SearchEvent, SearchRequest, Session, Snippet, Status};
 use std::{
     path::PathBuf,
@@ -17,6 +18,7 @@ struct Desktop {
     updates: Mutex<Option<Channel<Update>>>,
     listening: AtomicBool,
     scan: Mutex<indexer::ScanStatus>,
+    controller: Mutex<Option<indexer::Controller>>,
 }
 
 impl Desktop {
@@ -104,6 +106,8 @@ fn windows_folders() -> windows::core::Result<Vec<PathBuf>> {
 #[serde(tag = "event", content = "data", rename_all = "lowercase")]
 enum Update {
     Ready(Status),
+    Progress(Vec<(i64, usize, usize)>),
+    Paused(bool),
     Failed(&'static str),
 }
 
@@ -158,11 +162,31 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
             let Ok(mut monitor) = indexer::Monitor::start(&data) else {
                 break;
             };
-            while let Ok((_, scan)) = monitor.next_snapshot() {
-                if publish(&app, &data, Some(scan)).is_err() {
-                    break;
+            let state = app.state::<Desktop>();
+            *state.controller.lock().unwrap() = monitor.take_sender();
+            if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                let _ = channel.send(Update::Paused(false));
+            }
+            while let Ok(event) = monitor.next_event() {
+                match event {
+                    indexer::MonitorEvent::Snapshot(_, scan) => {
+                        if publish(&app, &data, Some(scan)).is_err() {
+                            break;
+                        }
+                    }
+                    indexer::MonitorEvent::Paused(paused) => {
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::Paused(paused));
+                        }
+                    }
+                    indexer::MonitorEvent::Progress(counts) => {
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::Progress(counts));
+                        }
+                    }
                 }
             }
+            state.controller.lock().unwrap().take();
         }
         let state = app.state::<Desktop>();
         state.listening.store(false, Ordering::Release);
@@ -193,6 +217,75 @@ enum ProjectEdit {
     Delete {
         id: i64,
     },
+}
+
+#[tauri::command]
+async fn list_files(
+    state: State<'_, Desktop>,
+    generation: u64,
+    failed: bool,
+    start: usize,
+) -> Result<Vec<rabsou::CatalogItem>, &'static str> {
+    let session = state.session()?;
+    if generation != session.status.generation {
+        return Err("文件清单已更新");
+    }
+    tauri::async_runtime::spawn_blocking(move || session.catalog(failed, start))
+        .await
+        .map_err(|_| "读取文件清单失败")
+}
+
+#[tauri::command]
+async fn retry_file(
+    state: State<'_, Desktop>,
+    generation: u64,
+    file_id: i64,
+) -> Result<(), &'static str> {
+    let session = state.session()?;
+    if generation != session.status.generation
+        || !session.status.failed.iter().any(|(id, _)| *id == file_id)
+    {
+        return Err("文件清单已更新");
+    }
+    if session.file(file_id).is_none() {
+        return Err("原文件不可用");
+    }
+    control(&state, indexer::Control::Retry(file_id))
+}
+
+fn control(state: &Desktop, command: indexer::Control) -> Result<(), &'static str> {
+    state
+        .controller
+        .lock()
+        .unwrap()
+        .as_mut()
+        .ok_or("索引进程未就绪")?
+        .send(command)
+        .map_err(|_| "无法控制索引进程，请稍后再试")
+}
+
+#[tauri::command]
+fn pause_index(state: State<'_, Desktop>) -> Result<(), &'static str> {
+    control(&state, indexer::Control::Pause(true))
+}
+
+#[tauri::command]
+fn resume_index(state: State<'_, Desktop>) -> Result<(), &'static str> {
+    control(&state, indexer::Control::Pause(false))
+}
+
+#[tauri::command]
+fn rescan(state: State<'_, Desktop>, root_id: i64) -> Result<(), &'static str> {
+    if !state
+        .session()?
+        .status
+        .roots
+        .iter()
+        .any(|r| r.id == root_id)
+    {
+        return Err("文件夹不在当前项目中");
+    }
+    control(&state, indexer::Control::Rescan(root_id))
 }
 
 #[tauri::command]
@@ -433,11 +526,21 @@ fn main() -> std::process::ExitCode {
             updates: Mutex::default(),
             listening: AtomicBool::new(false),
             scan: Mutex::default(),
+            controller: Mutex::default(),
         })
+        .setup(background::setup)
+        .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            background::get_settings,
+            background::set_settings,
             choose_folders,
             change_project,
             index_status,
+            list_files,
+            retry_file,
+            pause_index,
+            resume_index,
+            rescan,
             update_root,
             search,
             cancel_search,
@@ -453,7 +556,12 @@ fn main() -> std::process::ExitCode {
         .build(tauri::generate_context!())
         .expect("应用启动失败")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Reopen { .. }) {
+                background::show(app);
+            }
             if matches!(event, tauri::RunEvent::Exit) {
+                background::shutdown(app);
                 app.state::<Desktop>().current.lock().unwrap().take();
             }
         });

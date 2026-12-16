@@ -3,11 +3,13 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
-import { appName, regexHelp, filterText, failureText, searchText as t, folderText as f, previewText as pt } from './messages'
-import { backend, percent, sizeLabel, type SortKey } from './backend'
+import { appName, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
+import { backend, percent, sizeLabel, type SortKey, type Counts } from './backend'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
+import CatalogDialog from './CatalogDialog.vue'
+import SettingsDialog from './SettingsDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
 import FilterDialog from './FilterDialog.vue'
 import { clearGroup, emptyFilters, type Filters } from './filters'
@@ -63,7 +65,35 @@ const input = ref<HTMLInputElement>()
 const filterDialog = ref<InstanceType<typeof FilterDialog>>()
 const projects = ref<InstanceType<typeof ProjectDialog>>()
 const active = computed(() => status.value?.projects.find(p => p.id === status.value?.projectId))
-const failures = ref<HTMLDialogElement>()
+const catalog = ref<InstanceType<typeof CatalogDialog>>()
+const settings = ref<InstanceType<typeof SettingsDialog>>()
+const counts = ref<Counts>([])
+const paused = ref(false)
+const indexing = computed(() => {
+  let done = 0
+  let total = 0
+  for (const [id, n, size] of counts.value) {
+    if (active.value?.roots.includes(id)) { done += n; total += size }
+  }
+  const running = !!status.value?.indexing || total > 0
+  const label = paused.value ? f.paused : !total ? f.preparing : done === total ? f.committing : f.indexing
+  return { done, total, running, label }
+})
+
+async function toggleIndex() {
+  try {
+    await backend.pause(!paused.value)
+  } catch (error) {
+    notice.value = typeof error === 'string' ? error : f.controlFailed
+  }
+}
+
+function focusSearch() {
+  if (!document.querySelector('dialog[open]')) {
+    input.value?.focus()
+    input.value?.select()
+  }
+}
 const stopped = ref(false)
 const notice = ref('')
 const shortcut = ref('⌘ F')
@@ -93,7 +123,10 @@ async function monitor() {
   }
   try {
     await backend.monitor(message => {
-      if (message.event === 'failed') return fail(message.data)
+      if (message.event === 'paused') { paused.value = message.data; return }
+      if (message.event === 'progress') { counts.value = message.data; return }
+      counts.value = []
+      if (message.event === 'failed') { paused.value = false; return fail(message.data) }
       status.value = message.data
     })
   } catch {
@@ -148,6 +181,7 @@ onMounted(() => {
   input.value?.focus()
   if (!navigator.platform.includes('Mac')) shortcut.value = 'Ctrl F'
   window.addEventListener('keydown', keyboard)
+  window.addEventListener('rabsou-show', focusSearch)
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     if (window.__TAURI__) {
       startup.value = await backend.ready()
@@ -155,7 +189,10 @@ onMounted(() => {
     }
   }))
 })
-onUnmounted(() => window.removeEventListener('keydown', keyboard))
+onUnmounted(() => {
+  window.removeEventListener('keydown', keyboard)
+  window.removeEventListener('rabsou-show', focusSearch)
+})
 </script>
 
 <template>
@@ -197,7 +234,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
     <FilterDialog v-if="status && active" ref="filterDialog" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
     <aside v-if="notice" role="alert">{{ notice }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
-    <aside v-if="status?.indexing && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
+    <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
     <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
     <section v-if="hits.length" class="results" :aria-label="t.results">
       <div class="summary" role="status">
@@ -267,8 +304,12 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       </div>
     </section>
     <section v-else class="empty" role="status">
-      <template v-if="status?.indexing && !status.indexed && !status.failed.length">
-        <progress :aria-label="f.indexing" /><h2>{{ f.indexing }}</h2><p>{{ f.queryHint }}</p>
+      <template v-if="status && indexing.running && !status.indexed && !status.failed.length">
+        <progress v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="f.indexing" />
+        <progress v-else :aria-label="f.indexing" />
+        <h2>{{ indexing.label }}</h2>
+        <p v-if="indexing.total">{{ indexing.done }} / {{ indexing.total }}</p>
+        <p>{{ f.queryHint }}</p>
       </template>
       <template v-else-if="!status || !active">
         <img :src="folder" alt="" width="215" height="127" />
@@ -305,16 +346,23 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       </template>
     </section>
     <footer>
-      <span>{{ f.indexed(status?.indexed ?? 0) }}</span>
-      <button :disabled="!status?.failed.length" @click="failures?.showModal()">{{ f.failedCount(status?.failed.length ?? 0) }}</button>
+      <button :disabled="!status?.indexed" @click="catalog?.show(false)">{{ f.indexed(status?.indexed ?? 0) }}</button>
+      <button class="failed-count" :disabled="!status?.failed.length" @click="catalog?.show(true)">{{ f.failedCount(status?.failed.length ?? 0) }}</button>
       <span v-if="status?.partial">{{ f.partial(status.partial) }}</span>
+      <div v-if="indexing.running || paused" class="index-progress">
+        <progress v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="indexing.label" />
+        <span>{{ indexing.label }}<template v-if="indexing.total"> {{ indexing.done }}/{{ indexing.total }}</template></span>
+        <button :title="paused ? f.resume : f.pause" :aria-label="paused ? f.resume : f.pause" @click="toggleIndex">
+          <svg viewBox="0 0 20 20"><path v-if="paused" d="M6 4l9 6-9 6Z"/><path v-else d="M7 4v12M13 4v12"/></svg>
+        </button>
+      </div>
       <span class="local"><i></i>{{ t.local }}</span>
-      <span v-if="startup != null" :title="t.startupHint">{{ t.startup(startup) }}</span>
+      <span v-if="startup != null" class="startup" :title="t.startupHint">{{ t.startup(startup) }}</span>
+      <button class="show-settings" :aria-label="settingsText.title" :title="settingsText.title" @click="settings?.show()">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.7 2.1 2 .9 2-.9 2 3.5-1.6 1.6v3.6l1.6 1.6-2 3.5-2-.9-2 .9L14 21h-4l-.7-2.1-2-.9-2 .9-2-3.5 1.6-1.6v-3.6L3.3 8.6l2-3.5 2 .9 2-.9Z"/></svg>
+      </button>
     </footer>
   </main>
-  <dialog ref="failures">
-    <h2>{{ f.unindexed }}</h2>
-    <ul><li v-for="[id, code] in status?.failed" :key="id">{{ f.number(id) }}　{{ failureText[code] ?? f.parseFailed }}</li></ul>
-    <button class="primary" @click="failures?.close()">{{ f.close }}</button>
-  </dialog>
+  <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused" />
+  <SettingsDialog ref="settings" @warning="notice = $event" />
 </template>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
 mod watch;
-pub use watch::{Monitor, ScanStatus, index};
+pub use watch::{Control, Controller, Monitor, MonitorEvent, ScanStatus, index};
 mod scan;
 pub use scan::Report;
 mod roots;
@@ -98,7 +98,8 @@ pub fn extract_file(path: PathBuf) -> Result<Extracted, Failure> {
 }
 
 fn worker() -> io::Result<()> {
-    match ipc::receive(&mut io::stdin().lock())? {
+    let request = ipc::receive(&mut io::stdin().lock())?;
+    match request {
         Request::Initialize(data) => {
             let _writer = store::Writer::create(&data).map_err(io::Error::other)?;
             search::synchronize(&data).map_err(io::Error::other)?;

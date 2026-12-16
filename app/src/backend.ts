@@ -9,7 +9,12 @@ export type ProjectEdit =
   | { action: 'save', id: number | null, name: string, paths: string[] }
   | { action: 'select' | 'delete', id: number }
   | { action: 'detach', project: number, root: number }
-type Update = { event: 'ready', data: Status } | { event: 'failed', data: string }
+export type Settings = { background: boolean, shortcut: string, warning?: string }
+export type CatalogItem = {
+  id: number, name: string, relative: string, root: number, failure: string | null, partial: boolean, offline: boolean
+}
+export type Counts = [number, number, number][]
+type Update = { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]
@@ -97,6 +102,13 @@ function core() {
 }
 
 export const backend = {
+  settings: () => core().invoke<Settings>('get_settings'),
+  saveSettings: (patch: Settings) => core().invoke<Settings>('set_settings', { patch }),
+  catalog: (generation: number, failed: boolean, start: number) =>
+    core().invoke<CatalogItem[]>('list_files', { generation, failed, start }),
+  retry: (generation: number, fileId: number) => core().invoke<void>('retry_file', { generation, fileId }),
+  pause: (value: boolean) => core().invoke<void>(value ? 'pause_index' : 'resume_index'),
+  rescan: (rootId: number) => core().invoke<void>('rescan', { rootId }),
   ready: () => core().invoke<number>('input_ready'),
   choose: () => core().invoke<string[]>('choose_folders'),
   changeProject: (edit: ProjectEdit) => core().invoke<void>('change_project', { edit }),

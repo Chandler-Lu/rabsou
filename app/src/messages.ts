@@ -107,7 +107,12 @@ export const folderText = {
   saveFailed: '保存失败，请重试',
   retry: '重试',
   dismiss: '知道了',
-  adding: '正在更新项目索引，结果可能不全。',
+  adding: '索引未完成，结果可能不全。',
+  preparing: '正在扫描文件夹', committing: '正在保存索引', paused: '索引已暂停',
+  pause: '暂停索引', resume: '继续索引', rescan: '重新扫描', rescanFailed: '无法重新扫描',
+  controlFailed: '操作失败，请稍后重试', retrying: '重试中…', allDone: '没有未索引文件',
+  list: '已索引的文件', listError: '无法读取文件清单', listEmpty: '还没有已索引文件',
+  partialFile: '部分正文', next: '下一页', prev: '上一页',
   indexing: '正在建立索引',
   queryHint: '可以先输入关键词，建好后会自动搜索。',
   start: '从一个项目开始',
@@ -149,4 +154,12 @@ export const previewText = {
   loading: '正在读取预览…', readFailed: '无法读取预览', retry: '重试',
   noText: '没有可预览的正文', nameOnly: '仅文件名命中', partial: '部分正文',
   offline: '离线预览', line: (n: string) => `第 ${n} 行`, match: '正文命中',
+}
+
+export const settingsText = {
+  title: '设置', background: '关闭窗口后在后台运行', shortcut: '全局唤出快捷键',
+  tray: '后台继续更新索引。通过菜单栏或托盘图标可以重新打开或退出兔搜。',
+  prompt: '点击并按下组合键', clear: '清除', invalid: '请搭配 Ctrl、Alt 或系统键使用字母、数字或空格。',
+  hint: '默认关闭。兔搜运行时，按下组合键即可回到搜索框。',
+  readFailed: '无法读取设置', saveFailed: '无法保存设置', saved: '设置已保存',
 }

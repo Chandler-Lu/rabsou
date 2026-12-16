@@ -64,6 +64,18 @@ pub struct Hit {
     pub score: f64,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatalogItem {
+    pub id: i64,
+    pub name: String,
+    pub relative: String,
+    pub root: i64,
+    pub failure: Option<Failure>,
+    pub partial: bool,
+    pub offline: bool,
+}
+
 pub struct Session {
     active: Mutex<Option<Arc<Active>>>,
     pages: stream::Pages,
@@ -169,6 +181,24 @@ impl Session {
             root.offline = scan.offline.contains(&root.id);
         }
         self.status.offline = self.status.roots.iter().filter(|r| r.offline).count();
+    }
+
+    pub fn catalog(&self, failed: bool, start: usize) -> Vec<CatalogItem> {
+        self.files
+            .iter()
+            .filter(|file| file.failure.is_some() == failed)
+            .skip(start)
+            .take(50)
+            .map(|file| CatalogItem {
+                id: file.id,
+                name: file.name.clone(),
+                relative: file.relative.clone(),
+                root: file.root,
+                failure: file.failure,
+                partial: file.partial,
+                offline: !file.path.is_file(),
+            })
+            .collect()
     }
 
     pub fn file(&self, id: i64) -> Option<PathBuf> {

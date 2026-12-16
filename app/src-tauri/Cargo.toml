@@ -11,7 +11,9 @@ publish.workspace = true
 tauri-build = "=2.8.1"
 
 [dependencies]
-tauri = { version = "=2.13.1", default-features = false, features = ["wry", "compression", "common-controls-v6"] }
+tauri = { version = "=2.13.1", default-features = false, features = ["wry", "compression", "common-controls-v6", "tray-icon"] }
+global-hotkey = "=0.11.0"
+serde_json.workspace = true
 indexer.workspace = true
 serde.workspace = true
 search.workspace = true
@@ -26,8 +28,6 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
 
-[dev-dependencies]
-serde_json.workspace = true
 
 [[test]]
 name = "projects"

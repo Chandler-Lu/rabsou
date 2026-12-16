@@ -17,11 +17,14 @@ let sentAt = 0
 let completed = 0
 let snippetReads = 0
 let updateStatus
+let sendIndex
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   if (command === 'input_ready') return 210
+  if (command === 'get_settings') return { background: false, shortcut: '' }
   if (command === 'index_status') {
-    updateStatus = data => args.onEvent.onmessage({ event: 'ready', data })
+    sendIndex = (event, data) => args.onEvent.onmessage({ event, data })
+    updateStatus = data => sendIndex('ready', data)
     return updateStatus(statusFixture)
   }
   if (command === 'cancel_search') {
@@ -490,6 +493,125 @@ window.checkPdfView = async (keep = false) => {
     await click('[aria-label="上一页"]')
     if (!keep) await click('.view-mode button:first-child')
     return results
+  } finally {
+    core.invoke = invoke
+  }
+}
+
+// 从空白查询开始，检查六种状态、后台设置和索引控制。消息只含合成数据。
+window.checkDesktop = async () => {
+  const core = window.__TAURI__.core
+  const invoke = core.invoke
+  const el = selector => document.querySelector(selector)
+  const wait = async () => { await nextFrame(); await nextFrame() }
+  const click = async selector => {
+    if (!el(selector) || el(selector).disabled) throw Error('按钮不可用 ' + selector)
+    el(selector).click()
+    await wait()
+  }
+  const has = (selector, text) => {
+    if (!el(selector)?.innerText.includes(text)) throw Error('未显示 ' + text)
+  }
+  const field = el('.searchbox input')
+  const type = async value => {
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await pause(250)
+    await wait()
+  }
+  const generation = (() => { let n = 2; return () => ++n })()
+  const publish = async data => {
+    updateStatus({ ...statusFixture, ...data, generation: generation() })
+    await wait()
+  }
+  let saved = { background: false, shortcut: '' }
+  let attempts = 0
+  let controls = 0
+  let searches = 0
+  const record = async (code, key) => {
+    el('#hotkey').dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key, code, altKey: true, shiftKey: true }))
+    await wait()
+  }
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_settings') return saved
+    if (cmd === 'set_settings') {
+      if (args.patch.shortcut === 'Alt+Shift+X') throw '快捷键已被占用'
+      saved = { ...args.patch }
+      return saved
+    }
+    if (cmd === 'pause_index' || cmd === 'resume_index') {
+      controls++
+      return sendIndex('paused', cmd === 'pause_index')
+    }
+    if (cmd === 'list_files') return args.failed && attempts === 0 ? [{ id: 7, root: 1, name: '失败.pdf', relative: '失败.pdf', failure: 'password' }] : []
+    if (cmd === 'retry_file') {
+      if (args.fileId !== 7) throw Error('重试文件错位')
+      attempts++
+      return publish({ indexed: 2, failed: [] })
+    }
+    if (cmd === 'search') {
+      searches++
+      const send = (event, data) => args.onEvent.onmessage({ event, data })
+      if (args.req.regex && args.req.text === '(') return send('failed', { code: 'invalid_query', message: '正则表达式有误' })
+      const offline = args.req.text === '预算'
+      send('started', { candidates: 1 })
+      if (offline) send('batch', { hits: [{ ...rows[0], offline: true }], verified: 1 })
+      return send('done', { order: offline ? [1] : [], scores: offline ? [1] : [], elapsedMs: 9 })
+    }
+    return invoke(cmd, args)
+  }
+  try {
+    await publish({ projects: [], projectId: null, roots: [], indexed: 0 })
+    has('.empty', '从一个项目开始')
+    await publish({ indexing: true, indexed: 0 })
+    has('.empty', '正在扫描文件夹')
+    sendIndex('progress', [[1, 5, 10], [2, 2, 6], [99, 200, 200]])
+    await wait()
+    has('.empty', '正在建立索引')
+    if (el('.empty progress').value !== 7 || el('.empty progress').max !== 16) throw Error('进度串项目')
+    await click('[aria-label="暂停索引"]')
+    has('.empty', '索引已暂停')
+    await click('[aria-label="继续索引"]')
+    await publish({ indexed: 1, indexing: true })
+    await type('无匹配')
+    has('.empty', '没有找到匹配的文件')
+    has('aside', '索引未完成')
+    await click('nav label:first-child input')
+    await type('(')
+    has('.empty', '正则表达式有误')
+    await type('预算')
+    has('.preview-tools', '离线预览')
+    if (!el('.view-mode button:last-child').disabled || !el('.reader mark')) throw Error('离线预览错误')
+    const before = searches
+    sendIndex('progress', [[1, 8, 16]])
+    await pause(210)
+    if (searches !== before || !el('.reader mark')) throw Error('上报进度打断搜索')
+    await type('')
+    await publish({ indexed: 1, failed: [[7, 'password']] })
+    await click('.failed-count')
+    has('.catalog', '失败.pdf')
+    has('.catalog', '需要密码')
+    await click('.catalog article > button')
+    has('.catalog', '没有未索引文件')
+    await click('.catalog .heading button')
+    await click('.show-settings')
+    if (el('#hotkey').value || el('.settings input').checked) throw Error('默认设置错误')
+    await click('.settings input')
+    await record('KeyR', 'r')
+    await click('.settings .primary')
+    if (!saved.background || saved.shortcut !== 'Alt+Shift+R') throw Error('设置保存失败')
+    await click('.show-settings')
+    await record('KeyX', 'x')
+    await click('.settings .primary')
+    has('.settings [role=alert]', '快捷键已被占用')
+    if (saved.shortcut !== 'Alt+Shift+R') throw Error('冲突后覆盖了旧快捷键')
+    await click('.capture button')
+    await click('.settings .primary')
+    if (saved.shortcut) throw Error('清除快捷键失败')
+    el('.show-settings').focus()
+    window.dispatchEvent(new Event('rabsou-show'))
+    if (document.activeElement !== field || controls !== 2 || attempts !== 1) throw Error('唤出焦点或索引控制错误')
+    return { states: 6, project: [7, 16], controls, attempts, settings: true, conflict: true, focus: true }
   } finally {
     core.invoke = invoke
   }

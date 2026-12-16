@@ -6,7 +6,7 @@ use notify::{RecursiveMode, Watcher};
 use std::{
     io,
     path::Path,
-    sync::mpsc,
+    sync::{Arc, Condvar, Mutex, mpsc},
     time::{Duration, Instant},
 };
 
@@ -25,6 +25,49 @@ pub fn index(data: &Path) -> io::Result<Report> {
 
 pub struct Monitor(Process);
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum MonitorEvent {
+    // 根目录编号、已处理文件数、待处理总数。
+    Progress(Vec<(i64, usize, usize)>),
+    Snapshot(Report, ScanStatus),
+    Paused(bool),
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub enum Control {
+    Retry(i64),
+    Rescan(i64),
+    Pause(bool),
+}
+
+pub struct Controller(std::process::ChildStdin);
+
+impl Controller {
+    pub fn send(&mut self, command: Control) -> io::Result<()> {
+        ipc::send(&mut self.0, &command)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Gate {
+    paused: Mutex<bool>,
+    wake: Condvar,
+}
+
+impl Gate {
+    pub fn wait(&self) {
+        let mut paused = self.paused.lock().unwrap();
+        while *paused {
+            paused = self.wake.wait(paused).unwrap();
+        }
+    }
+
+    fn set(&self, paused: bool) {
+        *self.paused.lock().unwrap() = paused;
+        self.wake.notify_all();
+    }
+}
+
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct ScanStatus {
     pub scanned: Vec<i64>,
@@ -38,8 +81,11 @@ impl Monitor {
             process.0.stdin.as_mut().unwrap(),
             &Request::WatchProjects(data.to_owned()),
         )?;
-        drop(process.0.stdin.take());
         Ok(Self(process))
+    }
+
+    pub fn take_sender(&mut self) -> Option<Controller> {
+        self.0.0.stdin.take().map(Controller)
     }
 
     pub fn next_report(&mut self) -> io::Result<Report> {
@@ -47,6 +93,14 @@ impl Monitor {
     }
 
     pub fn next_snapshot(&mut self) -> io::Result<(Report, ScanStatus)> {
+        loop {
+            if let MonitorEvent::Snapshot(report, status) = self.next_event()? {
+                return Ok((report, status));
+            }
+        }
+    }
+
+    pub fn next_event(&mut self) -> io::Result<MonitorEvent> {
         ipc::receive(self.0.0.stdout.as_mut().unwrap())
     }
 }
@@ -93,11 +147,43 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     let data = data.canonicalize()?;
     let mut scanner = Scanner::default();
     let (tx, rx) = mpsc::sync_channel(1);
+    let (command_tx, commands) = mpsc::channel();
+    let gate = Arc::new(Gate::default());
+    let projects = matches!(mode, Mode::Projects);
+    if projects {
+        let wake = tx.clone();
+        let gate = gate.clone();
+        std::thread::spawn(move || {
+            let mut input = io::stdin().lock();
+            while let Ok(command) = ipc::receive::<Control>(&mut input) {
+                if let Control::Pause(value) = command {
+                    let mut out = io::stdout().lock();
+                    gate.set(value);
+                    let _ = ipc::send(&mut out, &MonitorEvent::Paused(value));
+                } else if command_tx.send(command).is_err() {
+                    break;
+                }
+                let _ = wake.try_send(());
+            }
+            gate.set(false);
+        });
+    }
     let mut watcher = None;
     let mut initial = true;
     loop {
         let previous = scanner.roots.clone();
-        let report = scanner.scan(&data, &mut writer, initial)?;
+        gate.wait();
+        let jobs = commands.try_iter().collect::<Vec<_>>();
+        let report = scanner.scan(&data, &mut writer, initial, &jobs, &gate, |counts| {
+            if projects {
+                let entries = counts
+                    .iter()
+                    .map(|(&id, &(done, total))| (id, done, total))
+                    .collect();
+                ipc::send(&mut io::stdout().lock(), &MonitorEvent::Progress(entries))?;
+            }
+            Ok(())
+        })?;
         if watch && (initial || scanner.roots != previous) {
             watcher = notify_roots(&scanner, &data, tx.clone());
         }
@@ -108,7 +194,10 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
                     scanned: scanner.roots.iter().map(|r| r.id).collect(),
                     offline: scanner.offline.iter().copied().collect(),
                 };
-                ipc::send(&mut io::stdout().lock(), &(report, status))?;
+                ipc::send(
+                    &mut io::stdout().lock(),
+                    &MonitorEvent::Snapshot(report, status),
+                )?;
             } else {
                 ipc::send(&mut io::stdout().lock(), &report)?;
             }

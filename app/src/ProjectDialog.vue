@@ -123,6 +123,19 @@ async function save() {
   }
 }
 
+async function rescan() {
+  if (!folder.value) return
+  busy.value = true
+  try {
+    await backend.rescan(folder.value.id)
+    dialog.value?.close()
+  } catch (error) {
+    message.value = typeof error === 'string' ? error : t.rescanFailed
+  } finally {
+    busy.value = false
+  }
+}
+
 defineExpose({ show })
 </script>
 
@@ -191,7 +204,10 @@ defineExpose({ show })
         <p v-else-if="page === 'detach'">{{ t.confirmHint }}</p>
         <template v-else-if="page === 'folder'">
           <p v-if="folder?.shared">{{ t.sharedHint }}</p>
-          <label for="rules">{{ t.rules }}</label>
+          <div class="project-row">
+            <label for="rules">{{ t.rules }}</label>
+            <button type="button" :disabled="busy" @click="rescan">{{ t.rescan }}</button>
+          </div>
           <textarea id="rules" v-model="rules" rows="4" :placeholder="t.rulesExample" spellcheck="false" />
           <p>{{ t.rulesHint }}</p>
         </template>

@@ -3,6 +3,7 @@
 use crate::{
     Failure, Kind, Pool,
     roots::{online, relative_path},
+    watch::{Control, Gate},
 };
 use anyhow::{Result, ensure};
 use glob::{MatchOptions, Pattern};
@@ -25,6 +26,7 @@ const QUIET: Duration = Duration::from_secs(2);
 type Key = (i64, String);
 type Hash = [u8; 32];
 type ParseKey = (Kind, Hash);
+type Counts = BTreeMap<i64, (usize, usize)>;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Report {
@@ -220,7 +222,23 @@ impl Scanner {
         data: &Path,
         writer: &mut Writer,
         immediate: bool,
+        jobs: &[Control],
+        gate: &Gate,
+        mut progress: impl FnMut(&Counts) -> Result<()>,
     ) -> Result<Option<Report>> {
+        let mut retries = BTreeSet::new();
+        let mut rescan = BTreeSet::new();
+        for job in jobs {
+            match job {
+                Control::Retry(id) => {
+                    retries.insert(*id);
+                }
+                Control::Rescan(root) => {
+                    rescan.insert(*root);
+                }
+                Control::Pause(_) => {}
+            }
+        }
         let db = Reader::open(data)?;
         let roots = db.roots()?;
         // 仅当每个包含父目录的项目都单列了该子目录时，才可跳过父目录下的这棵子树。
@@ -254,6 +272,7 @@ impl Scanner {
         let mut pending = BTreeSet::new();
         let now = Instant::now();
         for root in &roots {
+            gate.wait();
             let Ok(files) = inventory(root, &boundaries[&root.id], data) else {
                 offline.insert(root.id);
                 continue;
@@ -262,14 +281,20 @@ impl Scanner {
             for (kind, meta) in files {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
-                if previous.is_some_and(|row| {
-                    row.meta == meta
-                        && (row.version.is_some_and(|v| v >= kind.version())
-                            || row.status == "failed")
-                }) {
+                let retry = rescan.contains(&root.id)
+                    || previous
+                        .as_ref()
+                        .is_some_and(|row| row.status == "failed" && retries.contains(&row.id));
+                if !retry
+                    && previous.is_some_and(|row| {
+                        row.meta == meta
+                            && (row.version.is_some_and(|v| v >= kind.version())
+                                || row.status == "failed")
+                    })
+                {
                     continue;
                 }
-                if self.ready(&key, Some(&meta), now, instant) {
+                if self.ready(&key, Some(&meta), now, instant || retry) {
                     changes.push((
                         kind,
                         Pending {
@@ -296,6 +321,7 @@ impl Scanner {
         if self.started
             && !changed_roots
             && self.offline == offline
+            && jobs.is_empty()
             && changes.is_empty()
             && removed.is_empty()
         {
@@ -306,9 +332,30 @@ impl Scanner {
             removed: removed.len(),
             ..Default::default()
         };
+        let mut counts = Counts::new();
+        for (_, file) in &changes {
+            counts.entry(file.meta.root).or_default().1 += 1;
+        }
+        let total = changes.len();
+        if total > 0 {
+            progress(&counts)?;
+        }
+        let mut sent = Instant::now();
+        let mut done = 0;
+        let mut advance = |root: i64| -> Result<()> {
+            gate.wait();
+            counts.get_mut(&root).unwrap().0 += 1;
+            done += 1;
+            if done == total || done == 1 || sent.elapsed() >= Duration::from_millis(100) {
+                progress(&counts)?;
+                sent = Instant::now();
+            }
+            Ok(())
+        };
         let mut groups = BTreeMap::<ParseKey, Vec<Pending>>::new();
         let mut errors = Vec::new();
         for (kind, item) in changes {
+            gate.wait();
             match fingerprint(&item.path) {
                 Ok(hash) => groups.entry((kind, hash)).or_default().push(item),
                 Err(_) => errors.push(item),
@@ -327,14 +374,16 @@ impl Scanner {
         writer.transaction(|batch| {
             for item in errors {
                 item.save(batch, Err(Failure::Io), 0)?;
+                advance(item.meta.root)?;
             }
             for (found, files) in cached {
                 report.reused += files.len();
                 for item in files {
                     item.save(batch, Ok(found), 0)?;
+                    advance(item.meta.root)?;
                 }
             }
-            parse_groups(&fresh, batch, &mut report)?;
+            parse_groups(&fresh, batch, &mut report, &mut advance)?;
             for id in removed {
                 batch.unlink_file(id)?;
             }
@@ -363,6 +412,7 @@ fn parse_groups(
     groups: &[(ParseKey, Vec<Pending>)],
     batch: &mut Batch<'_>,
     report: &mut Report,
+    advance: &mut impl FnMut(i64) -> Result<()>,
 ) -> Result<()> {
     if groups.is_empty() {
         return Ok(());
@@ -401,6 +451,7 @@ fn parse_groups(
             };
             for (n, file) in files.iter().enumerate() {
                 file.save(batch, result, if n == 0 { row.attempts } else { 0 })?;
+                advance(file.meta.root)?;
             }
         }
         producer.join().map_err(|_| anyhow::anyhow!("调度失败"))??;

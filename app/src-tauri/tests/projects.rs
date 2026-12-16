@@ -62,6 +62,60 @@ fn first_run() {
     println!("首次启动、监听批量添加、空项目与复用通过，文件=2 解析=1");
 }
 
+fn progress_and_retry() {
+    use indexer::MonitorEvent;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("input");
+    let data = temp.path().join("cache");
+    fs::create_dir(&root).unwrap();
+    for i in 0..51 {
+        fs::write(root.join(format!("{i}.txt")), "相同资料").unwrap();
+    }
+    for i in 0..2 {
+        fs::write(root.join(format!("{i}.txt.empty.txt")), "").unwrap();
+    }
+    let folder = indexer::add_root(&data, &root).unwrap();
+    let mut monitor = indexer::Monitor::start(&data).unwrap();
+    let mut sender = monitor.take_sender().unwrap();
+    let mut events = Vec::new();
+    loop {
+        match monitor.next_event().unwrap() {
+            MonitorEvent::Progress(v) => events.push(v[0]),
+            MonitorEvent::Paused(_) => panic!("未请求暂停"),
+            MonitorEvent::Snapshot(report, _) => {
+                assert_eq!((report.indexed, report.failed), (51, 2));
+                break;
+            }
+        }
+    }
+    assert_eq!(events.first(), Some(&(folder, 0, 53)));
+    assert_eq!(events.last(), Some(&(folder, 53, 53)));
+    assert!(events.windows(2).all(|pair| pair[0].1 < pair[1].1));
+    let session = open(&data);
+    assert_eq!(session.catalog(false, 0).len(), 50);
+    assert_eq!(session.catalog(false, 50).len(), 1);
+    let failed = session.catalog(true, 0);
+    assert_eq!(failed.len(), 2);
+    sender.send(indexer::Control::Pause(true)).unwrap();
+    assert!(matches!(
+        monitor.next_event().unwrap(),
+        MonitorEvent::Paused(true)
+    ));
+    sender.send(indexer::Control::Retry(failed[0].id)).unwrap();
+    sender.send(indexer::Control::Pause(false)).unwrap();
+    assert!(matches!(
+        monitor.next_event().unwrap(),
+        MonitorEvent::Paused(false)
+    ));
+    let report = monitor.next_report().unwrap();
+    assert_eq!((report.parsed, report.failed), (1, 2));
+    assert_eq!(query(&session, 1, &[]).len(), 51);
+    sender.send(indexer::Control::Rescan(folder)).unwrap();
+    let again = monitor.next_report().unwrap();
+    assert_eq!((again.reused, again.failed), (51, 2));
+    println!("进度={events:?} 已索引分页=50+1 未索引=2 指定重试解析=1");
+}
+
 fn verify() {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path();
@@ -192,6 +246,7 @@ fn main() -> ExitCode {
         return code;
     }
     first_run();
+    progress_and_retry();
     verify();
     ExitCode::SUCCESS
 }
