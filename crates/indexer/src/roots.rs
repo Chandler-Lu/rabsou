@@ -175,3 +175,32 @@ fn volume(path: &Path) -> Result<(String, PathBuf)> {
         .ok_or_else(|| anyhow::anyhow!("找不到卷根目录"))?;
     Ok((mount.to_string_lossy().into_owned(), mount.to_owned()))
 }
+
+/// 重新从当前卷和目录解析路径，拒绝目录穿越、符号链接和掉盘后的同名路径。
+pub fn document_path(data: &Path, job: &store::egress::Document) -> Result<PathBuf> {
+    let root = list_roots(data)?
+        .into_iter()
+        .find(|r| r.id == job.root && online(r))
+        .ok_or_else(|| anyhow::anyhow!("目录不可用"))?;
+    let base = root.path().unwrap();
+    let relative = Path::new(&job.relative);
+    ensure!(
+        relative
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_))),
+        "文件位置无效"
+    );
+    let path = base.join(relative);
+    ensure!(
+        path.symlink_metadata()?.is_file() && path.canonicalize()? == path,
+        "文件位置已变更"
+    );
+    ensure!(
+        matches!(
+            crate::Kind::for_path(&path),
+            Some(crate::Kind::Image | crate::Kind::Pdf)
+        ),
+        "文件类型无效"
+    );
+    Ok(path)
+}

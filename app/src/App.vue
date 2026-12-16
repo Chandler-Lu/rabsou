@@ -130,6 +130,7 @@ async function monitor() {
   }
   try {
     await backend.monitor(message => {
+      if (message.event === 'warning') { notice.value = message.data; return }
       if (message.event === 'model') {
         if (message.data && !needsModel.value) {
           void settings.value?.needModel()?.then(error => { if (error && needsModel.value) notice.value = error })

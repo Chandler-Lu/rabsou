@@ -2,11 +2,13 @@
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
 mod watch;
 pub use watch::{Control, Controller, Monitor, MonitorEvent, ScanStatus, index};
+mod external;
 mod recognize;
 mod scan;
 pub use scan::Report;
+pub type Pages = Vec<Vec<text::OcrLine>>;
 mod roots;
-pub use roots::{add_root, list_roots, remove_root, save_project, update_excludes};
+pub use roots::{add_root, document_path, list_roots, remove_root, save_project, update_excludes};
 mod folder;
 pub use folder::{FileFilter, FileRecord, build_folder, files, find_file, search_files, sort_hits};
 mod pool;
@@ -57,7 +59,7 @@ enum Request {
     Extract(PathBuf),
     Recover(PathBuf),
     Index { data: PathBuf, watch: bool },
-    WatchProjects(PathBuf),
+    WatchProjects(PathBuf, store::egress::Plan),
 }
 
 fn run_job<T: serde::de::DeserializeOwned>(request: Request) -> io::Result<T> {
@@ -118,8 +120,8 @@ fn worker() -> io::Result<()> {
             };
             watch::run(&data, mode).map_err(io::Error::other)
         }
-        Request::WatchProjects(data) => {
-            watch::run(&data, watch::Mode::Projects).map_err(io::Error::other)
+        Request::WatchProjects(data, plan) => {
+            watch::run(&data, watch::Mode::Projects(plan)).map_err(io::Error::other)
         }
         Request::Extract(path) => Pool::default().run(&[path], |out| {
             ipc::send(&mut io::stdout().lock(), &out.result)

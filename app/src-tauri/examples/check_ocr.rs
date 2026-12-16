@@ -95,6 +95,8 @@ fn verify() -> Result<(), &'static str> {
     let report = indexer::index(data).unwrap();
     assert_eq!((report.parsed, report.ocr_pages), (0, 0));
     println!("改名后重新解析=0 重新识别=0");
+    let external_db = tempfile::tempdir().unwrap();
+    external(external_db.path(), folder)?;
     Ok(())
 }
 
@@ -109,4 +111,75 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// 用真实扫描件和位图走一遍外部识别协议。识别服务的响应由本例构造。
+fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'static str> {
+    use indexer::{Control, Monitor, MonitorEvent};
+    indexer::add_root(data, folder).unwrap();
+    let mut monitor = Monitor::start_with_plan(
+        data,
+        store::egress::Plan {
+            image: Some("baidu-basic".into()),
+            pdf: Some("mineru-vlm".into()),
+            whole: true,
+        },
+    )
+    .unwrap();
+    let mut control = monitor.take_sender().unwrap();
+    let mut jobs = vec![];
+    loop {
+        match monitor.next_event().unwrap() {
+            MonitorEvent::Recognize(job) => {
+                let path = indexer::document_path(data, &job).unwrap();
+                if let Some(page) = job.page {
+                    assert_eq!(job.engine, "baidu-basic");
+                    let img = indexer::PageRenderer::default()
+                        .render(&indexer::PageRequest {
+                            path,
+                            page,
+                            hash: Some(job.hash),
+                            scale: 200. / 72.,
+                        })
+                        .unwrap();
+                    let (png, w, h) = ocr::page_png(&img.webp, true)?;
+                    assert!(w > 15 && h > 15 && w.max(h) <= 4000 && png.starts_with(b"\x89PNG"));
+                } else {
+                    assert_eq!(job.engine, "mineru-vlm");
+                }
+                jobs.push(job.engine);
+                let rows = serde_json::from_value(
+                    serde_json::json!([[{"text":"模拟识别内容","box":[0,0,1,1],"conf":0.95}]]),
+                )
+                .unwrap();
+                control.send(Control::Recognized(Some(rows))).unwrap();
+            }
+            MonitorEvent::Snapshot(report, _) => {
+                assert_eq!(report.ocr_pages, 2);
+                break;
+            }
+            _ => {}
+        }
+    }
+    let session = Arc::new(Session::open(data, 1, 0)?);
+    let hits = session.search(&SearchRequest {
+        query_id: 1,
+        text: "模拟识别".into(),
+        regex: false,
+        case_sensitive: false,
+        word: false,
+        name_only: false,
+        filter: Default::default(),
+        order: Default::default(),
+    })?;
+    assert_eq!(hits.len(), 2);
+    for hit in hits {
+        let boxes = session.page_marks(1, hit.file_id, 0, 2.)?;
+        assert!(boxes.len() == 1 && boxes[0].w > 0.99 && boxes[0].h > 0.99);
+    }
+    println!(
+        "外部识别模拟，整份 PDF + 图片，真实渲染、索引、整页高亮=2 请求={}",
+        jobs.len()
+    );
+    Ok(())
 }

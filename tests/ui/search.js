@@ -20,7 +20,7 @@ let updateStatus
 let sendIndex
 let pushNotice
 const decisions = []
-let privacy = { policy: { endpoint: '', global: 'off', trusted: [] }, bypass: false,
+let privacy = { policy: { image: 'local', pdf: 'local', model: '', endpoint: '', global: 'off', trusted: [] }, bypass: false,
   roots: roots.map(({ id }) => ({ id, identity: 'test-' + id, mode: null })) }
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
@@ -651,6 +651,7 @@ window.checkPrivacy = async () => {
   const endpoint = 'https://mock.external.test/ocr'
   await click('footer .local')
   if (!el('.privacy').open || mode() !== 'off' || !el('.modes input').disabled) throw Error('默认外发规则错误')
+  await set('#image-service', 'http', 'change')
   await set('#ocr-address', endpoint)
   if (mode() !== 'manual') throw Error('首次配置应逐次确认')
   await click('.modes [value=auto]')
@@ -665,6 +666,7 @@ window.checkPrivacy = async () => {
   if (!el('.privacy article').innerText.includes('2 页')) throw Error('外发记录不完整')
   await click('.privacy .heading button')
   await set('#ocr-address', '')
+  await set('#image-service', 'local', 'change')
   await click('.privacy .primary')
   const notice = { endpoint, purpose: 'ocr', files: [{ name: '合成图片', pages: [1], text: null }] }
   pushNotice({ ...notice, requestId: 1 })
@@ -772,4 +774,49 @@ window.checkPicture = async () => {
     rows[0].ext = ext
     core.invoke = old
   }
+}
+
+window.checkProviders = async () => {
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const set = async (s, value) => {
+    const input = el(s)
+    input.value = value
+    input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await nextFrame()
+  }
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const saved = []
+  core.invoke = (command, args) => {
+    if (command === 'set_credential') {
+      if (args.value && !args.value.key) throw Error('没有密钥')
+      saved.push(args.whole)
+      return Promise.resolve()
+    }
+    return original(command, args)
+  }
+  try {
+    await click('footer .local')
+    await set('#image-service', 'baidu')
+    await set('.keys input[type=password]', crypto.randomUUID())
+    await set('.keys input[type=password]:nth-child(2)', crypto.randomUUID())
+    await click('.modes [value=auto]')
+    await set('#pdf-service', 'mineru')
+    if (!el('.privacy').textContent.includes('整份 PDF') || !el('.modes [value=manual]').checked) throw Error('未重置授权档位')
+    await set('.pdf-select ~ .keys input', crypto.randomUUID())
+    await set('#pdf-service', 'uniparser')
+    if (el('.pdf-select ~ .keys input').value) throw Error('密钥串用')
+    await set('.pdf-select ~ .keys input', crypto.randomUUID())
+    await click('.privacy .primary')
+    if (privacy.policy.image !== 'baidu' || privacy.policy.pdf !== 'uniparser' || String(saved) !== 'false,true'
+      || /"key"|"secret"/.test(JSON.stringify(privacy))) throw Error('密钥与普通设置没有隔离')
+    pushNotice({ requestId: 17, endpoint: 'https://mineru.net/api/v4/file-urls/batch', purpose: 'pdf',
+      files: [{ name: '测试.pdf', pages: [12], text: null }] })
+    await nextFrame()
+    if (!el('.consent').innerText.includes('整份 PDF · 12 页') || !el('.consent').innerText.includes('阿里云')) throw Error('整份文件说明错误')
+    await click('.consent .actions button')
+    if (String(decisions.at(-1)) !== '17,false') throw Error('拒绝失败')
+    return { keysSeparate: true, manual: true, wholePdf: true }
+  } finally { core.invoke = original }
 }

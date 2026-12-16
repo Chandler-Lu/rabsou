@@ -152,3 +152,23 @@ pub fn list(dir: &Path, before: Option<i64>) -> Result<Vec<Record>> {
     }
     Ok(logs)
 }
+
+/// 主进程下发引擎标识。索引进程既不接触密钥，也不用解释地址和信任规则。
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub struct Plan {
+    pub image: Option<String>,
+    pub pdf: Option<String>,
+    pub whole: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Document {
+    pub engine: String,
+    pub hash: [u8; 32],
+    pub root: i64,
+    pub identity: String,
+    pub relative: String,
+    pub pages: u32,
+    /// None 表示将整份 PDF 交给选定的解析服务，单页的编号从零开始。
+    pub page: Option<u32>,
+}

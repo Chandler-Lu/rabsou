@@ -80,6 +80,7 @@ fn progress_and_retry() {
     let mut events = Vec::new();
     loop {
         match monitor.next_event().unwrap() {
+            MonitorEvent::Recognize(_) => panic!("未启用外部识别"),
             MonitorEvent::Progress(v) => events.push(v[0]),
             MonitorEvent::Paused(_) => panic!("未请求暂停"),
             MonitorEvent::Snapshot(report, _) => {
@@ -247,6 +248,55 @@ fn main() -> ExitCode {
     }
     first_run();
     progress_and_retry();
+    external();
     verify();
     ExitCode::SUCCESS
+}
+
+fn external() {
+    use indexer::{Control, Monitor, MonitorEvent};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("input");
+    let data = tmp.path().join("index");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("scan.png"), b"synthetic").unwrap();
+    let id = indexer::add_root(&data, &dir).unwrap();
+    let mut monitor = Monitor::start_with_plan(
+        &data,
+        store::egress::Plan {
+            image: Some("baidu-basic".into()),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut control = monitor.take_sender().unwrap();
+    let mut requests = 0;
+    for turn in 0..2 {
+        if turn == 1 {
+            control.send(Control::Rescan(id)).unwrap();
+        }
+        loop {
+            match monitor.next_event().unwrap() {
+                MonitorEvent::Recognize(job) => {
+                    requests += 1;
+                    assert_eq!(requests, 1);
+                    assert!(indexer::document_path(&data, &job).is_ok());
+                    assert_eq!(job.page, Some(0));
+                    let rows = serde_json::from_value(
+                        serde_json::json!([[{"text":"测试资料","box":[0,0,1,1],"conf":0.75}]]),
+                    )
+                    .unwrap();
+                    control.send(Control::Recognized(Some(rows))).unwrap();
+                }
+                MonitorEvent::Snapshot(report, _) => {
+                    assert_eq!(report.indexed, 1);
+                    assert_eq!(report.ocr_pages, 1 - turn);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(query(&open(&data), 1, &[id]).len(), 1);
+    }
+    println!("外部识别模拟应答，真实索引和重扫命中=2，识别请求={requests}");
 }

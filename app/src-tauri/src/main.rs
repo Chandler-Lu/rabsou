@@ -120,6 +120,7 @@ fn windows_folders() -> windows::core::Result<Vec<PathBuf>> {
 enum Update {
     Ready(Status),
     Model(bool),
+    Warning(&'static str),
     Progress(Vec<(i64, usize, usize)>),
     Paused(bool),
     Failed(&'static str),
@@ -173,7 +174,10 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
             let _ = publish(&app, &data, None);
         }
         for _ in 0..2 {
-            let Ok(mut monitor) = indexer::Monitor::start(&data) else {
+            let plan = egress::load(&data)
+                .map(|v| v.policy.plan())
+                .unwrap_or_default();
+            let Ok(mut monitor) = indexer::Monitor::start_with_plan(&data, plan) else {
                 break;
             };
             let state = app.state::<Desktop>();
@@ -183,6 +187,19 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
             }
             while let Ok(event) = monitor.next_event() {
                 match event {
+                    indexer::MonitorEvent::Recognize(job) => {
+                        let result =
+                            privacy::recognize(&data, &app.state::<egress::Confirmations>(), &job);
+                        if let Err(message) = &result
+                            && *message != "已禁止外发"
+                            && let Some(channel) = state.updates.lock().unwrap().as_ref()
+                        {
+                            let _ = channel.send(Update::Warning(message));
+                        }
+                        if control(&state, indexer::Control::Recognized(result.ok())).is_err() {
+                            break;
+                        }
+                    }
                     indexer::MonitorEvent::Snapshot(report, scan) => {
                         if let Some(channel) = state.updates.lock().unwrap().as_ref() {
                             let _ = channel.send(Update::Model(report.needs_model));
@@ -556,6 +573,7 @@ fn main() -> std::process::ExitCode {
             models::install_model,
             models::stop_model,
             privacy::get_egress,
+            privacy::set_credential,
             privacy::set_egress,
             privacy::watch_egress,
             privacy::confirm_egress,

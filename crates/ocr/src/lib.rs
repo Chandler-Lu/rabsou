@@ -206,3 +206,22 @@ fn merge_preserves_page_order_notes_and_ocr_boxes() {
         })
     );
 }
+
+/// 渲染进程输出的白底 WebP 转成识别用 PNG。百度需为 Base64 和表单转义留出空间。
+pub fn page_png(webp: &[u8], baidu: bool) -> models::Result<(Vec<u8>, u32, u32)> {
+    use image::{ImageFormat, imageops::FilterType};
+    let mut image = image::load_from_memory_with_format(webp, ImageFormat::WebP)
+        .map_err(|_| "无法读取识别图像")?
+        .into_rgb8();
+    loop {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image
+            .write_to(&mut bytes, ImageFormat::Png)
+            .map_err(|_| "无法转换识别图像")?;
+        let (w, h) = image.dimensions();
+        if !baidu || bytes.position() < 5 * 1024 * 1024 || w.min(h) <= 20 {
+            return Ok((bytes.into_inner(), w, h));
+        }
+        image = image::imageops::resize(&image, w * 3 / 4, h * 3 / 4, FilterType::Triangle);
+    }
+}

@@ -18,11 +18,12 @@ export type Models = { preferences: ModelPreferences, ready: boolean[], assets: 
 export type ModelProgress = { name: string, done: number, total: number }
 export type Mode = 'off' | 'manual' | 'auto'
 export type Privacy = {
-  policy: { global: Mode, endpoint: string, trusted: string[] }
+  policy: { global: Mode, endpoint: string, trusted: string[], image: 'local' | 'baidu' | 'http' | 'vision',
+    pdf: 'local' | 'pages' | 'mineru' | 'uniparser', model: string }
   roots: { id: number, identity: string, mode: Mode | null }[]
   bypass: boolean
 }
-type Purpose = 'ocr' | 'chat' | 'embedding'
+type Purpose = 'pdf' | 'ocr' | 'chat' | 'embedding'
 export type Outbound = {
   requestId: number, endpoint: string, purpose: Purpose, closed: boolean
   files: { name: string, pages: number[], text: string | null }[]
@@ -35,7 +36,7 @@ export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, partial: boolean, offline: boolean
 }
 export type Counts = [number, number, number][]
-type Update = { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
+type Update = { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]
@@ -132,6 +133,8 @@ export const backend = {
     return core().invoke<Models>('install_model', { model, source, onEvent })
   },
   privacy: () => core().invoke<Privacy>('get_egress'),
+  credential: (policy: Privacy['policy'], whole: boolean, value: { key: string, secret: string } | null) =>
+    core().invoke<void>('set_credential', { policy, whole, value }),
   savePrivacy: (edit: Privacy) => core().invoke<Privacy>('set_egress', { edit }),
   history: (before?: number) => core().invoke<Log[]>('list_egress_log', { before }),
   confirm: (requestId: number, allow: boolean) => core().invoke<boolean>('confirm_egress', { requestId, allow }),

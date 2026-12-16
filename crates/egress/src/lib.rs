@@ -2,10 +2,13 @@
 //! 外发策略和唯一的内容发送入口。只在主进程按需创建 HTTP 客户端。
 mod consent;
 pub mod download;
+pub mod recognition;
 mod send;
+mod service;
 pub use consent::{Confirmations, Notice};
 pub use send::{Body, Item, Payload, Purpose, Response, send};
 use serde::{Deserialize, Serialize};
+pub use service::{Credential, Image, Pdf, set_credential};
 use std::path::Path;
 use store::egress::{self as db, Rule, Snapshot};
 use url::{Host, Url};
@@ -44,6 +47,9 @@ pub enum Decision {
 #[serde(default, deny_unknown_fields)]
 pub struct Policy {
     pub endpoint: String,
+    pub image: Image,
+    pub pdf: Pdf,
+    pub model: String,
     pub global: Mode,
     pub trusted: Vec<String>,
 }
@@ -111,14 +117,32 @@ impl Policy {
         }
         self.trusted.sort();
         self.trusted.dedup();
-        if self.endpoint.trim().is_empty() {
-            self.endpoint.clear();
+        self.endpoint = self.endpoint.trim().to_string();
+        self.model = self.model.trim().to_string();
+        if self.image == Image::Vision && self.model.is_empty() {
+            return Err("请填写视觉模型名称");
+        }
+        if self.pdf == Pdf::Pages && self.image == Image::Local {
+            return Err("请先选择图片识别服务");
+        }
+        if !self.endpoint.is_empty() || matches!(self.image, Image::Http | Image::Vision) {
+            self.endpoint = parse(&self.endpoint)?.to_string();
+        }
+        let mut active = Vec::new();
+        for whole in [false, true] {
+            if let Ok(url) = self.endpoint_for(whole) {
+                active.push(exempt(&parse(url)?, &self.trusted));
+            }
+        }
+        if active.is_empty() {
+            // 兼容早期只保存过地址的配置。旧地址本身不会启动识别。
+            if !self.endpoint.is_empty() {
+                return Ok(exempt(&parse(&self.endpoint)?, &self.trusted));
+            }
             self.global = Mode::Off;
             return Ok(false);
         }
-        let endpoint = parse(self.endpoint.trim())?;
-        self.endpoint = endpoint.to_string();
-        Ok(exempt(&endpoint, &self.trusted))
+        Ok(active.iter().all(|x| *x))
     }
 }
 

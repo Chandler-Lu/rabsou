@@ -27,6 +27,7 @@ pub struct Monitor(Process);
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum MonitorEvent {
+    Recognize(store::egress::Document),
     // 根目录编号、已处理文件数、待处理总数。
     Progress(Vec<(i64, usize, usize)>),
     Snapshot(Report, ScanStatus),
@@ -35,10 +36,14 @@ pub enum MonitorEvent {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Control {
+    Plan(store::egress::Plan),
+    Recognized(Option<Vec<Vec<text::OcrLine>>>),
     Retry(i64),
     Rescan(i64),
     Pause(bool),
 }
+
+type Reply = mpsc::Sender<Option<Vec<Vec<text::OcrLine>>>>;
 
 pub struct Controller(std::process::ChildStdin);
 
@@ -51,10 +56,18 @@ impl Controller {
 #[derive(Default)]
 pub(crate) struct Gate {
     paused: Mutex<bool>,
+    reply: Mutex<Option<Reply>>,
     wake: Condvar,
 }
 
 impl Gate {
+    // 索引串行等待本次答复，控制线程仍可接收暂停或设置变更。
+    pub fn recognize(&self, doc: store::egress::Document) -> Option<Vec<Vec<text::OcrLine>>> {
+        let (tx, rx) = mpsc::channel();
+        *self.reply.lock().ok()? = Some(tx);
+        ipc::send(&mut io::stdout().lock(), &MonitorEvent::Recognize(doc)).ok()?;
+        rx.recv().ok()?
+    }
     pub fn wait(&self) {
         let mut paused = self.paused.lock().unwrap();
         while *paused {
@@ -76,10 +89,14 @@ pub struct ScanStatus {
 
 impl Monitor {
     pub fn start(data: &Path) -> io::Result<Self> {
+        Self::start_with_plan(data, Default::default())
+    }
+
+    pub fn start_with_plan(data: &Path, plan: store::egress::Plan) -> io::Result<Self> {
         let mut process = Process::start("--worker")?;
         ipc::send(
             process.0.stdin.as_mut().unwrap(),
-            &Request::WatchProjects(data.to_owned()),
+            &Request::WatchProjects(data.to_owned(), plan),
         )?;
         Ok(Self(process))
     }
@@ -152,7 +169,7 @@ fn notify_roots(
 pub(crate) enum Mode {
     Once,
     Watch,
-    Projects,
+    Projects(store::egress::Plan),
 }
 
 pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
@@ -167,13 +184,22 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     let (tx, rx) = mpsc::sync_channel(1);
     let (command_tx, commands) = mpsc::channel();
     let gate = Arc::new(Gate::default());
-    let projects = matches!(mode, Mode::Projects);
+    let projects = matches!(mode, Mode::Projects(_));
+    if let Mode::Projects(plan) = mode {
+        scanner.plan = plan;
+    }
     if projects {
         let wake = tx.clone();
         let gate = gate.clone();
         std::thread::spawn(move || {
             let mut input = io::stdin().lock();
             while let Ok(command) = ipc::receive::<Control>(&mut input) {
+                if let Control::Recognized(result) = command {
+                    if let Some(reply) = gate.reply.lock().unwrap().take() {
+                        let _ = reply.send(result);
+                    }
+                    continue;
+                }
                 if let Control::Pause(value) = command {
                     let mut out = io::stdout().lock();
                     gate.set(value);
@@ -183,6 +209,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
                 }
                 let _ = wake.try_send(());
             }
+            gate.reply.lock().unwrap().take();
             gate.set(false);
         });
     }
@@ -207,7 +234,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
         }
         if let Some(mut report) = report {
             report.polling = watch && watcher.is_none();
-            if matches!(mode, Mode::Projects) {
+            if projects {
                 let status = ScanStatus {
                     scanned: scanner.roots.iter().map(|r| r.id).collect(),
                     offline: scanner.offline.iter().copied().collect(),

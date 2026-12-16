@@ -10,6 +10,7 @@ use std::{io::Read, path::Path, time::Duration};
 #[serde(rename_all = "lowercase")]
 pub enum Purpose {
     Ocr,
+    Pdf,
     Chat,
     Embedding,
 }
@@ -17,7 +18,7 @@ pub enum Purpose {
 impl Purpose {
     fn code(self) -> &'static str {
         match self {
-            Self::Ocr => "ocr",
+            Self::Ocr | Self::Pdf => "ocr",
             Self::Chat => "chat",
             Self::Embedding => "embedding",
         }
@@ -25,6 +26,7 @@ impl Purpose {
 }
 
 pub enum Payload {
+    Pdf(u32),
     Page { number: u32, png: Vec<u8> },
     Text(String),
 }
@@ -40,6 +42,7 @@ pub struct Item {
 impl Item {
     fn preview(&self) -> Preview {
         let (pages, text) = match &self.payload {
+            Payload::Pdf(pages) => (vec![*pages], None),
             Payload::Page { number, .. } => (vec![*number], None),
             Payload::Text(text) => (vec![], Some(text.clone())),
         };
@@ -51,6 +54,7 @@ impl Item {
     }
     fn count(&self) -> db::FileCount {
         let (chars, pages) = match &self.payload {
+            Payload::Pdf(pages) => (0, *pages),
             Payload::Page { .. } => (0, 1),
             Payload::Text(text) => (text.chars().count() as i64, 0),
         };
@@ -84,11 +88,15 @@ fn client_builder() -> reqwest::blocking::ClientBuilder {
         .timeout(Duration::from_secs(60))
 }
 
-fn client() -> Result<Client> {
+pub(crate) fn client() -> Result<Client> {
     client_builder().build().map_err(|_| NETWORK)
 }
 
 fn execute(client: Client, request: Request) -> Result<Response> {
+    execute_bounded(client, request, LIMIT)
+}
+
+pub(crate) fn execute_bounded(client: Client, request: Request, limit: u64) -> Result<Response> {
     let response = client.execute(request).map_err(|e| {
         if e.is_timeout() {
             "外部服务超时"
@@ -99,10 +107,10 @@ fn execute(client: Client, request: Request) -> Result<Response> {
     let status = response.status().as_u16();
     let mut bytes = Vec::new();
     response
-        .take(LIMIT + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| NETWORK)?;
-    if bytes.len() as u64 > LIMIT {
+    if bytes.len() as u64 > limit {
         return Err("外部服务返回内容过大");
     }
     Ok(Response { status, bytes })
@@ -129,44 +137,12 @@ fn dispatch(
 ) -> Result<Response> {
     let snapshot = db::load(dir).map_err(|_| super::READ)?;
     let config = settings(&snapshot)?;
-    let policy = config.policy;
+    let policy = &config.policy;
     if policy.endpoint.is_empty() {
         return Err("没有配置外部接口");
     }
     let endpoint = parse(&policy.endpoint)?;
-    let mut manual = false;
-    items.retain(|item| {
-        let Some(root) = config
-            .roots
-            .iter()
-            .find(|r| r.id == item.root && r.identity == item.identity)
-        else {
-            return false;
-        };
-        match decide(&endpoint, policy.global, root.mode, &policy.trusted) {
-            Decision::Deny => false,
-            Decision::AskUser => {
-                manual = true;
-                true
-            }
-            Decision::Allow => true,
-        }
-    });
-    if items.is_empty() {
-        return Err("已禁止外发");
-    }
-    if manual
-        && !prompts.ask(Notice {
-            request_id: 0,
-            endpoint: endpoint.to_string(),
-            purpose,
-            files: items.iter().map(Item::preview).collect(),
-            closed: false,
-        })
-    {
-        return Err("未同意本次发送");
-    }
-    let counts: Vec<_> = items.iter().map(Item::count).collect();
+    let (manual, counts) = authorize(&config, &endpoint, prompts, purpose, &mut items)?;
     let (mime, body) = match encode(items)? {
         Body::Png(png) => ("image/png", png),
         Body::Json(bytes) => ("application/json", bytes),
@@ -197,3 +173,47 @@ fn dispatch(
 
 #[cfg(test)]
 mod tests;
+
+pub(super) fn authorize(
+    config: &super::Settings,
+    endpoint: &url::Url,
+    prompts: &Confirmations,
+    purpose: Purpose,
+    items: &mut Vec<Item>,
+) -> Result<(bool, Vec<db::FileCount>)> {
+    let policy = &config.policy;
+    let mut manual = false;
+    items.retain(|item| {
+        let Some(root) = config
+            .roots
+            .iter()
+            .find(|r| r.id == item.root && r.identity == item.identity)
+        else {
+            return false;
+        };
+        match decide(endpoint, policy.global, root.mode, &policy.trusted) {
+            Decision::Deny => false,
+            Decision::AskUser => {
+                manual = true;
+                true
+            }
+            Decision::Allow => true,
+        }
+    });
+    if items.is_empty() {
+        return Err("已禁止外发");
+    }
+    if manual
+        && !prompts.ask(Notice {
+            request_id: 0,
+            endpoint: endpoint.to_string(),
+            purpose,
+            files: items.iter().map(Item::preview).collect(),
+            closed: false,
+        })
+    {
+        return Err("未同意本次发送");
+    }
+    let counts: Vec<_> = items.iter().map(Item::count).collect();
+    Ok((manual, counts))
+}

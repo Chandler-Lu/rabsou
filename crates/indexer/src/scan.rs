@@ -25,7 +25,7 @@ use unicode_normalization::UnicodeNormalization;
 const QUIET: Duration = Duration::from_secs(2);
 type Key = (i64, String);
 type Hash = [u8; 32];
-type ParseKey = (Kind, Hash);
+type ParseKey = (Kind, Hash, Option<String>);
 type Counts = BTreeMap<i64, (usize, usize)>;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -44,6 +44,7 @@ pub struct Report {
 
 #[derive(Default)]
 pub(crate) struct Scanner {
+    pub plan: store::egress::Plan,
     waiting: BTreeMap<Key, (Option<FileMeta>, Instant)>,
     pub roots: Vec<Root>,
     pub offline: BTreeSet<i64>,
@@ -175,6 +176,7 @@ fn fingerprint(path: &Path) -> Result<Hash> {
 }
 
 struct Pending {
+    engine: Option<String>,
     meta: FileMeta,
     path: PathBuf,
 }
@@ -243,7 +245,8 @@ impl Scanner {
                 Control::Rescan(root) => {
                     rescan.insert(*root);
                 }
-                Control::Pause(_) => {}
+                Control::Plan(plan) => self.plan = plan.clone(),
+                Control::Pause(_) | Control::Recognized(_) => {}
             }
         }
         let db = Reader::open(data)?;
@@ -294,13 +297,18 @@ impl Scanner {
                     && previous
                         .as_ref()
                         .and_then(|r| r.engine.as_ref())
-                        .is_some_and(|s| s != local.engine());
+                        .is_some_and(|s| s.starts_with("ppocrv6-") && s != local.engine());
                 let retry = change_model
                     || (pending_model && local.ready)
                     || rescan.contains(&root.id)
                     || previous
                         .as_ref()
                         .is_some_and(|row| row.failed && retries.contains(&row.id));
+                let unchanged = previous.as_ref().is_some_and(|row| {
+                    (row.size, row.mtime, row.ctime) == (meta.size, meta.mtime, meta.ctime)
+                });
+                let explicit = rescan.contains(&root.id)
+                    || previous.as_ref().is_some_and(|v| retries.contains(&v.id));
                 if !retry
                     && previous.is_some_and(|row| {
                         (row.size, row.mtime, row.ctime) == (meta.size, meta.mtime, meta.ctime)
@@ -314,6 +322,16 @@ impl Scanner {
                     changes.push((
                         kind,
                         Pending {
+                            // 切换服务、首次安装本地模型均不回传存量文档。
+                            engine: if unchanged && !explicit {
+                                None
+                            } else {
+                                match kind {
+                                    Kind::Image => self.plan.image.clone(),
+                                    Kind::Pdf => self.plan.pdf.clone(),
+                                    _ => None,
+                                }
+                            },
                             path: root.path().unwrap().join(&meta.relative),
                             meta,
                         },
@@ -376,21 +394,33 @@ impl Scanner {
         for (kind, item) in changes {
             gate.wait();
             match fingerprint(&item.path) {
-                Ok(hash) => groups.entry((kind, hash)).or_default().push(item),
+                Ok(hash) => groups
+                    .entry((kind, hash, item.engine.clone()))
+                    .or_default()
+                    .push(item),
                 Err(_) => errors.push(item),
             }
         }
         let mut cached = Vec::new();
         let mut fresh = Vec::new();
-        for ((kind, hash), files) in groups {
-            let mut found = db.cached(&hash, kind.parser(), kind.version())?;
+        for ((kind, hash, engine), files) in groups {
+            let whole = kind == Kind::Pdf && engine.is_some() && self.plan.whole;
+            let mut found = if whole {
+                None
+            } else {
+                db.cached(&hash, kind.parser(), kind.version())?
+            };
             if found.is_none() && matches!(kind, Kind::Image | Kind::Pdf) {
-                found = db.cached(&hash, &local.parser(kind), kind.version())?;
+                let parser = engine.as_ref().map_or_else(
+                    || local.parser(kind),
+                    |e| format!("{}@{}", kind.parser(), e),
+                );
+                found = db.cached(&hash, &parser, kind.version())?;
             }
             if let Some(found) = found {
                 cached.push((found, files));
             } else {
-                fresh.push(((kind, hash), files));
+                fresh.push(((kind, hash, engine), files));
             }
         }
         drop(db);
@@ -407,14 +437,58 @@ impl Scanner {
                     advance(item.meta.root)?;
                 }
             }
-            parse_groups(&fresh, batch, &mut report, &mut advance, &mut scans)?;
+            parse_groups(
+                &fresh,
+                batch,
+                &mut report,
+                &mut advance,
+                &mut scans,
+                self.plan.whole,
+            )?;
             Ok(())
         })?;
         // 慢速识别不能占用写事务。每页缓存可独立恢复，正文和文件关联同时提交。
         for (index, mut doc, attempts) in scans {
             gate.wait();
-            let ((kind, hash), files) = &fresh[index];
-            let flags = local.apply(writer, &files[0].path, *hash, &mut doc, &mut report)?;
+            let ((kind, hash, engine), files) = &fresh[index];
+            let mut external = None;
+            if let Some(engine) = engine {
+                let rules = store::egress::load(data)?.roots;
+                // 同一内容同时出现在多个目录时，以更严格的那份为准。
+                let source = files
+                    .iter()
+                    .filter_map(|file| Some((file, rules.iter().find(|r| r.id == file.meta.root)?)))
+                    .max_by_key(|(_, rule)| match rule.mode.as_str() {
+                        "off" => 2,
+                        "manual" => 1,
+                        _ => 0,
+                    });
+                if let Some((file, rule)) = source {
+                    let job = store::egress::Document {
+                        root: rule.id,
+                        identity: rule.identity.clone(),
+                        engine: engine.clone(),
+                        hash: *hash,
+                        relative: file.meta.relative.clone(),
+                        pages: doc.pages.len() as u32,
+                        page: (!(*kind == Kind::Pdf && self.plan.whole)).then_some(0),
+                    };
+                    external = crate::external::apply(gate, writer, job, &mut doc, &mut report)?
+                        .map(|flags| (flags, format!("{}@{}", kind.parser(), engine)));
+                }
+            }
+            let (flags, parser) = if let Some((flags, parser)) = external {
+                (Ok(flags), parser)
+            } else {
+                let mut parser = local.parser(*kind);
+                if !doc.pages.iter().any(|page| page.needs_ocr) {
+                    parser = kind.parser().to_owned();
+                }
+                (
+                    local.apply(writer, &files[0].path, *hash, &mut doc, &mut report)?,
+                    parser,
+                )
+            };
             let mut changed = Vec::new();
             for item in files {
                 changed.push(fingerprint(&item.path).ok() != Some(*hash));
@@ -428,7 +502,7 @@ impl Scanner {
                         let id = batch.put_with_flags(
                             Input {
                                 hash: *hash,
-                                parser: &local.parser(*kind),
+                                parser: &parser,
                                 version: kind.version(),
                                 document: doc.document,
                             },
@@ -475,6 +549,7 @@ fn parse_groups(
     report: &mut Report,
     advance: &mut impl FnMut(i64) -> Result<()>,
     scans: &mut Vec<(usize, crate::Extracted, u8)>,
+    whole: bool,
 ) -> Result<()> {
     if groups.is_empty() {
         return Ok(());
@@ -492,12 +567,15 @@ fn parse_groups(
             })
         });
         for row in rx {
-            let ((kind, hash), files) = &groups[row.id];
+            let ((kind, hash, engine), files) = &groups[row.id];
             report.parsed += 1;
             // 正文必须来自计算哈希时的那一版，避免把改写中的文件错挂到旧哈希。
             let result = match row.result {
                 Ok(_) if fingerprint(&files[0].path).ok() != Some(*hash) => Err(Failure::Io),
-                Ok(doc) if doc.pages.iter().any(|page| page.needs_ocr) => {
+                Ok(doc)
+                    if (whole && *kind == Kind::Pdf && engine.is_some())
+                        || doc.pages.iter().any(|page| page.needs_ocr) =>
+                {
                     scans.push((row.id, doc, row.attempts));
                     continue;
                 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::data_dir;
 use egress::{Confirmations, Notice, Settings};
-use tauri::{AppHandle, State, ipc::Channel};
+use tauri::{AppHandle, Manager, State, ipc::Channel};
 
 #[tauri::command]
 pub async fn get_egress(app: AppHandle) -> egress::Result<Settings> {
@@ -14,9 +14,16 @@ pub async fn get_egress(app: AppHandle) -> egress::Result<Settings> {
 #[tauri::command]
 pub async fn set_egress(app: AppHandle, edit: Settings) -> egress::Result<Settings> {
     let dir = data_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || egress::save(&dir, edit))
+    let saved = tauri::async_runtime::spawn_blocking(move || egress::save(&dir, edit))
         .await
-        .map_err(|_| "无法保存外发设置")?
+        .map_err(|_| "无法保存外发设置")??;
+    let state = app.state::<crate::Desktop>();
+    if let Some(sender) = state.controller.lock().unwrap().as_mut() {
+        sender
+            .send(indexer::Control::Plan(saved.policy.plan()))
+            .map_err(|_| "设置已保存，重启后生效")?;
+    }
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -39,4 +46,35 @@ pub async fn list_egress_log(
         .await
         .map_err(|_| "无法读取外发记录")?
         .map_err(|_| "无法读取外发记录")
+}
+
+#[tauri::command]
+pub async fn set_credential(
+    policy: egress::Policy,
+    whole: bool,
+    value: Option<egress::Credential>,
+) -> egress::Result<()> {
+    tauri::async_runtime::spawn_blocking(move || egress::set_credential(policy, whole, value))
+        .await
+        .map_err(|_| "无法访问系统钥匙串或凭据管理器")?
+}
+
+pub fn recognize(
+    dir: &std::path::Path,
+    prompts: &Confirmations,
+    job: &store::egress::Document,
+) -> egress::Result<indexer::Pages> {
+    let path = indexer::document_path(dir, job).map_err(|_| "识别文件已变更或离线")?;
+    egress::recognition::recognize(dir, prompts, job, &path, || {
+        let image = indexer::PageRenderer::default()
+            .render(&indexer::PageRequest {
+                path: path.clone(),
+                hash: Some(job.hash),
+                page: job.page.ok_or("缺少页码")?,
+                scale: 200. / 72.,
+            })
+            .map_err(|_| "无法渲染待识别页面")?;
+        let (png, width, height) = ocr::page_png(&image.webp, job.engine == "baidu-basic")?;
+        Ok(egress::recognition::Picture { png, width, height })
+    })
 }
