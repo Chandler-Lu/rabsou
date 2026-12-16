@@ -133,7 +133,16 @@ impl Policy {
             return Err("请先选择图片识别服务");
         }
         if !self.endpoint.is_empty() || matches!(self.image, Image::Http | Image::Vision) {
-            self.endpoint = parse(&self.endpoint)?.to_string();
+            let endpoint = parse(&self.endpoint)?;
+            if self.image == Image::Vision
+                && endpoint
+                    .path()
+                    .trim_end_matches('/')
+                    .ends_with("/embeddings")
+            {
+                return Err("接口地址与模型类型不符");
+            }
+            self.endpoint = endpoint.to_string();
         }
         let mut active = Vec::new();
         for (kind, spec) in [

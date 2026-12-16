@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { detectProtocol, protocolEndpoint, type Protocol } from './protocol'
 import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backend, type ApiKind, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
@@ -10,6 +11,9 @@ const emit = defineEmits<{ warning: [message: string] }>()
 const sheet = ref<HTMLDialogElement>()
 const consent = ref<HTMLDialogElement>()
 const rules = ref<Privacy>()
+const chatProtocol = ref<Protocol>('chat')
+const visionProtocol = ref<Protocol>('chat')
+let editVisionAddress = false
 const trusted = ref('')
 const savedRules = ref('')
 function signature(data: Privacy) {
@@ -89,6 +93,9 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
     result.value = ''
     savedRules.value = signature(data)
     rules.value = data
+    chatProtocol.value = detectProtocol(data.policy.chat.endpoint) ?? 'chat'
+    visionProtocol.value = detectProtocol(data.policy.endpoint) ?? 'chat'
+    editVisionAddress = false
     trusted.value = data.policy.trusted.join('\n')
     message.value = ''
     history.value = null
@@ -104,13 +111,33 @@ function changed(service: 'image' | 'pdf') {
   if (service === 'image') {
     if (policy.image === 'local' && policy.pdf === 'pages') policy.pdf = 'local'
     if (!custom.value) policy.endpoint = ''
-    if (policy.image !== 'vision') policy.model = ''
+    if (policy.image !== 'vision') {
+      policy.model = ''
+      visionProtocol.value = 'chat'
+    } else {
+      editVisionAddress = true
+      visionProtocol.value = detectProtocol(policy.endpoint) ?? visionProtocol.value
+    }
   }
   policy.global = enabled.value ? 'manual' : 'off'
 }
 
+function switchProtocol(kind: 'chat' | 'vision') {
+  const policy = rules.value!.policy
+  if (kind === 'chat') {
+    policy.chat.endpoint = protocolEndpoint(policy.chat.endpoint, chatProtocol.value)
+    changeApi('chat', true)
+  } else {
+    policy.endpoint = protocolEndpoint(policy.endpoint, visionProtocol.value)
+    changed('image')
+  }
+}
+
 function changeApi(kind: 'chat' | 'embedding', address: boolean) {
-  if (address) keys.value[kind] = empty()
+  if (address) {
+    keys.value[kind] = empty()
+    if (kind === 'chat') chatProtocol.value = detectProtocol(rules.value!.policy.chat.endpoint) ?? chatProtocol.value
+  }
   rules.value!.policy.global = enabled.value ? 'manual' : 'off'
 }
 
@@ -146,6 +173,12 @@ async function save(test?: ApiKind) {
   const draft = rules.value
   draft.policy.trusted = trusted.value.split('\n').map(line => line.trim()).filter(Boolean)
   try {
+    const policy = draft.policy
+    policy.chat.endpoint = protocolEndpoint(policy.chat.endpoint, chatProtocol.value)
+    // 旧版视觉服务允许自定义完整路径。仅编辑地址或协议后才补上标准后缀。
+    if (policy.image === 'vision' && editVisionAddress) {
+      policy.endpoint = protocolEndpoint(policy.endpoint, visionProtocol.value)
+    }
     await credentials(draft)
     const saved = await backend.savePrivacy({ ...draft, roots: folders.value.map(row => row.rule) })
     summary(saved)
@@ -207,6 +240,11 @@ defineExpose({ show })
           </label>
           <p v-if="rules.policy.image === 'baidu'">{{ t.baidu }}</p>
           <template v-if="custom">
+            <label v-if="rules.policy.image === 'vision'" class="line">{{ t.protocol }}
+              <select id="vision-protocol" v-model="visionProtocol" @change="switchProtocol('vision')">
+                <option v-for="(name, code) in t.protocols" :key="code" :value="code">{{ name }}</option>
+              </select>
+            </label>
             <input id="ocr-address" type="url" v-model="rules.policy.endpoint" :aria-label="t.endpoint"
               :placeholder="rules.policy.image === 'vision' ? t.vision : t.placeholder" spellcheck="false" autocomplete="off" @input="changed('image')" />
             <p v-if="/^http:/i.test(rules.policy.endpoint.trim())" class="caution">{{ t.insecure }}</p>
@@ -239,6 +277,11 @@ defineExpose({ show })
         </fieldset>
         <fieldset v-else :key="tab" :disabled="busy" class="api-fields stack">
           <p>{{ tab === 'chat' ? t.chatHint : t.embeddingHint }}</p>
+          <label v-if="tab === 'chat'" class="line">{{ t.protocol }}
+            <select id="chat-protocol" v-model="chatProtocol" @change="switchProtocol('chat')">
+              <option v-for="(name, code) in t.protocols" :key="code" :value="code">{{ name }}</option>
+            </select>
+          </label>
           <label class="line">{{ t.apiAddress }}
             <input id="api-endpoint" type="url" v-model="rules.policy[tab].endpoint" placeholder="https://api.example.org/v1"
               autocomplete="off" spellcheck="false" @input="changeApi(tab, true)" />
@@ -324,7 +367,8 @@ defineExpose({ show })
 .providers select { width: 66%; text-overflow: ellipsis; }
 .keys { display: flex; flex-wrap: wrap; gap: 8px; }
 .keys input[type=password] { flex: 1 1 128px; }
-.api-fields .line input { width: 76%; }
+.api-fields .line { white-space: nowrap; }
+.api-fields .line :is(input, select) { width: min(76%, calc(100% - 76px)); }
 .api-fields .remove { align-self: flex-end; }
 .probe { background: var(--mist); padding-inline: 14px; font-weight: 550; }
 .connected { color: var(--green); }

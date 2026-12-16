@@ -309,3 +309,28 @@ fn uni_reuses_task_after_timeout_and_waits_for_payment() {
     assert!(api.pending.borrow().is_none());
     assert_eq!(db::list(sample.dir.path(), None).unwrap().len(), 1);
 }
+
+#[test]
+fn vision_responses_sends_one_image_and_accepts_only_transcribed_text() {
+    let mut sample = Sample::new(Image::Vision, Pdf::Local);
+    let p = sample.dir.path();
+    let mut cfg = load(p).unwrap();
+    cfg.policy.endpoint = "https://mock.external.test/v1/responses".into();
+    sample.job.engine = save(p, cfg).unwrap().policy.plan().image.unwrap();
+    let mut api = Fake::default();
+    api.reply(json!({"status":"completed","output":[
+        {"type":"reasoning","text":"不是转录内容"},
+        {"type":"message","content":[{"type":"output_text","text":"行一\n行二"}]}
+    ]}));
+    let rows = sample.run(&mut api).unwrap();
+    assert_eq!(rows[0].len(), 2);
+    assert_eq!(rows[0][1].text, "行二");
+    assert_eq!(api.sent.len(), 1);
+    assert_eq!(api.sent[0].url().path(), "/v1/responses");
+    let request: Value = serde_json::from_str(&api.body(0)).unwrap();
+    assert_eq!(request["store"], false);
+    assert_eq!(
+        request["input"][0]["content"][1],
+        json!({"type":"input_image","image_url":"data:image/png;base64,cG5n"})
+    );
+}

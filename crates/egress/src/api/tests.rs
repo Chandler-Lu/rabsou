@@ -8,11 +8,12 @@ const STREAM: &str = ": ping\r\n\r\ndata: {\"choices\":[{\"delta\":{\"role\":\"a
 #[test]
 fn response_requires_complete_visible_text_and_ordered_valid_embeddings() {
     let mut text = vec![];
-    stream(STREAM.as_bytes(), |s| {
-        text.push(s.to_owned());
-        Ok(())
-    })
-    .unwrap();
+    Protocol::Chat
+        .read(STREAM.as_bytes(), |s| {
+            text.push(s.to_owned());
+            Ok(())
+        })
+        .unwrap();
     assert_eq!(text, ["合成", "响应"]);
     for data in [
         "data: [DONE]",
@@ -20,7 +21,7 @@ fn response_requires_complete_visible_text_and_ordered_valid_embeddings() {
         "data: {\"error\":{}}\n\ndata: [DONE]",
         STREAM.trim_end_matches("data: [DONE]\n\n"),
     ] {
-        assert!(stream(data.as_bytes(), |_| Ok(())).is_err());
+        assert!(Protocol::Chat.read(data.as_bytes(), |_| Ok(())).is_err());
     }
     let reordered = br#"{"data":[{"index":1,"embedding":[1,2]},{"index":0,"embedding":[2,3]}]}"#;
     assert_eq!(vectors(&reordered[..], 2).unwrap(), [[2., 3.], [1., 2.]]);
@@ -217,7 +218,7 @@ fn off_denial_manual_confirmation_and_stale_policy_gate_actual_post() {
 
 #[test]
 fn loopback_and_remote_errors_are_audited_without_following_redirects() {
-    let dir = setup(Mode::Off, "http://localhost:11434/v1");
+    let dir = setup(Mode::Off, "http://localhost:8765/v1");
     assert!(load(dir.path()).unwrap().bypass);
     for status in [302, 401, 403, 404, 429, 500] {
         let mock = Mock {
@@ -306,4 +307,168 @@ fn question_embedding_needs_a_matching_grant_and_no_passages() {
         db::list(dir, None).unwrap()[0].files[0].path,
         "语义检索问题"
     );
+}
+
+#[test]
+fn responses_and_chat_use_distinct_accounts_and_keep_embedding_separate() {
+    let mut spec = Spec {
+        endpoint: "https://api.example.test/prefix/v1/responses/".into(),
+        model: "test".into(),
+    };
+    let endpoint = spec.normalize(Kind::Chat).unwrap().unwrap();
+    assert_eq!(endpoint.path(), "/prefix/v1/responses");
+    assert_eq!(spec.normalize(Kind::Chat).unwrap().unwrap(), endpoint);
+    assert!(spec.normalize(Kind::Embedding).is_err());
+    spec.endpoint = "https://api.example.test/prefix/v1".into();
+    let chat = spec.normalize(Kind::Chat).unwrap().unwrap();
+    assert_ne!(account(Kind::Chat, &endpoint), account(Kind::Chat, &chat));
+}
+
+const DELTAS: &str = r#": keep-alive
+
+event: response.reasoning_summary_text.delta
+data: {"type":"response.reasoning_summary_text.delta","delta":"推理"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","delta":"合成"}
+
+data: {"type":"response.output_text.delta","delta":"响应"}
+
+data: {"type":"response.output_text.done","text":"合成响应"}
+
+"#;
+const COMPLETION: &str = r#"data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"reasoning","text":"推理"},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"合成响应"}]}]}}"#;
+
+#[test]
+fn responses_stream_only_emits_visible_text_once_and_requires_completion() {
+    for data in [
+        format!("{DELTAS}{COMPLETION}\n\ndata: [DONE]\n"),
+        COMPLETION.into(),
+    ] {
+        let mut pieces = vec![];
+        Protocol::Responses
+            .read(data.as_bytes(), |part| {
+                pieces.push(part.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(pieces.concat(), "合成响应");
+        assert_eq!(pieces.len(), if data.starts_with(':') { 2 } else { 1 });
+    }
+    for ending in [
+        "",
+        "data: [DONE]",
+        "data: bad",
+        r#"data: {"type":"response.incomplete"}"#,
+        r#"data: {"type":"response.failed"}"#,
+        r#"data: {"type":"response.refusal.delta","delta":"拒绝"}"#,
+        r#"data: {"type":"error","message":"private"}"#,
+        r#"data: {"type":"response.completed","response":{"status":"incomplete"}}"#,
+        r#"data: {"type":"response.completed","response":{"output":[{"type":"message","content":[{"type":"output_text","text":"其他"}]}]}}"#,
+    ] {
+        let data = format!("{DELTAS}{ending}\n");
+        let err = Protocol::Responses
+            .read(data.as_bytes(), |_| Ok(()))
+            .unwrap_err();
+        assert!(!err.contains("private"));
+    }
+    assert_eq!(
+        Protocol::Responses.read(DELTAS.as_bytes(), |_| Err("取消")),
+        Err("取消")
+    );
+}
+
+#[test]
+fn non_streaming_json_is_read_without_reposting_or_exposing_reasoning() {
+    let chat = json!({"choices":[{"message":{"content":"合成响应"},"finish_reason":"stop"}]});
+    let responses = json!({"status":"completed","output":[
+        {"type":"reasoning","text":"推理"},
+        {"type":"message","role":"assistant","content":[
+            {"type":"output_text","text":"合成"},{"type":"output_text","text":"响应"}]}
+    ]});
+    for (protocol, reply) in [(Protocol::Chat, chat), (Protocol::Responses, responses)] {
+        let mut text = String::new();
+        protocol
+            .read(
+                serde_json::to_string_pretty(&reply).unwrap().as_bytes(),
+                |s| {
+                    text.push_str(s);
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(text, "合成响应");
+    }
+    for reply in [
+        json!({"output":[{"type":"message","content":[{"type":"refusal","refusal":"拒绝"}]}]}),
+        json!({"output":[{"type":"reasoning","text":"推理"}]}),
+        json!({"output":[{"type":"message","role":"user","content":[{"type":"output_text","text":"问题"}]}]}),
+        json!({"status":"failed","error":{"message":"private"}}),
+    ] {
+        assert!(
+            Protocol::Responses
+                .read(reply.to_string().as_bytes(), |_| Ok(()))
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn responses_probes_and_rewrite_use_the_selected_route_once_per_request() {
+    #[derive(Default)]
+    struct Responses(Cell<usize>);
+    impl Transport for Responses {
+        fn key(&self, _: Kind, _: &Url, _: &Policy) -> Result<String> {
+            Ok(String::new())
+        }
+        fn execute(&self, _: Client, request: Request) -> Result<(u16, Box<dyn Read>)> {
+            self.0.set(self.0.get() + 1);
+            assert_eq!(request.url().path(), "/v1/responses");
+            let body: Value =
+                serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+            assert_eq!(body["stream"], true);
+            assert_eq!(body["store"], false);
+            assert!(body.get("tools").is_none() && body.get("messages").is_none());
+            let user = &body["input"][0];
+            assert_eq!(user["role"], "user");
+            match self.0.get() {
+                1 => assert_eq!(user["content"], PING),
+                2 => {
+                    assert_eq!(user["content"][0], json!({"type":"input_text","text":PING}));
+                    assert_eq!(
+                        user["content"][1],
+                        json!({"type":"input_image","image_url":format!("data:image/png;base64,{PIXEL}")})
+                    );
+                }
+                3 => {
+                    assert_eq!(body["instructions"], "合成提示词和日期");
+                    assert_eq!(body["input"], json!([{"role":"user","content":"找报告"}]));
+                }
+                _ => panic!("不应重复发送"),
+            }
+            Ok((200, Box::new(Cursor::new(format!("{DELTAS}{COMPLETION}")))))
+        }
+    }
+    let dir = setup(Mode::Auto, "https://api.example.test/v1");
+    let p = dir.path();
+    let mut cfg = load(p).unwrap();
+    cfg.policy.chat.endpoint = "https://api.example.test/v1/responses".into();
+    cfg.policy.image = Image::Vision;
+    cfg.policy.endpoint = "https://vision.example.test/v1/responses".into();
+    cfg.policy.model = "vision".into();
+    save(p, cfg).unwrap();
+    let prompts = Confirmations::default();
+    let mock = Responses::default();
+    probe_with(p, &prompts, Kind::Chat, &mock).unwrap();
+    probe_with(p, &prompts, Kind::Vision, &mock).unwrap();
+    let result = call(
+        p,
+        &prompts,
+        Task::Rewrite("合成提示词和日期", "找报告"),
+        &mock,
+    )
+    .unwrap();
+    assert_eq!(result.text, "合成响应");
+    assert_eq!(mock.0.get(), 3);
+    assert_eq!(db::list(p, None).unwrap().len(), 3);
 }

@@ -24,17 +24,28 @@ impl Transport for Fake {
             assert!(!raw.contains(private));
         }
         let body: Value = serde_json::from_str(raw).unwrap();
-        assert_eq!(body["messages"].as_array().unwrap().len(), 2);
-        let content: Value =
-            serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+        let responses = request.url().path() == "/v1/responses";
+        let user = if responses {
+            assert_eq!(body["store"], false);
+            assert_eq!(body["instructions"], SYSTEM);
+            assert!(body.get("messages").is_none());
+            &body["input"][0]
+        } else {
+            assert_eq!(body["messages"].as_array().unwrap().len(), 2);
+            &body["messages"][1]
+        };
+        let content: Value = serde_json::from_str(user["content"].as_str().unwrap()).unwrap();
         let docs = content["materials"].as_array().unwrap();
         assert_eq!(docs.len(), 8);
         for (i, doc) in docs.iter().enumerate() {
             assert_eq!(doc["id"], i + 1);
             assert_eq!(doc["text"], format!("第{i}段"));
         }
-        let reply =
-            "data: {\"choices\":[{\"delta\":{\"content\":\"回答[1]。\"}}]}\n\ndata: [DONE]\n\n";
+        let reply = if responses {
+            "data: {\"type\":\"response.output_text.delta\",\"delta\":\"回答[1]。\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n"
+        } else {
+            "data: {\"choices\":[{\"delta\":{\"content\":\"回答[1]。\"}}]}\n\ndata: [DONE]\n\n"
+        };
         Ok((200, Box::new(Cursor::new(reply.as_bytes()))))
     }
 }
@@ -125,7 +136,15 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
     items[10].start = 1;
     assert!(run(&items).is_err());
     assert_eq!(transport.0.get(), 1);
+    let mut cfg = load(p).unwrap();
+    cfg.policy.chat.endpoint = "https://api.example.test/v1/responses".into();
+    save(p, cfg).unwrap();
+    items[10].start = "本地上下文😀".len() as u32;
+    let answer = run(&items).unwrap();
+    assert_eq!((answer.sources.len(), answer.blocked), (8, 10));
+    assert_eq!(answer.text, "回答[1]。");
+    assert_eq!(transport.0.get(), 2);
     let logs = db::list(p, None).unwrap();
-    assert_eq!(logs.len(), 1);
+    assert_eq!(logs.len(), 2);
     assert!(!serde_json::to_string(&logs).unwrap().contains("第0段"));
 }

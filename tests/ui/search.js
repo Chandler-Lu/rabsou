@@ -898,14 +898,20 @@ window.checkApis = async () => {
   }
   const keys = []
   const tested = []
+  const addresses = []
   const marker = crypto.randomUUID()
   core.invoke = async (cmd, args) => {
     if (cmd === 'set_api_key') {
       if (args.key !== marker && args.key !== null) throw Error('密钥参数错误')
+      addresses.push(args.spec.endpoint)
       keys.push(args.key === null ? 'remove' : args.kind)
       return
     }
-    if (cmd === 'set_credential') return
+    if (cmd === 'set_credential') {
+      if (args.value.key !== marker) throw Error('视觉密钥参数错误')
+      addresses.push(args.policy.endpoint)
+      return
+    }
     if (cmd === 'set_egress' && JSON.stringify(args).includes(marker)) throw Error('密钥泄漏到普通设置')
     if (cmd === 'test_endpoint') {
       tested.push(args.kind)
@@ -917,6 +923,7 @@ window.checkApis = async () => {
     await click('.show-settings')
     checkInsets('.settings')
     await click('.open-api')
+    if (el('#chat-protocol').value !== 'chat') throw Error('旧配置应默认使用对话补全')
     await set('#api-endpoint', 'https://one.example/v1')
     await click('.probe')
     if (tested.length || !el('.privacy [role=alert]')) throw Error('配置不完整时不应发送')
@@ -929,7 +936,7 @@ window.checkApis = async () => {
     if (!el('.connected')?.textContent.includes('42 ms') || privacy.policy.global !== 'manual') throw Error('对话接口保存或测试错误')
     await click('.modes [value=auto]')
     await click('.api-tabs [value=embedding]')
-    if (el('#api-key').value || el('#api-model').value) throw Error('向量接口继承对话设置')
+    if (el('#chat-protocol') || el('#api-key').value || el('#api-model').value) throw Error('向量接口继承对话设置')
     await set('#api-endpoint', 'https://embed.example/v1')
     await set('#api-model', 'embedding')
     await set('#api-key', marker)
@@ -945,9 +952,36 @@ window.checkApis = async () => {
     await set('.providers input[type=text]', 'vision')
     await click('.probe')
     if (tested.join() !== 'chat,embedding,vision' || keys.join() !== 'chat,embedding,remove') throw Error('接口或密钥串用')
+    await set('.providers input[type=password]', marker)
+    await set('#vision-protocol', 'responses')
+    if (el('.providers input[type=password]').value || el('#ocr-address').value !== 'https://vision.example/v1/responses') throw Error('切换视觉协议未重置地址或密钥')
+    await set('.providers input[type=password]', marker)
+    await click('.probe')
+    checkInsets('.privacy')
+    await click('.api-tabs [value=chat]')
+    if (el('#chat-protocol').value !== 'chat') throw Error('对话和视觉共用了协议')
+    await click('.modes [value=auto]')
+    await set('#api-key', marker)
+    await set('#chat-protocol', 'responses')
+    if (el('#api-key').value || !el('.modes [value=manual]').checked || el('#api-endpoint').value !== 'https://two.example/v1/responses') throw Error('切换协议未重置对话密钥、地址或档位')
+    await set('#api-endpoint', 'https://two.example/v1/chat/completions')
+    if (el('#chat-protocol').value !== 'chat') throw Error('完整地址未切换到 Chat Completions')
+    await set('#api-endpoint', 'https://two.example/v1/responses/')
+    if (el('#chat-protocol').value !== 'responses') throw Error('完整地址未切换到 Responses')
+    await set('#api-endpoint', 'https://two.example/v1')
+    await set('#api-key', marker)
+    await click('.probe')
+    if (tested.join() !== 'chat,embedding,vision,vision,chat' || privacy.policy.chat.endpoint !== 'https://two.example/v1/responses'
+        || privacy.policy.endpoint !== 'https://vision.example/v1/responses'
+        || addresses.at(-1) !== privacy.policy.chat.endpoint || addresses.at(-2) !== privacy.policy.endpoint) throw Error('测试与凭据未绑定同一地址')
+    await click('.privacy .primary')
+    await click('.open-api')
+    if (el('#chat-protocol').value !== 'responses' || el('#api-key').value) throw Error('重开后对话协议丢失或密钥回显')
+    await click('.api-tabs [value=ocr]')
+    if (el('#vision-protocol').value !== 'responses') throw Error('重开后视觉协议丢失')
     await click('.privacy .primary')
     await click('.settings .actions button')
-    return { tested, keys, manual: true, dimensions: 768 }
+    return { tested, keys, manual: true, dimensions: 768, protocols: ['chat', 'responses'] }
   } finally { core.invoke = original }
 }
 

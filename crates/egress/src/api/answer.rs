@@ -198,10 +198,8 @@ fn answer_with(
         return Err("未同意发送资料");
     }
     let content = json!({"question":question,"materials":materials});
-    let body = json!({"model":model,"stream":true,"messages":[
-        {"role":"system","content":SYSTEM},
-        {"role":"user","content":content.to_string()}
-    ]});
+    let protocol = Protocol::from_url(&url);
+    let body = protocol.request(model, Some(SYSTEM), &content.to_string(), None);
     let client = send::client()?;
     let key = transport.key(Kind::Chat, &url, policy)?;
     let mut request = client
@@ -237,7 +235,7 @@ fn answer_with(
     let (status, reader) = transport.execute(client, request)?;
     response_status(status)?;
     let mut text = String::new();
-    stream(reader, |delta| {
+    protocol.read(reader, |delta| {
         if !valid() {
             return Err(STALE);
         }

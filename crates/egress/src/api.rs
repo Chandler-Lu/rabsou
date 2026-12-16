@@ -6,12 +6,10 @@ use crate::{
 };
 use reqwest::blocking::{Client, Request};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use std::{
-    io::{BufRead, BufReader, Read},
-    path::Path,
-    time::Instant,
-};
+#[cfg(test)]
+use serde_json::Value;
+use serde_json::json;
+use std::{io::Read, path::Path, time::Instant};
 use url::Url;
 
 const INVALID: &str = "请填写接口地址和模型名称，或同时留空以停用";
@@ -59,20 +57,20 @@ impl Spec {
             return Err(INVALID);
         }
         let mut url = parse(&self.endpoint)?;
-        let suffix = if kind == Kind::Embedding {
+        let path = url.path().trim_end_matches('/');
+        let embedding = kind == Kind::Embedding;
+        let full = path.ends_with("/chat/completions") || path.ends_with("/responses");
+        if (embedding && full) || (!embedding && path.ends_with("/embeddings")) {
+            return Err("接口地址与模型类型不符");
+        }
+        let suffix = if full || path.ends_with("/embeddings") {
+            ""
+        } else if embedding {
             "/embeddings"
         } else {
             "/chat/completions"
         };
-        let path = url.path().trim_end_matches('/').to_owned();
-        if !path.ends_with(suffix) {
-            if path.ends_with("/embeddings") || path.ends_with("/chat/completions") {
-                return Err("接口地址与模型类型不符");
-            }
-            url.set_path(&format!("{path}{suffix}"));
-        } else if url.path().ends_with('/') {
-            url.set_path(&path);
-        }
+        url.set_path(&format!("{path}{suffix}"));
         self.endpoint = url.to_string();
         Ok(Some(url))
     }
@@ -150,41 +148,8 @@ fn response_status(status: u16) -> Result<()> {
     }
 }
 
-/// 仅传递可见文本，忽略推理、工具和其他扩展字段。流被截断时不接受残缺结果。
-fn stream(reader: impl Read, mut emit: impl FnMut(&str) -> Result<()>) -> Result<()> {
-    let mut reader = BufReader::new(reader.take(LIMIT + 1));
-    let mut line = String::new();
-    let mut total = 0;
-    let mut has_text = false;
-    loop {
-        line.clear();
-        let n = reader.read_line(&mut line).map_err(|_| FAILED)?;
-        total += n as u64;
-        if n == 0 || total > LIMIT {
-            return Err(BAD);
-        }
-        let Some(data) = line.trim().strip_prefix("data:").map(str::trim) else {
-            continue;
-        };
-        if data == "[DONE]" {
-            return if has_text { Ok(()) } else { Err(BAD) };
-        }
-        let part: Value = serde_json::from_str(data).map_err(|_| BAD)?;
-        if !part["error"].is_null() {
-            return Err(BAD);
-        }
-        let choice = &part["choices"][0];
-        if let Some(reason) = choice["finish_reason"].as_str()
-            && reason != "stop"
-        {
-            return Err("模型回复被截断或未正常结束");
-        }
-        if let Some(text) = choice["delta"]["content"].as_str() {
-            has_text |= !text.trim().is_empty();
-            emit(text)?;
-        }
-    }
-}
+mod protocol;
+pub(crate) use protocol::Protocol;
 
 fn vectors(reader: impl Read, count: usize) -> Result<Vec<Vec<f32>>> {
     #[derive(Deserialize)]
@@ -353,19 +318,16 @@ fn call(
     {
         return Err("未同意本次发送");
     }
+    let protocol = Protocol::from_url(&url);
     let body = match kind {
         Kind::Embedding => json!({"model":model,"input":[question],"encoding_format":"float"}),
-        Kind::Chat => {
-            let mut messages = Vec::new();
-            if let Task::Rewrite(instructions, _) = task {
-                messages.push(json!({"role":"system","content":instructions}));
-            }
-            messages.push(json!({"role":"user","content":question}));
-            json!({"model":model,"stream":true,"messages":messages})
+        Kind::Chat | Kind::Vision => {
+            let instructions = match task {
+                Task::Rewrite(system, _) => Some(system),
+                _ => None,
+            };
+            protocol.request(model, instructions, question, vision.then_some(PIXEL))
         }
-        Kind::Vision => json!({"model":model,"stream":true,"messages":[{"role":"user","content":[
-            {"type":"text","text":PING},{"type":"image_url","image_url":{"url":format!("data:image/png;base64,{PIXEL}")}}
-        ]}]}),
     };
     let client = send::client()?;
     let key = transport.key(kind, &url, &policy)?;
@@ -397,7 +359,7 @@ fn call(
     let vector = if kind == Kind::Embedding {
         vectors(reader, 1)?.pop()
     } else {
-        stream(reader, |delta| {
+        protocol.read(reader, |delta| {
             if text.len() + delta.len() > 16384 {
                 return Err(BAD);
             }
