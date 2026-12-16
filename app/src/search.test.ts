@@ -79,3 +79,32 @@ test('命中按本次最高分换算，大小按二进制单位显示', () => {
   expect(sizeLabel(1024)).toBe('1 KB')
   expect(sizeLabel(2 ** 20)).toBe('1.0 MB')
 })
+
+test('仅文件名可与其余开关叠加，正则保留输入两端的空格', async () => {
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  const state = setup()
+  state.query.value = '  foo  '
+  state.options.nameOnly = true
+  state.options.caseSensitive = true
+  state.options.word = true
+  state.options.regex = true
+  await vi.advanceTimersByTimeAsync(150)
+  expect(search.mock.calls[0][0]).toMatchObject({
+    text: '  foo  ', nameOnly: true, caseSensitive: true, word: true, regex: true,
+  })
+  state.options.nameOnly = false
+  state.options.regex = false
+  await vi.advanceTimersByTimeAsync(150)
+  expect(search.mock.calls[1][0]).toMatchObject({ text: 'foo', nameOnly: false, regex: false })
+})
+
+test('仅有解析失败的文件时也能查询名称', async () => {
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  const state = setup()
+  state.status.value = { ...state.status.value!, indexed: 0, failed: [[9, 'password']] }
+  state.query.value = '*.pdf'
+  state.options.nameOnly = true
+  await vi.advanceTimersByTimeAsync(150)
+  expect(search).toHaveBeenCalledOnce()
+  expect(search.mock.calls[0][0]).toMatchObject({ nameOnly: true, text: '*.pdf' })
+})

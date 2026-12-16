@@ -72,6 +72,8 @@ pub struct FileMeta {
 }
 
 pub struct StoredFile {
+    pub name: String,
+    pub ext: String,
     pub id: i64,
     pub meta: FileMeta,
     pub text_id: Option<i64>,
@@ -82,6 +84,19 @@ pub struct StoredFile {
 }
 
 impl Reader {
+    /// 本机日历日的毫秒范围，包含起止两端。先加一天再换算，以适应夏令时。
+    pub fn local_day(&self, date: &str) -> Result<Option<(i64, i64)>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT unixepoch(?1,'utc')*1000, unixepoch(?1,'+1 day','utc')*1000-1
+             WHERE length(?1)=10 AND date(?1,'+0 days')=?1",
+                [date],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
     pub fn roots(&self) -> Result<Vec<Root>> {
         let mut stmt = self.0.prepare(
             "SELECT r.id,v.uid,v.mount_path,r.rel_path,r.excludes FROM roots r
@@ -104,7 +119,7 @@ impl Reader {
     pub fn files(&self) -> Result<Vec<StoredFile>> {
         let mut stmt = self.0.prepare(
             "SELECT f.id,f.root_id,f.rel_path,f.size,f.mtime,f.ctime,f.text_id,
-                    t.parser_version,f.status,f.reason,f.attempts
+                    t.parser_version,f.status,f.reason,f.attempts,f.name,f.ext
              FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.id",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -122,6 +137,8 @@ impl Reader {
                 status: r.get(8)?,
                 reason: r.get(9)?,
                 attempts: r.get(10)?,
+                name: r.get(11)?,
+                ext: r.get(12)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

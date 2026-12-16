@@ -59,6 +59,9 @@ progress { margin-bottom: 24px; accent-color: var(--green); }
 .file-icon.pptx { color: #b35024; }
 .file-icon text { stroke: none; fill: currentColor; font: bold 10px -apple-system, sans-serif; }
 .details { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.filename { display: flex; align-items: center; gap: 8px; }
+.filename strong { overflow: hidden; text-overflow: ellipsis; }
+.details .filename span { flex: none; color: var(--green); font-size: 11px; padding: 0 5px; border-radius: 4px; background: #dcefe9; }
 .details strong { font-weight: 580; font-size: 15px; }
 .details span { color: var(--muted); font-size: 12px; }
 .meta,.rank { text-align: right; }
@@ -76,6 +79,7 @@ li { border-bottom: 1px solid var(--line); padding: 6px 0; }
 @media (max-width: 690px) {
   header { gap: 10px 14px; padding: 15px 16px 9px; }
   .brand, nav { gap: 10px; }
+  .folder { max-width: calc(100% - 349px); }
   nav { grid-column: 1/-1; }
   .result { grid-template-columns: 28px minmax(0,1fr) 80px; }
   .meta { display: none; }

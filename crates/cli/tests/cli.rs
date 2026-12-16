@@ -43,6 +43,10 @@ fn selftest_json_is_isolated_and_reproducible() {
     assert!(output.status.success());
     let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["queries"], 16);
+    assert_eq!(result["combinations"], 16);
+    assert_eq!(result["name_only"], 8);
+    assert_eq!(result["coverage"], serde_json::json!(vec![1; 16]));
+    assert!(result["mixed"].as_u64().unwrap() > 0);
     assert_eq!(result["mismatches"], 0);
     assert!(result["matched"].as_u64().unwrap() > 0);
     assert_eq!(output.stdout, run().stdout);
@@ -258,4 +262,110 @@ fn mixed_index_shares_only_matching_parsers_and_cleans_up() {
             .unwrap()
             .is_empty()
     );
+}
+
+#[test]
+fn search_combines_files_with_shared_bodies_and_filters() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("cache");
+    let root = temp.path().join("synthetic");
+    let nested = root.join("仅目录含此词");
+    std::fs::create_dir_all(&nested).unwrap();
+    for name in ["项目一.txt", "项目二.MD", "草案.txt"] {
+        std::fs::write(nested.join(name), "上海 上海 中文set命令").unwrap();
+    }
+    std::fs::write(nested.join("未解析.docx"), b"invalid").unwrap();
+    let cmd = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_rabsou-cli"))
+            .arg("--data")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let run = |args: &[&str]| {
+        let output = cmd(args);
+        assert!(output.status.success() && output.stderr.is_empty());
+        assert!(!String::from_utf8_lossy(&output.stdout).contains(temp.path().to_str().unwrap()));
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(run(&["root", "add", root.to_str().unwrap()])["id"], 1);
+    assert_eq!(run(&["index"])["indexed"], 3);
+    let q = run(&["search", "项目 上海 -草案", "--limit", "1"]);
+    assert_eq!(q["total"], 2);
+    assert_eq!(q["hits"].as_array().unwrap().len(), 1);
+    assert_eq!(q["hits"][0]["count"], 2);
+    assert_eq!(q["hits"][0]["nameHit"], true);
+    let q = run(&[
+        "search",
+        "项目 上海",
+        "--root",
+        "1",
+        "--ext",
+        "md",
+        "--since",
+        "2000-02-29",
+        "--until",
+        "2099-12-31",
+    ]);
+    assert_eq!(q["total"], 1);
+    assert_eq!(q["hits"][0]["name"], "项目二.MD");
+    assert_eq!(
+        run(&["search", "项目", "--until", "2000-01-01"])["total"],
+        0
+    );
+    assert_eq!(run(&["search", "项目", "--root", "2"])["total"], 0);
+    assert_eq!(run(&["search", "仅目录含此词"])["total"], 0);
+    assert_eq!(run(&["search", "上海", "--name-only"])["total"], 0);
+    assert_eq!(
+        run(&["search", "项目?.txt", "--name-only", "--case", "--word"])["total"],
+        1
+    );
+    assert_eq!(
+        run(&[
+            "search",
+            r"^项目.\.MD$",
+            "--name-only",
+            "--word",
+            "--case",
+            "--regex"
+        ])["total"],
+        1
+    );
+    assert_eq!(run(&["search", "set", "--word", "--case"])["total"], 3);
+    assert_eq!(run(&["search", "上海 -项目"])["total"], 1);
+    assert_eq!(run(&["search", "项目 -上海"])["total"], 0);
+    assert_eq!(run(&["search", "项目 -上海", "--name-only"])["total"], 2);
+    let q = run(&["search", "*.docx", "--name-only"]);
+    assert_eq!(q["total"], 1);
+    assert_eq!(q["hits"][0]["count"], 0);
+    assert_eq!(q["hits"][0]["nameHit"], true);
+
+    for args in [
+        vec!["search"],
+        vec!["search", "--case"],
+        vec!["search", "-private"],
+        vec!["search", "private(", "--regex"],
+        vec!["search", "private", "--word", "--word"],
+        vec!["search", "private", "--root", "0"],
+        vec!["search", "private", "--since", "2026-02-29"],
+        vec![
+            "search",
+            "private",
+            "--until",
+            "2026-01-01",
+            "--since",
+            "2026-02-01",
+        ],
+        vec!["search", "private", "--limit", "0"],
+        vec!["search", "private", "--ext", "md,"],
+        vec!["index", "--name-only"],
+    ] {
+        let output = cmd(&args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(!error.contains("private") && !error.contains(temp.path().to_str().unwrap()));
+    }
 }

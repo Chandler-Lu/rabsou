@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 手写文件级标准答案，同时核对正文次数和名称标记。
+use anyhow::Result;
+use search::{Engine, FileRef, Flags, Input, parse};
+
+fn file(id: i64, name: &str, text_id: Option<i64>) -> FileRef<'_> {
+    FileRef {
+        id,
+        name,
+        text_id,
+        mtime: 0,
+    }
+}
+
+fn check(
+    engine: &Engine,
+    files: &[FileRef<'_>],
+    text: &str,
+    flags: Flags,
+    expected: &[(i64, usize, bool)],
+) -> Result<()> {
+    let q = parse(text, flags).unwrap();
+    let indexed = engine.search_files(&q, files)?;
+    assert_eq!(indexed, engine.full_scan_files(&q, files)?);
+    let mut rows: Vec<_> = indexed
+        .into_iter()
+        .map(|h| (h.id, h.count, h.name_hit))
+        .collect();
+    rows.sort_unstable();
+    assert_eq!(rows, expected);
+    Ok(())
+}
+
+#[test]
+fn each_group_can_match_either_field_but_never_across_a_boundary() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let engine = Engine::build(
+        tmp.path(),
+        [
+            "上海 上海 终稿",
+            "北京 预算",
+            "上海 草案",
+            "上海\n预算",
+            "封面",
+        ]
+        .into_iter()
+        .map(Input::plain),
+    )?;
+    let files = [
+        file(11, "预算.docx", Some(1)),
+        file(12, "草案.docx", Some(1)),
+        file(13, "预算上海.pdf", Some(2)),
+        file(14, "预算.docx", Some(3)),
+        file(15, "预算草案.xlsx", Some(4)),
+        file(16, "上海预算.txt", None),
+        file(17, "上海", Some(5)),
+    ];
+    let f = Flags::default();
+    check(
+        &engine,
+        &files,
+        "预算 上海 -草案",
+        f,
+        &[(11, 2, true), (13, 1, true), (16, 0, true)],
+    )?;
+    check(
+        &engine,
+        &files,
+        "预算 上海 OR 北京 -草案",
+        f,
+        &[(11, 2, true), (13, 2, true), (16, 0, true)],
+    )?;
+    check(
+        &engine,
+        &files,
+        "上海 -预算",
+        f,
+        &[(12, 2, false), (17, 0, true)],
+    )?;
+    check(&engine, &files, "“上海 预算”", f, &[(16, 0, true)])?;
+    check(
+        &engine,
+        &files,
+        "预算 -“上海 终稿”",
+        f,
+        &[(13, 1, true), (14, 0, true), (15, 1, true), (16, 0, true)],
+    )?;
+    check(&engine, &files, "上海封面", f, &[])?;
+    check(
+        &engine,
+        &files,
+        r"上海\s*封面",
+        Flags { regex: true, ..f },
+        &[],
+    )?;
+    check(&engine, &files, "上海 or 北京", f, &[])?;
+    check(
+        &engine,
+        &files,
+        "上海 -草案",
+        Flags {
+            name_only: true,
+            ..f
+        },
+        &[(13, 0, true), (16, 0, true), (17, 0, true)],
+    )?;
+    Ok(())
+}
+
+#[test]
+fn wildcard_matches_the_whole_basename_and_never_reads_text() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let engine = Engine::build(tmp.path(), [Input::plain("无关正文")])?;
+    // 若访问这个故意不存在的原文编号，核对会报错。
+    let files = [
+        file(1, "项目😀.DOCX", Some(900)),
+        file(2, "项目10.docx", None),
+        file(3, "旧项目1.docx", None),
+        file(4, "项目１.docx.tmp", None),
+        file(5, "项目1.docx", None),
+        file(6, "项目[1].docx", None),
+    ];
+    let f = Flags {
+        name_only: true,
+        ..Default::default()
+    };
+    check(
+        &engine,
+        &files,
+        "项目?.docx",
+        f,
+        &[(1, 0, true), (5, 0, true)],
+    )?;
+    check(
+        &engine,
+        &files,
+        "项目?.docx",
+        Flags { case: true, ..f },
+        &[(5, 0, true)],
+    )?;
+    check(
+        &engine,
+        &files,
+        "*.docx -旧* -项目1* -项目[1]*",
+        f,
+        &[(1, 0, true)],
+    )?;
+    check(&engine, &files, "项目[?].docx", f, &[(6, 0, true)])?;
+    check(
+        &engine,
+        &files,
+        "旧项 OR 目10",
+        f,
+        &[(2, 0, true), (3, 0, true)],
+    )?;
+    check(
+        &engine,
+        &files,
+        r"^项目[0-9]\.docx$",
+        Flags {
+            regex: true,
+            word: true,
+            case: true,
+            ..f
+        },
+        &[(5, 0, true)],
+    )?;
+    assert!(parse("*.docx", Flags { regex: true, ..f }).is_err());
+    assert!(parse("-*.docx", f).is_err());
+    Ok(())
+}
+
+#[test]
+fn word_case_width_regex_and_exclusions_use_the_verified_field() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let engine = Engine::build(
+        tmp.path(),
+        ["reset 使用set命令 set_x", "nodeport", "set?", "foo * bar"]
+            .into_iter()
+            .map(Input::plain),
+    )?;
+    let files = [
+        file(11, "使用ＳＥＴ命令.pdf", Some(1)),
+        file(12, "set_x.docx", Some(2)),
+        file(13, "set.txt", Some(2)),
+        file(14, "reset.md", Some(3)),
+        file(15, "xa a a.log", Some(4)),
+    ];
+    let word = Flags {
+        word: true,
+        ..Default::default()
+    };
+    check(
+        &engine,
+        &files,
+        "set",
+        word,
+        &[(11, 1, true), (13, 0, true), (14, 1, false)],
+    )?;
+    check(
+        &engine,
+        &files,
+        "set -NodePort",
+        Flags { case: true, ..word },
+        &[(11, 1, false), (13, 0, true), (14, 1, false)],
+    )?;
+    check(
+        &engine,
+        &files,
+        "SET",
+        Flags { case: true, ..word },
+        &[(11, 0, true)],
+    )?;
+    check(
+        &engine,
+        &files,
+        "SET",
+        Flags {
+            case: true,
+            regex: true,
+            ..word
+        },
+        &[],
+    )?;
+    check(&engine, &files, "\"a a\"", word, &[(15, 0, true)])?;
+    check(&engine, &files, "*", word, &[(15, 1, false)])?;
+    check(&engine, &files, "?", word, &[(14, 1, false)])?;
+    check(
+        &engine,
+        &files,
+        r"set OR reset",
+        Flags {
+            regex: true,
+            ..word
+        },
+        &[],
+    )?;
+    Ok(())
+}

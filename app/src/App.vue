@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
 import { appName } from './messages'
@@ -9,6 +9,10 @@ import { useSearch } from './search'
 import './style.css'
 
 const { status, query, composing, options, hits, elapsed, problem, pending, selected } = useSearch()
+const prompt = computed(() => {
+  if (options.regex) return options.nameOnly ? '用正则表达式搜索文件名' : '用正则表达式搜索文件名和正文'
+  return options.nameOnly ? '搜索文件名，例如 *.docx' : '搜索文件名和正文'
+})
 const startup = ref<number>()
 const input = ref<HTMLInputElement>()
 const dialog = ref<HTMLDialogElement>()
@@ -162,7 +166,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       <div class="brand"><img :src="icon" width="34" height="34" alt="" /><h1>{{ appName }}</h1></div>
       <div class="searchbox">
         <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        <input ref="input" v-model="query" placeholder="搜索文件正文" aria-label="搜索文件正文"
+        <input ref="input" v-model="query" :placeholder="prompt" :aria-label="prompt"
           spellcheck="false" autocomplete="off" @compositionstart="composing = true" @compositionend="composing = false" />
         <button v-if="query" class="clear" aria-label="清空搜索" @click="query = ''; input?.focus()">×</button>
         <kbd v-else>{{ shortcut }}</kbd>
@@ -171,6 +175,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <label><input v-model="options.regex" type="checkbox" />正则表达式</label>
         <label><input v-model="options.word" type="checkbox" />全词</label>
         <label><input v-model="options.caseSensitive" type="checkbox" />区分大小写</label>
+        <label title="只搜索文件名和扩展名，关闭正则后可用 * 和 ?"><input v-model="options.nameOnly" type="checkbox" />仅文件名</label>
         <button v-if="status" class="folder" :disabled="busy" title="管理索引文件夹" @click="edit(); folders?.showModal()">
           <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
           <span>{{ status.folder }}</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
@@ -190,11 +195,11 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <button v-for="(hit, i) of hits" :key="hit.fileId" class="result" :class="{ current: selected === i }"
           :aria-current="selected === i" @click="open(i)" @focus="selected = i">
           <svg class="file-icon" :class="hit.ext" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
-          <div class="details"><strong>{{ hit.name }}</strong><span :title="hit.dir">{{ hit.dir }}</span></div>
+          <div class="details"><div class="filename"><strong>{{ hit.name }}</strong><span v-if="hit.nameHit">文件名命中</span></div><span :title="hit.dir">{{ hit.dir }}</span></div>
           <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
           <div class="details rank" title="本次得分除以最高得分，只能在本次搜索中比较">
             <strong>{{ percent(hit.score, hits[0].score) }}%</strong>
-            <span>{{ hit.offline ? '文件已离线' : '命中 ' + hit.count + ' 次' }}</span>
+            <span>{{ hit.offline ? '文件已离线' : hit.count ? '正文 ' + hit.count + ' 次' : hit.ext.toUpperCase() }}</span>
           </div>
         </button>
       </div>
@@ -209,18 +214,20 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <p>支持 PDF、DOCX、XLSX、PPTX、文本和代码。索引保存在本机。</p>
         <button class="primary" @click="choose">选择文件夹</button>
       </template>
-      <template v-else-if="!status.indexed">
-        <h2>{{ status.failed.length ? '没有可检索的文件' : '文件夹里没有支持的文件' }}</h2>
-        <p>{{ status.failed.length ? '点击底部的未索引数量，查看每份文件的失败原因。' : '可以放入文档、文本或代码，或再添加一个文件夹。' }}</p>
+      <template v-else-if="!status.indexed && (!status.failed.length || !query)">
+        <h2>{{ status.failed.length ? '正文暂时无法检索' : '文件夹里没有支持的文件' }}</h2>
+        <p>{{ status.failed.length ? '仍可搜索文件名。点击底部的未索引数量，查看失败原因。' : '可以放入文档、文本或代码，或再添加一个文件夹。' }}</p>
         <button class="primary" :disabled="busy" @click="choose">添加文件夹</button>
       </template>
       <template v-else-if="problem"><h2>请修改搜索条件</h2><p>{{ problem }}</p></template>
       <template v-else-if="pending"><p>正在搜索…</p></template>
-      <template v-else-if="query.trim()"><h2>没有找到匹配的文件</h2><p>试试缩短关键词，或取消搜索选项。</p></template>
+      <template v-else-if="options.regex ? query : query.trim()"><h2>没有找到匹配的文件</h2><p>试试缩短关键词，或取消搜索选项。</p></template>
       <template v-else>
         <img :src="folder" alt="" width="168" height="99" />
-        <h2>可以搜索 {{ status.indexed }} 个文件 了</h2>
-        <p>用空格分隔多个关键词，或用双引号搜索短语。</p>
+        <h2>可以搜索 {{ status.indexed }} 个文件了</h2>
+        <p v-if="options.regex">整个输入作为一条正则表达式，不能匹配空内容。</p>
+        <p v-else-if="options.nameOnly">用 * 匹配任意多个字符，用 ? 匹配一个字符。例如 预算?.xlsx</p>
+        <p v-else>空格表示同时包含，OR 表示任选其一，减号排除关键词。用双引号搜索短语。</p>
       </template>
     </section>
     <footer>

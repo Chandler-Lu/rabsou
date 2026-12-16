@@ -179,7 +179,7 @@ enum SearchEvent {
     Done {
         total: usize,
         elapsed_ms: u64,
-        order: Vec<usize>,
+        order: Vec<i64>,
         scores: Vec<f64>,
     },
 }
@@ -224,11 +224,7 @@ async fn search(
 }
 
 #[tauri::command]
-fn open_file(
-    state: State<'_, Desktop>,
-    generation: u64,
-    file_id: usize,
-) -> Result<(), &'static str> {
+fn open_file(state: State<'_, Desktop>, generation: u64, file_id: i64) -> Result<(), &'static str> {
     let session = state.session()?;
     if generation != session.status.generation {
         return Err("文件夹已切换，请重新搜索");

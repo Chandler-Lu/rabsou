@@ -19,6 +19,8 @@ fn verify() -> Result<(), &'static str> {
             text: word.to_owned(),
             regex: false,
             word: false,
+            name_only: false,
+            filter: Default::default(),
             case_sensitive: false,
         })?;
         if !hits.is_empty()

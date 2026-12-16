@@ -20,6 +20,7 @@ export type Hit = {
   size: number
   mtime: number
   count: number
+  nameHit: boolean
   offline: boolean
   score: number
 }
@@ -30,6 +31,7 @@ export type Request = {
   regex: boolean
   word: boolean
   caseSensitive: boolean
+  nameOnly: boolean
 }
 
 export type SearchEvent =

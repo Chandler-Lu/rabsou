@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 按参考程序的种子生成查询，比较候选核对和跳过索引的全部核对。
 use anyhow::{Result, ensure};
-use search::{Engine, Flags, Input, parse};
+use search::{Engine, FileRef, Flags, Input, parse};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -16,12 +16,7 @@ impl Rng {
 }
 
 /// 随机查询：从原文截取片段，再随机改写，比对“索引 + 核对”与“全部核对”。
-fn random_query(r: &mut Rng, docs: &[String]) -> (String, Flags) {
-    let mut f = Flags {
-        regex: r.n(3) == 0,
-        case: r.n(3) == 0,
-        word: r.n(5) == 0,
-    };
+fn random_query(r: &mut Rng, docs: &[String], f: Flags) -> String {
     let piece = |r: &mut Rng| -> Vec<char> {
         loop {
             let d: Vec<char> = docs[r.n(docs.len())].chars().collect();
@@ -61,15 +56,12 @@ fn random_query(r: &mut Rng, docs: &[String]) -> (String, Flags) {
             .iter()
             .filter(|c| !c.is_whitespace() && **c != '"')
             .collect();
-        return (
-            match r.n(5) {
-                0 => format!("\"{s}\" \"{q}\""),
-                1 => format!("\"{s}\" OR \"{q}\""),
-                2 => format!("\"{s}\" -{q}"),
-                _ => format!("\"{s}\""),
-            },
-            f,
-        );
+        return match r.n(5) {
+            0 => format!("\"{s}\" \"{q}\""),
+            1 => format!("\"{s}\" OR \"{q}\""),
+            2 => format!("\"{s}\" -{q}"),
+            _ => format!("\"{s}\""),
+        };
     }
     let mut s = String::new();
     for c in p {
@@ -90,8 +82,42 @@ fn random_query(r: &mut Rng, docs: &[String]) -> (String, Flags) {
             regex::escape(&piece(r).iter().collect::<String>())
         )
     }
-    f.word = f.word && r.n(2) == 0;
-    (s, f)
+    s
+}
+
+// 位序依次表示正则、区分大小写、全词、仅文件名。每 16 条有效查询跑完一轮。
+fn flags(mask: usize) -> Flags {
+    Flags {
+        regex: mask & 1 != 0,
+        case: mask & 2 != 0,
+        word: mask & 4 != 0,
+        name_only: mask & 8 != 0,
+    }
+}
+
+fn sample(rng: &mut Rng, docs: &[String], names: &[String], f: Flags, round: usize) -> String {
+    if round.is_multiple_of(5) {
+        let ext = ["pdf", "docx", "xlsx", "pptx"][rng.n(4)];
+        return match (f.name_only, f.regex) {
+            (true, true) => format!(r"(?i:归档).*\.{ext}$"),
+            (true, false) => format!("归档*?.{ext} -草案"),
+            (false, true) => r"归档|使用\s*Kubernetes".to_string(),
+            (false, false) => "归档 资料 OR 测试 -草案".to_string(),
+        };
+    }
+    if !f.name_only && !f.regex && round % 5 == 1 {
+        return format!(
+            "{} {}",
+            ["归档", "草案", "副本"][rng.n(3)],
+            random_query(rng, docs, f)
+        );
+    }
+    let source = if f.name_only || rng.n(4) == 0 {
+        names
+    } else {
+        docs
+    };
+    random_query(rng, source, f)
 }
 
 /// 只使用可复现的合成语料，不依赖用户目录。混合大小写、宽度、分隔符和硬边界。
@@ -163,17 +189,61 @@ pub fn compare(engine: &Engine, docs: &[String], queries: usize, seed: u64) -> R
                     .any(|c| !c.is_whitespace())),
         "没有可抽样的原文"
     );
+    let ids: Vec<_> = engine.text_ids().collect();
+    ensure!(!ids.is_empty(), "原文库为空");
+    // 原库的编号可能不连续。让部分文件共用原文，另加一份仅有名称的记录。
+    let names: Vec<_> = (0..=ids.len() + ids.len() / 4)
+        .map(|i| {
+            let ext = ["pdf", "docx", "xlsx", "pptx"][i % 4];
+            let kind = if i >= ids.len() {
+                "副本"
+            } else if i % 3 == 0 {
+                "草案"
+            } else {
+                "归档"
+            };
+            let title = [
+                "NodePort",
+                "中文set命令",
+                "Ｋ８Ｓ",
+                "Café",
+                "水 务",
+                "😀 2026",
+                "ABC",
+                "foo bar",
+            ][i % 8];
+            format!("{kind} 第{i:03}期 文件名样本 {title} 记录.{ext}")
+        })
+        .collect();
+    let files: Vec<_> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| FileRef {
+            id: (i + 1) as i64,
+            name,
+            mtime: i as u64,
+            text_id: (i + 1 < names.len()).then_some(ids[i % ids.len()]),
+        })
+        .collect();
     let mut rng = Rng(seed);
+    let mut coverage = [0usize; 16];
+    let mut name_queries = 0;
+    let mut mixed = 0;
     let (mut used, mut skipped, mut hits, mut regex, mut mismatches) = (0, 0, 0, 0, 0);
     while used < queries {
-        let (input, flags) = random_query(&mut rng, docs);
+        let mask = used % 16;
+        let flags = flags(mask);
+        let input = sample(&mut rng, docs, &names, flags, used / 16);
         let Ok(query) = parse(&input, flags) else {
             skipped += 1;
             ensure!(skipped <= queries.saturating_add(100), "无效查询过多");
             continue;
         };
-        let indexed = engine.search(&query)?;
-        let full = engine.full_scan(&query)?;
+        let indexed = engine.search_files(&query, &files)?;
+        let full = engine.full_scan_files(&query, &files)?;
+        coverage[mask] += 1;
+        name_queries += usize::from(flags.name_only);
+        mixed += usize::from(full.iter().any(|hit| hit.name_hit && hit.count > 0));
         used += 1;
         regex += usize::from(flags.regex);
         hits += usize::from(!full.is_empty());
@@ -181,6 +251,8 @@ pub fn compare(engine: &Engine, docs: &[String], queries: usize, seed: u64) -> R
     }
     Ok(
         json!({"queries":used,"documents":docs.len(),"regex":regex,"literal":used-regex,
-        "matched":hits,"skipped":skipped,"mismatches":mismatches}),
+        "matched":hits,"skipped":skipped,"mismatches":mismatches,
+        "name_only":name_queries,"mixed":mixed,"coverage":coverage,
+        "combinations":coverage.iter().filter(|&&n| n>0).count()}),
     )
 }

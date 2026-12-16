@@ -6,7 +6,7 @@ export function useSearch() {
   const status = shallowRef<Status>()
   const query = ref('')
   const composing = ref(false)
-  const options = reactive({ regex: false, word: false, caseSensitive: false })
+  const options = reactive({ regex: false, word: false, caseSensitive: false, nameOnly: false })
   const hits = shallowRef<Hit[]>([])
   const elapsed = ref<number>()
   const problem = ref('')
@@ -24,12 +24,12 @@ export function useSearch() {
   function schedule() {
     cancel()
     if (composing.value) return
-    const text = query.value.trim()
+    const text = options.regex ? query.value : query.value.trim()
     selected.value = 0
     hits.value = []
     elapsed.value = undefined
     problem.value = ''
-    if (!text || !status.value?.indexed) return
+    if (!text || !status.value || (!status.value.indexed && !status.value.failed.length)) return
     const queryId = sequence
     pending.value = true
     timer = setTimeout(async () => {

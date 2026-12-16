@@ -7,7 +7,7 @@ pub use scan::Report;
 mod roots;
 pub use roots::{add_root, list_roots, remove_root, update_excludes};
 mod folder;
-pub use folder::{FileRecord, build_folder, files};
+pub use folder::{FileFilter, FileRecord, build_folder, files, find_file, search_files};
 mod pool;
 mod samples;
 use extract::PdfParser;

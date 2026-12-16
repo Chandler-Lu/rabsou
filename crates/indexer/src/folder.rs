@@ -9,6 +9,11 @@ use std::{
 use store::Reader;
 
 pub struct FileRecord {
+    pub id: i64,
+    pub root: i64,
+    pub relative: String,
+    pub name: String,
+    pub ext: String,
     pub path: PathBuf,
     pub size: u64,
     pub mtime: u64,
@@ -37,6 +42,11 @@ pub fn files(db: &Reader) -> Result<Vec<FileRecord>> {
                 None
             };
             Ok(FileRecord {
+                id: file.id,
+                root: file.meta.root,
+                relative: file.meta.relative,
+                name: file.name,
+                ext: file.ext,
                 path,
                 size: file.meta.size as u64,
                 mtime: file.meta.mtime as u64,
@@ -52,4 +62,61 @@ pub fn build_folder(root: &Path, data: &Path) -> Result<Vec<FileRecord>> {
     super::add_root(data, root)?;
     super::index(data)?;
     files(&Reader::open(data)?)
+}
+
+/// 命令行和桌面端在同一份文件清单上应用过滤条件。空集合表示不限。
+#[derive(Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FileFilter {
+    pub root_ids: Vec<i64>,
+    pub exts: Vec<String>,
+    pub mtime_from: Option<i64>,
+    pub mtime_to: Option<i64>,
+    pub size_min: Option<u64>,
+    pub size_max: Option<u64>,
+}
+
+impl FileFilter {
+    fn accepts(&self, f: &FileRecord) -> bool {
+        (self.root_ids.is_empty() || self.root_ids.contains(&f.root))
+            && (self.exts.is_empty() || self.exts.iter().any(|e| f.ext.eq_ignore_ascii_case(e)))
+            && self.mtime_from.is_none_or(|min| f.mtime as i64 >= min)
+            && self.mtime_to.is_none_or(|max| (f.mtime as i64) <= max)
+            && self.size_min.is_none_or(|min| f.size >= min)
+            && self.size_max.is_none_or(|max| f.size <= max)
+    }
+}
+
+pub fn find_file(files: &[FileRecord], id: i64) -> Option<&FileRecord> {
+    // Reader::files 以文件编号升序读取。删除、改名后编号可以不连续。
+    files
+        .binary_search_by_key(&id, |f| f.id)
+        .ok()
+        .map(|slot| &files[slot])
+}
+
+pub fn search_files<'a>(
+    engine: &search::Engine,
+    query: &search::Query,
+    files: &'a [FileRecord],
+    filter: &FileFilter,
+) -> Result<Vec<(&'a FileRecord, search::Hit)>> {
+    let selected = files
+        .iter()
+        .filter(|f| filter.accepts(f))
+        .map(|f| search::FileRef {
+            id: f.id,
+            name: &f.name,
+            text_id: f.text_id,
+            mtime: f.mtime,
+        })
+        .collect::<Vec<_>>();
+    engine
+        .search_files(query, &selected)?
+        .into_iter()
+        .map(|hit| {
+            let file = find_file(files, hit.id).ok_or_else(|| anyhow::anyhow!("文件记录已失效"))?;
+            Ok((file, hit))
+        })
+        .collect()
 }

@@ -3,10 +3,7 @@
 use indexer::{Failure, FileRecord};
 use search::{Engine, Flags};
 use serde::{Deserialize, Serialize};
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -16,7 +13,7 @@ pub struct Status {
     pub roots: Vec<Folder>,
     pub offline: usize,
     pub indexed: usize,
-    pub failed: Vec<(usize, Failure)>,
+    pub failed: Vec<(i64, Failure)>,
     pub partial: usize,
 }
 
@@ -35,12 +32,16 @@ pub struct SearchRequest {
     pub regex: bool,
     pub case_sensitive: bool,
     pub word: bool,
+    #[serde(default)]
+    pub name_only: bool,
+    #[serde(flatten)]
+    pub filter: indexer::FileFilter,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Hit {
-    pub file_id: usize,
+    pub file_id: i64,
     pub name: String,
     pub dir: String,
     pub ext: String,
@@ -56,7 +57,6 @@ pub struct Session {
     pub status: Status,
     engine: Engine,
     files: Vec<FileRecord>,
-    by_text: HashMap<i64, Vec<usize>>,
     #[cfg(test)]
     _directory: Option<tempfile::TempDir>,
 }
@@ -91,12 +91,11 @@ impl Session {
             .collect();
         let files = indexer::files(&db).map_err(|_| "无法读取文件清单")?;
         let engine = Engine::from_snapshot(data, db).map_err(|_| "索引版本不一致")?;
-        let mut by_text = HashMap::<i64, Vec<usize>>::new();
         let mut failed = Vec::new();
-        for (i, file) in files.iter().enumerate() {
+        for file in &files {
             match (file.text_id, file.failure) {
-                (Some(id), None) => by_text.entry(id).or_default().push(i),
-                (None, Some(reason)) => failed.push((i + 1, reason)),
+                (Some(_), None) => {}
+                (None, Some(reason)) => failed.push((file.id, reason)),
                 _ => return Err("索引记录不完整，请重试"),
             }
         }
@@ -116,16 +115,14 @@ impl Session {
         Ok(Self {
             status,
             files,
-            by_text,
             engine,
             #[cfg(test)]
             _directory: None,
         })
     }
 
-    pub fn file(&self, id: usize) -> Option<PathBuf> {
-        let record = self.files.get(id.checked_sub(1)?)?;
-        record.text_id?;
+    pub fn file(&self, id: i64) -> Option<PathBuf> {
+        let record = indexer::find_file(&self.files, id)?;
         let path = &record.path;
         if path.symlink_metadata().ok()?.is_file() && indexer::Kind::for_path(path).is_some() {
             Some(path.clone())
@@ -139,48 +136,38 @@ impl Session {
             regex: request.regex,
             case: request.case_sensitive,
             word: request.word,
+            name_only: request.name_only,
         };
-        let query = search::parse(&request.text, flags).map_err(|_| {
-            if flags.regex {
+        let query = search::parse(&request.text, flags).map_err(|reason| {
+            if flags.regex && reason.contains("匹配空内容") {
+                "表达式可以匹配空内容，请写得更具体"
+            } else if flags.regex {
                 "正则表达式有误，请检查括号和转义符"
             } else {
                 "请至少输入一个不带排除符的关键词"
             }
         })?;
-        let matches = self
-            .engine
-            .search(&query)
+        let matches = indexer::search_files(&self.engine, &query, &self.files, &request.filter)
             .map_err(|_| "读取原文失败，请重新建立索引")?;
-        let mut hits = Vec::new();
-        for found in matches {
-            for &i in self.by_text.get(&found.id).ok_or("文件记录已失效")? {
-                let file = &self.files[i];
-                let path = &file.path;
-                hits.push(Hit {
-                    file_id: i + 1,
-                    name: path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned(),
-                    dir: path
-                        .parent()
-                        .unwrap_or_else(|| Path::new(""))
-                        .to_string_lossy()
-                        .into_owned(),
-                    ext: path
-                        .extension()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_ascii_lowercase(),
-                    size: file.size,
-                    mtime: file.mtime,
-                    count: found.count,
-                    name_hit: false,
-                    offline: !path.is_file(),
-                    score: found.score,
-                });
-            }
+        let mut hits = Vec::with_capacity(matches.len());
+        for (file, found) in matches {
+            hits.push(Hit {
+                file_id: file.id,
+                name: file.name.clone(),
+                dir: file
+                    .path
+                    .parent()
+                    .unwrap_or_else(|| Path::new(""))
+                    .to_string_lossy()
+                    .into_owned(),
+                ext: file.ext.clone(),
+                size: file.size,
+                mtime: file.mtime,
+                count: found.count,
+                name_hit: found.name_hit,
+                offline: !file.path.is_file(),
+                score: found.score,
+            });
         }
         hits.sort_by(|a, b| {
             b.score
@@ -206,6 +193,11 @@ mod tests {
                 std::fs::write(&path, b"").unwrap();
             }
             files.push(FileRecord {
+                id: i as i64 + 1,
+                root: 1,
+                relative: format!("{i}.pdf"),
+                name: format!("{i}.pdf"),
+                ext: "pdf".into(),
                 path,
                 size: 0,
                 mtime: i,
@@ -226,7 +218,6 @@ mod tests {
             },
             engine,
             files,
-            by_text: HashMap::from([(1, vec![0, 1])]),
             _directory: Some(dir),
         }
     }
@@ -240,6 +231,8 @@ mod tests {
             regex: false,
             case_sensitive: false,
             word: false,
+            name_only: false,
+            filter: Default::default(),
         };
         let hits = session.search(&req).unwrap();
         assert_eq!(hits.len(), 2);
@@ -258,5 +251,41 @@ mod tests {
         req.regex = true;
         req.text = "[".into();
         assert!(session.search(&req).is_err());
+    }
+
+    #[test]
+    fn file_names_search_independently_when_text_is_shared_or_missing() {
+        let mut session = fixture();
+        session.files[1].id = 9;
+        session.files[1].text_id = None;
+        session.files[1].failure = Some(Failure::Corrupt);
+        let mut req = SearchRequest {
+            query_id: 1,
+            text: "0.pdf 兔搜".into(),
+            regex: false,
+            case_sensitive: false,
+            word: false,
+            name_only: false,
+            filter: Default::default(),
+        };
+        let rows = session.search(&req).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            (rows[0].file_id, rows[0].count, rows[0].name_hit),
+            (1, 2, true)
+        );
+        req.name_only = true;
+        assert!(session.search(&req).unwrap().is_empty());
+        req.text = "*.pdf".into();
+        req.filter.mtime_from = Some(1);
+        let rows = session.search(&req).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            (rows[0].file_id, rows[0].count, rows[0].name_hit),
+            (9, 0, true)
+        );
+        assert!(rows[0].offline);
+        req.filter.size_min = Some(1);
+        assert!(session.search(&req).unwrap().is_empty());
     }
 }

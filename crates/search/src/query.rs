@@ -4,13 +4,14 @@ use index::Plan;
 use regex::{Regex, RegexBuilder};
 use regex_syntax::hir::{Class, Hir, HirKind};
 use std::collections::BTreeSet;
-use text::{fold, halfwidth, index_text, is_cjk, is_hspace, simple_fold};
+use text::{fold, halfwidth, index_text, is_cjk, is_hspace};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Flags {
     pub regex: bool,
     pub case: bool,
     pub word: bool,
+    pub name_only: bool,
 }
 
 struct Term {
@@ -22,6 +23,7 @@ struct Term {
 pub struct Query {
     must: Vec<Vec<Term>>,
     not: Vec<Term>,
+    pub(crate) name_only: bool,
 }
 
 const HS: &str = r"[\s--\n]";
@@ -32,6 +34,7 @@ pub fn parse(input: &str, f: Flags) -> Result<Query, String> {
         return Ok(Query {
             must: vec![vec![regex_term(input, f)?]],
             not: vec![],
+            name_only: f.name_only,
         });
     }
     let (mut must, mut not): (Vec<Vec<Term>>, Vec<Term>) = (vec![], vec![]);
@@ -54,7 +57,11 @@ pub fn parse(input: &str, f: Flags) -> Result<Query, String> {
     if must.is_empty() {
         return Err("至少需要一个非排除的查询词".into());
     }
-    Ok(Query { must, not })
+    Ok(Query {
+        must,
+        not,
+        name_only: f.name_only,
+    })
 }
 
 /// 切词，返回（文本，是否带引号，是否排除）。`-词` 和 `-"词 组"` 都表示排除；单独的 `-` 是普通字符。
@@ -94,12 +101,14 @@ fn literal_term(s: &str, f: Flags) -> Result<Term, String> {
     let mut builder = text::TextBuilder::default();
     builder.push(text::Loc::Whole, &s.replace('\n', " "));
     let s = builder.finish().text;
-    let half = s
-        .chars()
-        .map(halfwidth)
-        .map(|c| if f.case { c } else { simple_fold(c) });
+    // 带通配符的词匹配整个文件名（含扩展名），普通词仍查子串。
+    let wildcard = f.name_only && s.contains(['*', '?']);
     let (mut pat, mut prev, mut gap) = (String::new(), None::<char>, false);
-    for c in half {
+    if wildcard {
+        pat.push_str(r"\A");
+    }
+    for raw in s.chars() {
+        let c = if f.case { halfwidth(raw) } else { fold(raw) };
         if c.is_whitespace() {
             gap = true;
             continue;
@@ -114,7 +123,11 @@ fn literal_term(s: &str, f: Flags) -> Result<Term, String> {
             }
         }
         gap = false;
-        if c.is_ascii_graphic() {
+        if wildcard && raw == '*' {
+            pat.push_str(".*");
+        } else if wildcard && raw == '?' {
+            pat.push('.');
+        } else if c.is_ascii_graphic() {
             let full = char::from_u32(c as u32 + 0xFEE0).unwrap();
             pat += &format!("(?:{}|{})", regex::escape(&c.to_string()), full);
         } else {
@@ -125,9 +138,15 @@ fn literal_term(s: &str, f: Flags) -> Result<Term, String> {
     if prev.is_none() {
         return Err("查询为空".into());
     }
-    let lit: String = index_text(&s).into_iter().collect();
+    if wildcard {
+        pat.push_str(r"\z");
+    }
     Ok(Term {
-        plan: Plan::Lit(lit),
+        plan: if f.name_only {
+            Plan::All
+        } else {
+            Plan::Lit(index_text(&s).into_iter().collect())
+        },
         re: build(&pat, f)?,
         word: f.word,
     })
@@ -154,7 +173,11 @@ fn regex_term(p: &str, f: Flags) -> Result<Term, String> {
         return Err("表达式可以匹配空内容，请写得更具体".into());
     }
     Ok(Term {
-        plan: simplify(plan(&h)),
+        plan: if f.name_only {
+            Plan::All
+        } else {
+            simplify(plan(&h))
+        },
         re,
         word: f.word,
     })
@@ -287,27 +310,34 @@ fn simplify(p: Plan) -> Plan {
 impl Term {
     /// 统计通过边界核对的命中次数。全词判定看相邻字符：相邻的是英文、数字、下划线才算“没到边界”，
     /// 相邻的是汉字则算到了边界。不能用 `\b`，它把汉字也当作单词字符，“使用set命令”会搜不到 set。
+    fn matches(&self, t: &str) -> bool {
+        if !self.word {
+            return self.re.is_match(t);
+        }
+        self.whole_words(t).next().is_some()
+    }
+
     fn count(&self, t: &str) -> usize {
         if !self.word {
             return self.re.find_iter(t).count();
         }
-        let (mut out, mut at) = (0, 0);
-        while let Some(m) = self.re.find_at(t, at) {
-            if self.on_boundary(t, m.start(), m.end()) {
-                out += 1;
-                at = if m.end() > m.start() {
-                    m.end()
-                } else {
-                    next(t, m.end())
-                };
-            } else {
-                at = next(t, m.start())
+        self.whole_words(t).count()
+    }
+
+    fn whole_words<'a>(&'a self, t: &'a str) -> impl Iterator<Item = ()> + 'a {
+        let mut at = 0;
+        std::iter::from_fn(move || {
+            while at < t.len() {
+                let m = self.re.find_at(t, at)?;
+                if self.on_boundary(t, m.start(), m.end()) {
+                    // 编译时已经拒绝所有可匹配空串的表达式。
+                    at = m.end();
+                    return Some(());
+                }
+                at = next(t, m.start());
             }
-            if at > t.len() {
-                break;
-            }
-        }
-        out
+            None
+        })
     }
     fn on_boundary(&self, t: &str, s: usize, e: usize) -> bool {
         let w = |c: char| halfwidth(c).is_ascii_alphanumeric() || halfwidth(c) == '_';
@@ -324,29 +354,75 @@ fn next(t: &str, i: usize) -> usize {
 }
 
 impl Query {
-    pub(crate) fn candidates(&self) -> Plan {
-        // 候选是超集。即使排除词也有三字片段，也只能用原文决定是否排除。
-        simplify(Plan::And(
-            self.must
-                .iter()
-                .map(|group| Plan::Or(group.iter().map(|t| t.plan.clone()).collect()))
-                .collect(),
-        ))
+    pub(crate) fn groups(&self) -> impl Iterator<Item = Plan> + '_ {
+        self.must
+            .iter()
+            .map(|group| simplify(Plan::Or(group.iter().map(|t| t.plan.clone()).collect())))
     }
 
-    pub(crate) fn frequencies(&self, body: &str) -> Option<Vec<usize>> {
+    pub(crate) fn candidates(&self) -> Plan {
+        simplify(Plan::And(self.groups().collect()))
+    }
+
+    pub(crate) fn excluded(&self, field: &str) -> bool {
+        self.not.iter().any(|term| term.matches(field))
+    }
+
+    pub(crate) fn name_hits(&self, name: &str) -> Vec<bool> {
+        self.must
+            .iter()
+            .flatten()
+            .map(|term| !name.is_empty() && term.matches(name))
+            .collect()
+    }
+
+    pub(crate) fn counts(&self, body: &str) -> Vec<usize> {
+        self.must
+            .iter()
+            .flatten()
+            .map(|term| term.count(body))
+            .collect()
+    }
+
+    /// 自测独立按组遍历两个字段，不走候选筛选、跨文件复用或扁平位置计算。
+    pub(crate) fn scan(&self, name: &str, body: Option<&str>) -> Option<(Vec<bool>, Vec<usize>)> {
+        if self
+            .not
+            .iter()
+            .any(|t| t.count(name) > 0 || body.is_some_and(|s| t.count(s) > 0))
+        {
+            return None;
+        }
+        let mut names = Vec::new();
         let mut counts = Vec::new();
         for group in &self.must {
-            let start = counts.len();
-            counts.extend(group.iter().map(|t| t.count(body)));
-            if counts[start..].iter().all(|&n| n == 0) {
+            let mut matched = false;
+            for term in group {
+                let in_name = !name.is_empty() && term.count(name) > 0;
+                let n = body.map_or(0, |s| term.count(s));
+                names.push(in_name);
+                counts.push(n);
+                matched |= in_name || n > 0;
+            }
+            if !matched {
                 return None;
             }
         }
-        if self.not.iter().any(|t| t.count(body) > 0) {
-            return None;
-        }
-        Some(counts)
+        Some((names, counts))
+    }
+
+    /// 每一组都要有来源。索引阶段只判断可能性，最终判定使用两处实际命中。
+    pub(crate) fn satisfied(
+        &self,
+        name: &[bool],
+        mut body: impl FnMut(usize, std::ops::Range<usize>) -> bool,
+    ) -> bool {
+        let mut start = 0;
+        self.must.iter().enumerate().all(|(i, group)| {
+            let range = start..start + group.len();
+            start = range.end;
+            name[range.clone()].contains(&true) || body(i, range)
+        })
     }
 }
 
@@ -354,7 +430,18 @@ impl Query {
 mod tests {
     use super::*;
     fn n(text: &str, q: &str, case: bool, word: bool, regex: bool) -> usize {
-        parse(q, Flags { regex, case, word }).unwrap().must[0][0].count(text)
+        parse(
+            q,
+            Flags {
+                regex,
+                case,
+                word,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .must[0][0]
+            .count(text)
     }
     #[test]
     fn semantics() {

@@ -13,7 +13,7 @@ pub enum Operation {
     Status,
 }
 
-fn default_dir() -> Result<PathBuf> {
+pub(super) fn default_dir() -> Result<PathBuf> {
     #[cfg(target_os = "macos")]
     let path = std::env::home_dir().map(|h| h.join("Library/Application Support"));
     #[cfg(not(target_os = "macos"))]

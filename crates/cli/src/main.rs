@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 命令行入口。参数错误和执行失败都不回显文件路径、查询或正文。
 mod catalog;
+mod lookup;
 mod samples;
 use catalog::Operation;
 use rabsou_cli::selftest;
@@ -18,7 +19,7 @@ fn main() -> ExitCode {
     }
     let Some(options) = Options::parse(args) else {
         eprintln!(
-            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录>)"
+            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录>)"
         );
         return ExitCode::from(2);
     };
@@ -32,6 +33,12 @@ fn main() -> ExitCode {
                 }
             };
         }
+        Command::Lookup(lookup) => {
+            return lookup.run(options.data, options.json).unwrap_or_else(|_| {
+                eprintln!("读取索引失败，请检查数据目录并确认已建立索引");
+                ExitCode::FAILURE
+            });
+        }
         Command::Extract(path, spans) => return extract(path, spans, options.json),
         Command::Samples(root) => return samples::run(&root, options.json),
         Command::Selftest(queries) => queries,
@@ -42,11 +49,14 @@ fn main() -> ExitCode {
                 println!("{report}");
             } else {
                 println!(
-                    "文档={} 查询={}（文本 {}，正则 {}） 有命中={} 跳过={} 不一致={}",
+                    "文档={} 查询={}（文本 {}，正则 {}） 开关组合={}/16 仅文件名={} 名称与正文均有命中={} 有命中={} 跳过={} 不一致={}",
                     report["documents"],
                     report["queries"],
                     report["literal"],
                     report["regex"],
+                    report["combinations"],
+                    report["name_only"],
+                    report["mixed"],
                     report["matched"],
                     report["skipped"],
                     report["mismatches"]
@@ -92,6 +102,7 @@ fn extract(path: PathBuf, spans: bool, json: bool) -> ExitCode {
 }
 
 enum Command {
+    Lookup(Box<lookup::Lookup>),
     Extract(PathBuf, bool),
     Selftest(usize),
     Samples(PathBuf),
@@ -112,6 +123,15 @@ impl Options {
             match arg.to_str()? {
                 "--data" if data.is_none() => data = Some(PathBuf::from(args.next()?)),
                 "--json" if !json => json = true,
+                "search" if command.is_none() => {
+                    let text = args.next()?.into_string().ok()?;
+                    if text.starts_with("--") || text.is_empty() {
+                        return None;
+                    }
+                    let mut lookup = Box::<lookup::Lookup>::default();
+                    lookup.text = text;
+                    command = Some(Command::Lookup(lookup));
+                }
                 "root" if command.is_none() => {
                     let op = match args.next()?.to_str()? {
                         "add" => {
@@ -171,7 +191,12 @@ impl Options {
                             .get(),
                     );
                 }
-                _ => return None,
+                key => {
+                    let Some(Command::Lookup(search)) = &mut command else {
+                        return None;
+                    };
+                    search.option(key, &mut args)?;
+                }
             }
         }
         Some(Self {
