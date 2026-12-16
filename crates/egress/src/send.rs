@@ -13,6 +13,7 @@ pub enum Purpose {
     Pdf,
     Chat,
     Embedding,
+    Query,
 }
 
 impl Purpose {
@@ -20,7 +21,7 @@ impl Purpose {
         match self {
             Self::Ocr | Self::Pdf => "ocr",
             Self::Chat => "chat",
-            Self::Embedding => "embedding",
+            Self::Embedding | Self::Query => "embedding",
         }
     }
 }

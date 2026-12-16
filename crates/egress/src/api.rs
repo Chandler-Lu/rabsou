@@ -248,7 +248,7 @@ fn probe_with(
     kind: Kind,
     transport: &dyn Transport,
 ) -> Result<Check> {
-    call(dir, prompts, kind, transport, None).map(|r| r.0)
+    call(dir, prompts, Task::Probe(kind), transport).map(|r| r.check)
 }
 
 pub fn rewrite(
@@ -260,39 +260,77 @@ pub fn rewrite(
     call(
         dir,
         prompts,
-        Kind::Chat,
+        Task::Rewrite(instructions, question),
         &Network,
-        Some((instructions, question)),
     )
-    .map(|r| r.1)
+    .map(|r| r.text)
+}
+
+pub fn question_vector(
+    dir: &Path,
+    prompts: &Confirmations,
+    model: &str,
+    question: &str,
+) -> Result<Vec<f32>> {
+    call(dir, prompts, Task::Vector(model, question), &Network)?
+        .vector
+        .ok_or(BAD)
+}
+
+enum Task<'a> {
+    Probe(Kind),
+    Rewrite(&'a str, &'a str),
+    Vector(&'a str, &'a str),
+}
+struct Reply {
+    check: Check,
+    text: String,
+    vector: Option<Vec<f32>>,
 }
 
 /// 连通测试与检索问题都不带文档。文件片段必须另走逐个目录的授权。
 fn call(
     dir: &Path,
     prompts: &Confirmations,
-    kind: Kind,
+    task: Task<'_>,
     transport: &dyn Transport,
-    rewrite: Option<(&str, &str)>,
-) -> Result<(Check, String)> {
+) -> Result<Reply> {
     let snapshot = db::load(dir).map_err(|_| crate::READ)?;
     let policy = settings(&snapshot)?.policy;
-    if rewrite.is_some() && policy.chat.endpoint.is_empty() {
-        return Err("请先在设置中配置对话模型");
+    let (kind, question, label) = match task {
+        Task::Probe(kind) => (kind, PING, "连通测试"),
+        Task::Rewrite(_, question) => {
+            if policy.chat.endpoint.is_empty() {
+                return Err("请先在设置中配置对话模型");
+            }
+            (Kind::Chat, question, "自然语言找文件")
+        }
+        Task::Vector(expected, question) => {
+            if fingerprint(&policy).as_deref() != Some(expected)
+                || !snapshot
+                    .grants
+                    .values()
+                    .any(|g| g.model == expected && !g.paused)
+            {
+                return Err("向量接口已变更或没有启用的目录");
+            }
+            (Kind::Embedding, question, "语义检索问题")
+        }
+    };
+    if question.trim().is_empty() || question.chars().count() > 2000 {
+        return Err("问题为空或过长");
     }
     let (url, model) = config(&policy, kind)?;
-    let question = rewrite.map_or(PING, |(_, question)| question);
-    let label = if rewrite.is_some() {
-        "自然语言找文件"
-    } else {
-        "连通测试"
-    };
     let manual = match decide(&url, policy.global, None, &policy.trusted) {
         Decision::Deny => return Err("已关闭外发，请先选择每次确认或自动发送"),
         Decision::AskUser => true,
         Decision::Allow => false,
     };
-    let purpose = kind.purpose();
+    let purpose = if matches!(task, Task::Vector(..)) {
+        Purpose::Query
+    } else {
+        kind.purpose()
+    };
     let vision = kind == Kind::Vision;
     if manual
         && !prompts.ask(Notice {
@@ -300,7 +338,7 @@ fn call(
             endpoint: url.to_string(),
             purpose,
             closed: false,
-            probe: rewrite.is_none(),
+            probe: matches!(task, Task::Probe(_)),
             files: vec![Preview {
                 name: if vision {
                     "连通测试 · 合成白色图片"
@@ -316,10 +354,10 @@ fn call(
         return Err("未同意本次发送");
     }
     let body = match kind {
-        Kind::Embedding => json!({"model":model,"input":[PING],"encoding_format":"float"}),
+        Kind::Embedding => json!({"model":model,"input":[question],"encoding_format":"float"}),
         Kind::Chat => {
             let mut messages = Vec::new();
-            if let Some((instructions, _)) = rewrite {
+            if let Task::Rewrite(instructions, _) = task {
                 messages.push(json!({"role":"system","content":instructions}));
             }
             messages.push(json!({"role":"user","content":question}));
@@ -356,8 +394,8 @@ fn call(
     let (status, reader) = transport.execute(client, request)?;
     response_status(status)?;
     let mut text = String::new();
-    let dimensions = if kind == Kind::Embedding {
-        Some(vectors(reader, 1)?[0].len())
+    let vector = if kind == Kind::Embedding {
+        vectors(reader, 1)?.pop()
     } else {
         stream(reader, |delta| {
             if text.len() + delta.len() > 16384 {
@@ -369,13 +407,14 @@ fn call(
         None
     };
     db::success(dir, log).map_err(|_| "无法更新外发记录")?;
-    Ok((
-        Check {
+    Ok(Reply {
+        check: Check {
             elapsed_ms: started.elapsed().as_millis(),
-            dimensions,
+            dimensions: vector.as_ref().map(Vec::len),
         },
         text,
-    ))
+        vector,
+    })
 }
 
 #[cfg(test)]

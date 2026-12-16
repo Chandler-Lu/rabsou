@@ -34,7 +34,7 @@ export type Privacy = {
   roots: { id: number, identity: string, mode: Mode | null, vectors?: { model: string, paused: boolean } | null }[]
   bypass: boolean
 }
-type Purpose = 'pdf' | 'ocr' | 'chat' | 'embedding'
+type Purpose = 'query' | 'pdf' | 'ocr' | 'chat' | 'embedding'
 export type Outbound = {
   requestId: number, probe?: boolean, endpoint: string, purpose: Purpose, closed: boolean
   files: { name: string, pages: number[], text: string | null }[]

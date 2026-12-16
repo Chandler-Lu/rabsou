@@ -365,5 +365,56 @@ fn embeddings() {
         }
     }
     assert_eq!(calls, [16, 4]);
+    let session = open(&data);
+    let cfg = egress::load(&data).unwrap();
+    let filter = Default::default();
+    let dense = session
+        .retrieve(
+            &data,
+            rabsou::RetrievalQuery {
+                text: "同义词",
+                filter: &filter,
+                name_only: false,
+            },
+            &cfg,
+            |stamp| {
+                assert_eq!(stamp, model);
+                Ok(vec![1., 2.])
+            },
+        )
+        .unwrap();
+    assert!(dense.semantic && dense.passages.len() == 20);
+    let fallback = session
+        .retrieve(
+            &data,
+            rabsou::RetrievalQuery {
+                text: "甲",
+                filter: &filter,
+                name_only: false,
+            },
+            &cfg,
+            |_| Err("模拟限流"),
+        )
+        .unwrap();
+    assert_eq!(fallback.warning, Some("模拟限流"));
+    assert!(!fallback.semantic && fallback.passages.len() == 20);
+    let excluded = indexer::FileFilter {
+        root_ids: vec![root + 1],
+        ..Default::default()
+    };
+    let empty = session
+        .retrieve(
+            &data,
+            rabsou::RetrievalQuery {
+                text: "甲",
+                filter: &excluded,
+                name_only: false,
+            },
+            &cfg,
+            |_| panic!(),
+        )
+        .unwrap();
+    assert!(empty.passages.is_empty());
+    println!("仅语义命中=20 向量失败回退关键词命中=20 目录过滤后命中=0");
     println!("真实索引进程分块=20 暂停前=16 恢复后=4 模拟接口调用=2");
 }

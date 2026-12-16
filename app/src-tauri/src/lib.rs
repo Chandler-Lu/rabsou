@@ -2,7 +2,9 @@
 //! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
 use search::{Engine, SortOrder};
+mod retrieval;
 mod stream;
+pub use retrieval::{Retrieval, RetrievalQuery};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -83,6 +85,7 @@ pub struct Session {
     active: Mutex<Option<Arc<Active>>>,
     pages: stream::Pages,
     pub status: Status,
+    vectors: Mutex<store::vectors::Cache>,
     engine: Engine,
     files: Vec<FileRecord>,
     #[cfg(test)]
@@ -167,6 +170,7 @@ impl Session {
         Ok(Self {
             active: Mutex::default(),
             pages: Default::default(),
+            vectors: Default::default(),
             status,
             files,
             engine,
@@ -267,6 +271,7 @@ mod tests {
         Session {
             active: Mutex::default(),
             pages: Default::default(),
+            vectors: Default::default(),
             status: Status {
                 generation: 1,
                 projects: vec![],

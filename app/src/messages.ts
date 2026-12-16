@@ -213,7 +213,7 @@ export const privacyText = {
   inherit: '跟随全局', trusted: '可信地址', trustHint: '每行一个地址，只填协议、主机和端口。本机和可信地址始终允许发送，即使已关闭外发。',
   noRecords: '暂无外发记录', more: '加载更早的记录', error: '无法读取外发设置，请重新打开', failed: '无法完成操作，请重试',
   success: '成功', failure: '未成功', confirm: '确认发送内容', deny: '不发送', allow: '仅允许这一次',
-  purpose: { pdf: '整份 PDF 解析', ocr: '文字识别', chat: '对话模型', embedding: '全文向量化' },
+  purpose: { query: '语义检索问题', pdf: '整份 PDF 解析', ocr: '文字识别', chat: '对话模型', embedding: '全文向量化' },
   embedding: '向量服务会收到文件夹中的全文。请核对目标地址。',
   counts: (pages: number, chars: number) => pages ? pages + ' 页' : chars + ' 字',
   pages: (pages: number[]) => '第 ' + pages.map(n => n + 1).join('、') + ' 页',

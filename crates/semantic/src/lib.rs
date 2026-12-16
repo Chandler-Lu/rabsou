@@ -5,3 +5,4 @@ pub use rewrite::{Plan, interpret};
 mod chunks;
 pub use chunks::{quantize, split};
 pub mod build;
+pub mod recall;

@@ -168,3 +168,73 @@ impl Index {
         Ok(())
     }
 }
+
+/// 与当前桌面项目的可见文件求交后才用于召回。
+impl Reader {
+    pub fn file_sources(&self) -> Result<std::collections::HashMap<i64, Source>> {
+        let mut stmt=self.0.prepare("SELECT f.root_id,f.id,t.id,t.seq FROM files f JOIN texts t ON t.id=f.text_id WHERE f.status IN ('ok','partial')")?;
+        let rows = stmt.query_map([], |r| {
+            let file = r.get(1)?;
+            Ok((
+                file,
+                Source {
+                    root: r.get(0)?,
+                    file,
+                    text: r.get(2)?,
+                    seq: r.get(3)?,
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
+pub struct Vector {
+    pub text: i64,
+    pub seq: i64,
+    pub ord: u32,
+    pub data: Vec<u8>,
+}
+
+/// 单个查询会话按需载入一个模型。其他连接写入后，下次查询重新载入。
+#[derive(Default)]
+pub struct Cache {
+    db: Option<Connection>,
+    key: Option<(String, i64)>,
+    rows: Vec<Vector>,
+}
+
+impl Cache {
+    pub fn load(&mut self, dir: &Path, model: &str) -> Result<&[Vector]> {
+        let path = dir.join("vectors.db");
+        if !path.is_file() {
+            return Ok(&[]);
+        }
+        if self.db.is_none() {
+            self.db = Some(Connection::open_with_flags(
+                path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?);
+        }
+        let db = self.db.as_mut().unwrap();
+        let version: i64 = db.query_row("PRAGMA data_version", [], |r| r.get(0))?;
+        let key = (model.to_owned(), version);
+        if self.key.as_ref() != Some(&key) {
+            self.key = None;
+            self.rows.clear();
+            let mut stmt=db.prepare("SELECT c.text_id,CAST(substr(v.model,length(?1)+2) AS INTEGER),c.ord,v.v FROM vectors v
+                JOIN chunks c ON v.chunk_id=c.id WHERE substr(v.model,1,length(?1)+1)=?1||':' ORDER BY c.text_id,c.ord")?;
+            let mut rows = stmt.query([model])?;
+            while let Some(row) = rows.next()? {
+                self.rows.push(Vector {
+                    text: row.get(0)?,
+                    seq: row.get(1)?,
+                    ord: row.get(2)?,
+                    data: row.get(3)?,
+                });
+            }
+            self.key = Some(key);
+        }
+        Ok(&self.rows)
+    }
+}

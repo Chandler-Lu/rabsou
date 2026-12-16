@@ -268,16 +268,42 @@ fn natural_question_only_sends_prompt_and_question() {
         assert_eq!(notice.files[0].text.as_deref(), Some("找报告"));
         weak.upgrade().unwrap().answer(notice.request_id, true)
     });
-    let (_, response) = call(
+    let response = call(
         dir.path(),
         &prompts,
-        Kind::Chat,
+        Task::Rewrite("合成提示词和日期", "找报告"),
         &Question,
-        Some(("合成提示词和日期", "找报告")),
     )
     .unwrap();
-    assert_eq!(response, "合成响应");
+    assert_eq!(response.text, "合成响应");
     let logs = db::list(dir.path(), None).unwrap();
     assert_eq!(logs[0].chars, 3);
     assert!(!serde_json::to_string(&logs).unwrap().contains("找报告"));
+}
+
+#[test]
+fn question_embedding_needs_a_matching_grant_and_no_passages() {
+    let d = setup(Mode::Auto, "https://api.example.test/v1");
+    let dir = d.path();
+    store::catalog::register(dir, "卷", "/", "模拟", 1).unwrap();
+    let cfg = load(dir).unwrap();
+    let model = cfg.embedding_id.unwrap();
+    let fake = Mock::default();
+    let ask = |id| {
+        call(
+            dir,
+            &Confirmations::default(),
+            Task::Vector(id, PING),
+            &fake,
+        )
+    };
+    assert!(ask(&model).is_err());
+    set_embedding(dir, &cfg.roots[0].identity, &model, VectorAction::Enable).unwrap();
+    assert!(ask("other").is_err());
+    assert_eq!(ask(&model).unwrap().vector.unwrap(), [1., 2., 3.]);
+    assert_eq!(fake.calls.get(), 1);
+    assert_eq!(
+        db::list(dir, None).unwrap()[0].files[0].path,
+        "语义检索问题"
+    );
 }

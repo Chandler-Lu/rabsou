@@ -469,7 +469,21 @@ impl Query {
         simplify(Plan::And(self.groups().collect()))
     }
 
-    pub(crate) fn excluded(&self, field: &str) -> bool {
+    /// 在已通过整份文件核对的结果内，按块统计命中的关键词组和次数。
+    pub fn passage_matches(&self, field: &str) -> (usize, usize) {
+        self.must
+            .iter()
+            .map(|group| group.iter().map(|t| t.count(field)).sum::<usize>())
+            .fold((0, 0), |(groups, total), n| {
+                (groups + usize::from(n != 0), total + n)
+            })
+    }
+
+    pub fn has_exclusions(&self) -> bool {
+        !self.not.is_empty()
+    }
+
+    pub fn excluded(&self, field: &str) -> bool {
         self.not.iter().any(|term| term.matches(field))
     }
 
