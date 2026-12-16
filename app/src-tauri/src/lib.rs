@@ -389,6 +389,31 @@ mod tests {
     }
 
     #[test]
+    fn previews_require_current_hits_and_work_offline() {
+        let mut session = fixture();
+        let preview = |session: &Session, id, file| session.preview(id, file, Default::default());
+        assert!(preview(&session, 1, 2).is_err());
+        session.search(&request(1)).unwrap();
+        let body = preview(&session, 1, 2).unwrap().unwrap();
+        assert_eq!(body.text, "兔搜 兔搜");
+        assert_eq!(body.marks, [(0, 2), (3, 5)]);
+        assert!(preview(&session, 1, 3).is_err());
+        let mut req = request(2);
+        req.name_only = true;
+        req.text = "0.pdf".into();
+        session.search(&req).unwrap();
+        assert!(preview(&session, 1, 2).is_err());
+        assert!(preview(&session, 2, 2).is_err());
+        assert!(preview(&session, 2, 1).unwrap().unwrap().marks.is_empty());
+        session.cancel(2);
+        assert!(preview(&session, 2, 1).is_err());
+        session.files[0].text_id = None;
+        req.query_id = 3;
+        session.search(&req).unwrap();
+        assert!(preview(&session, 3, 1).unwrap().is_none());
+    }
+
+    #[test]
     fn snippets_are_bound_to_emitted_ids_and_not_to_original_paths() {
         let session = fixture();
         let mut events = vec![];

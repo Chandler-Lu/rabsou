@@ -33,7 +33,7 @@ export function useSearch() {
   })
   // 窗口重新加载时仍能区分后台尚未结束的旧请求。
   let sequence = Date.now() * 1000
-  let issued: number | undefined
+  const issued = ref<number>()
   const snippets = shallowReactive(new Map<number, Snippet>())
   let visible: number[] = []
   let loading = false
@@ -52,10 +52,10 @@ export function useSearch() {
   // 只保留一组在途请求。快速滚动时直接跳到最后一屏。
   async function loadVisible(ids: number[]) {
     visible = ids
-    if (loading || issued == null) return
+    if (loading || issued.value == null) return
     const missing = ids.filter(id => !snippets.has(id))
     if (!missing.length) return
-    const queryId = issued
+    const queryId = issued.value
     loading = true
     try {
       const batch = await backend.snippets(queryId, missing)
@@ -109,8 +109,8 @@ export function useSearch() {
   function cancel() {
     clearTimeout(timer)
     sequence++
-    if (issued != null) void backend.cancel(issued).catch(() => {})
-    issued = undefined
+    if (issued.value != null) void backend.cancel(issued.value).catch(() => {})
+    issued.value = undefined
     visible = []
     loading = false
     snippets.clear()
@@ -140,7 +140,7 @@ export function useSearch() {
     pending.value = true
     timer = setTimeout(async () => {
       try {
-        issued = queryId
+        issued.value = queryId
         await backend.search({ ...options, ...filter, ...order.value, text, queryId }, message => {
           if (sequence !== queryId || !pending.value) return
           if (message.event === 'started') {
@@ -174,6 +174,6 @@ export function useSearch() {
   onScopeDispose(cancel)
   return {
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-    order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+    issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }
 }

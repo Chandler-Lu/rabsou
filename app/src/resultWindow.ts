@@ -57,6 +57,18 @@ export function useResultWindow(hits: Ref<Hit[]>, selected: Ref<number>, load: (
   function reveal() {
     if (viewport.value && count.value) list.value.scrollToIndex(selected.value, { align: 'auto' })
   }
+  watch(viewport, (element, _, cleanup) => {
+    if (!element) return
+    let height = element.clientHeight
+    const observer = new ResizeObserver(() => {
+      const top = selected.value * rowHeight - element.scrollTop
+      // 窗口变矮时保留原本可见的选中项，不干扰已滚到其他位置的用户。
+      if (element.clientHeight < height && top >= 0 && top < height && top + rowHeight > element.clientHeight) reveal()
+      height = element.clientHeight
+    })
+    observer.observe(element)
+    cleanup(() => observer.disconnect())
+  }, { flush: 'post' })
   watch(selected, reveal, { flush: 'post' })
   return { viewport, windowRows, reveal, rowHeight }
 }

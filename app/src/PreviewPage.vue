@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Preview } from './backend'
+import { previewRows } from './preview'
+
+const props = defineProps<{ page: Preview, current: number, ext: string }>()
+const rows = computed(() => previewRows(props.page, props.current, props.ext))
+const gutter = computed(() => Math.max(4.5, (props.page.locs.at(-1)?.label.length ?? 0) + 1.5) + 'ch')
+</script>
+
+<template>
+  <div class="preview-page" :data-offset="page.offset" :style="{ '--gutter': gutter }" :role="ext === 'xlsx' ? 'table' : undefined">
+    <template v-for="row in rows" :key="row.loc.start">
+      <div v-if="row.heading" class="page-label">{{ row.loc.label }}</div>
+      <div class="reading-row" :class="row.loc.kind" :role="row.loc.kind === 'cell' ? 'row' : undefined">
+        <span v-if="row.loc.kind === 'line'" aria-hidden="true" class="line-number">{{ row.loc.label }}</span>
+        <span v-if="row.loc.kind === 'cell'" class="address" role="rowheader">{{ row.loc.label }}</span>
+        <div class="reading-text" :data-level="row.loc.heading"
+          :role="row.loc.heading ? 'heading' : row.loc.kind === 'cell' ? 'cell' : undefined"
+          :aria-level="row.loc.heading">
+          <template v-for="(piece, i) in row.pieces" :key="i"><mark
+            v-if="piece.style === 'hit' || piece.style === 'focus'" :class="piece.style"
+            :data-break="piece.text === '\n' || undefined">{{ piece.text }}</mark><span
+              v-else-if="piece.style" :class="piece.style">{{ piece.text }}</span><template v-else>{{ piece.text }}</template></template>
+        </div>
+      </div>
+    </template>
+  </div>
+</template>

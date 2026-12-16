@@ -12,6 +12,9 @@ fn verify() -> Result<(), &'static str> {
     let session = Session::build(&root, cache.path(), 1)?;
     let mut total = 0;
     let mut matched = 0;
+    let mut previews = std::collections::BTreeMap::<String, usize>::new();
+    let mut positions = 0;
+    let mut spaced = 0;
     for word in words.lines().map(str::trim).filter(|word| !word.is_empty()) {
         total += 1;
         let hits = session.search(&SearchRequest {
@@ -24,6 +27,49 @@ fn verify() -> Result<(), &'static str> {
             order: Default::default(),
             case_sensitive: false,
         })?;
+        // 每个命中文件都检查标记和位置。只输出汇总，不记录文件名或正文。
+        for hit in &hits {
+            let page = session
+                .preview(total, hit.file_id, Default::default())?
+                .ok_or("缺少文本预览")?;
+            let units: Vec<_> = page.text.encode_utf16().collect();
+            if page.marks.is_empty()
+                || page.marks.len() != page.ordinals.len()
+                || (!page.more && page.offset == 0 && page.marks.len() != hit.count)
+            {
+                return Err("命中计数不一致");
+            }
+            let kind = match hit.ext.as_str() {
+                "pdf" => "page",
+                "docx" => "paragraph",
+                "xlsx" => "cell",
+                "pptx" => "slide",
+                _ => "line",
+            };
+            if !page.locs.iter().any(|loc| loc.kind == kind) {
+                return Err("文档位置类型不符");
+            }
+            for &(a, b) in &page.marks {
+                let slice = units.get(a..b).ok_or("标记超出预览")?;
+                let text = String::from_utf16(slice).map_err(|_| "标记切断字符")?;
+                if !page.locs.iter().any(|loc| loc.start <= a && loc.end > a) {
+                    return Err("预览缺少对应位置");
+                }
+                // 本组样本查询是连续汉字。文本模式允许相邻汉字间含行内空白。
+                if text != word {
+                    let matches_cjk = word.chars().all(|c| ('一'..='鿿').contains(&c))
+                        && !text.contains('\n')
+                        && text.trim() == text
+                        && text.chars().filter(|c| !c.is_whitespace()).eq(word.chars());
+                    if !matches_cjk {
+                        return Err("预览标记内容不符");
+                    }
+                    spaced += 1;
+                }
+                positions += 1;
+            }
+            *previews.entry(hit.ext.clone()).or_default() += 1;
+        }
         if !hits.is_empty()
             && hits
                 .iter()
@@ -37,6 +83,7 @@ fn verify() -> Result<(), &'static str> {
         session.status.indexed,
         session.status.failed.len()
     );
+    println!("预览次数={previews:?} 核对标记={positions} 字间有空白={spaced}");
     drop(session);
     let second = indexer::index(cache.path()).map_err(|_| "重启失败")?;
     if second.parsed != 0 {

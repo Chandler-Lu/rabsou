@@ -59,6 +59,16 @@ export type Request = SortOrder & FileFilter & {
 
 export type Snippet = { fileId: number, text: string, marks: [number, number][] }
 
+export type Location = {
+  start: number, end: number, label: string, page?: number, heading?: number
+  kind: 'line' | 'page' | 'cell' | 'notes' | 'paragraph' | 'slide' | 'text'
+}
+export type Preview = {
+  text: string, offset: number, more: boolean, partial: boolean
+  marks: [number, number][], ordinals: number[], locs: Location[]
+}
+export type PreviewRequest = { around?: number, direction?: 'before' | 'after', hitIndex?: number }
+
 export type SearchEvent =
   | { event: 'started', data: { candidates: number } }
   | { event: 'batch', data: { hits: Hit[], verified: number } }
@@ -96,6 +106,9 @@ export const backend = {
     return core().invoke<void>('index_status', { onEvent })
   },
   open: (fileId: number, generation: number) => core().invoke<void>('open_file', { fileId, generation }),
+  reveal: (fileId: number, generation: number) => core().invoke<void>('reveal_file', { fileId, generation }),
+  preview: (queryId: number, fileId: number, request: PreviewRequest) =>
+    core().invoke<Preview | null>('preview', { queryId, fileId, ...request }),
   cancel: async (queryId: number) => core().invoke<void>('cancel_search', { queryId }),
   snippets: async (queryId: number, fileIds: number[]) =>
     core().invoke<Snippet[]>('snippets', { queryId, fileIds }),

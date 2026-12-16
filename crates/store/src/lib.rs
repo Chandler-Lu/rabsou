@@ -117,17 +117,40 @@ impl Reader {
     }
 
     pub fn document(&self, id: i64) -> Result<CanonicalText> {
-        let (data, flags): (Vec<u8>, u32) =
-            self.0
-                .query_row("SELECT spans,flags FROM texts WHERE id=?1", [id], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })?;
-        let (spans, sheet_names) = rmp_serde::from_read(zstd::Decoder::new(data.as_slice())?)?;
+        self.encoded_document(id)?.decode()
+    }
+
+    /// 复制压缩数据后释放读锁。解压大文档时搜索线程仍可读取其他正文。
+    pub fn encoded_document(&self, id: i64) -> Result<EncodedDocument> {
+        Ok(self.0.query_row(
+            "SELECT body,spans,flags FROM texts WHERE id=?1",
+            [id],
+            |row| {
+                Ok(EncodedDocument {
+                    body: EncodedBody(row.get(0)?),
+                    spans: row.get(1)?,
+                    flags: row.get(2)?,
+                })
+            },
+        )?)
+    }
+}
+
+pub struct EncodedDocument {
+    body: EncodedBody,
+    spans: Vec<u8>,
+    flags: u32,
+}
+
+impl EncodedDocument {
+    pub fn decode(self) -> Result<CanonicalText> {
+        let (spans, sheet_names) =
+            rmp_serde::from_read(zstd::Decoder::new(self.spans.as_slice())?)?;
         Ok(CanonicalText {
-            text: self.body(id)?,
+            text: self.body.decode()?,
             spans,
             sheet_names,
-            partial: flags & 1 != 0,
+            partial: self.flags & 1 != 0,
         })
     }
 }

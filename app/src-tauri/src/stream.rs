@@ -220,6 +220,34 @@ impl Session {
         }
     }
 
+    pub fn preview(
+        &self,
+        id: u64,
+        file_id: i64,
+        request: search::PreviewRequest,
+    ) -> Result<Option<search::Preview>, &'static str> {
+        let active = self.current(id)?;
+        let query = active.query.get().ok_or("搜索尚未开始")?;
+        let has_hits = *active
+            .sent
+            .lock()
+            .unwrap()
+            .get(&file_id)
+            .ok_or("该文件不在结果中")?;
+        let file = indexer::find_file(&self.files, file_id).ok_or("文件已更新")?;
+        let Some(text_id) = file.text_id else {
+            return Ok(None);
+        };
+        let result = self
+            .engine
+            .preview(query, text_id, has_hits, request, &active.stop)
+            .map_err(|_| "无法读取预览")?;
+        if active.cancelled() {
+            return Err("查询已更新");
+        }
+        Ok(Some(result))
+    }
+
     pub fn snippets(&self, id: u64, files: &[i64]) -> Result<Vec<Snippet>, &'static str> {
         let active = self.current(id)?;
         let query = active.query.get().ok_or("搜索尚未开始")?;

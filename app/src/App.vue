@@ -3,7 +3,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
-import { appName, regexHelp, filterText, failureText, searchText as t, folderText as f } from './messages'
+import { appName, regexHelp, filterText, failureText, searchText as t, folderText as f, previewText as pt } from './messages'
 import { backend, percent, sizeLabel, type SortKey } from './backend'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
@@ -11,13 +11,34 @@ import SnippetText from './SnippetText.vue'
 import ProjectDialog from './ProjectDialog.vue'
 import FilterDialog from './FilterDialog.vue'
 import { clearGroup, emptyFilters, type Filters } from './filters'
+import TextPreview from './TextPreview.vue'
 import './style.css'
+import './preview.css'
 
 const {
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-  order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+  issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
+const preview = ref<InstanceType<typeof TextPreview>>()
+const previewShown = ref(true)
+const share = ref(48)
+const workspace = ref<HTMLElement>()
+function resize(value: number) {
+  const width = workspace.value?.clientWidth
+  if (!width) return
+  const min = Math.max(23000 / width, 25)
+  const max = Math.min(100 - 27000 / width, 75)
+  share.value = Math.max(min, Math.min(max, value))
+}
+function drag(event: PointerEvent) {
+  const bar = event.currentTarget as HTMLElement
+  if (event.type === 'pointerdown') bar.setPointerCapture(event.pointerId)
+  if (!bar.hasPointerCapture(event.pointerId)) return
+  const box = workspace.value!.getBoundingClientRect()
+  resize((event.clientX - box.left) * 100 / box.width)
+}
+
 const progress = computed(() => candidates.value == null ? t.searching : t.verified + ' ' + verified.value + ' / ' + candidates.value)
 
 async function changeOrder(sort: SortKey, desc: boolean) {
@@ -100,12 +121,19 @@ function keyboard(event: KeyboardEvent) {
     input.value?.focus()
     return
   }
+  if (event.key === 'F3' && hits.value.length) {
+    event.preventDefault()
+    previewShown.value = true
+    void nextTick(() => preview.value?.jump(event.shiftKey ? -1 : 1))
+    return
+  }
   if (event.target !== input.value && !(event.target as Element)?.closest('.result')) return
   if (event.key === 'Escape') {
     query.value = ''
     input.value?.focus()
   }
-  if (event.key === 'Enter' && event.target === input.value && (!pending.value || hits.value.length > 0)) {
+  if (event.key === 'Enter' && (!pending.value || hits.value.length > 0)) {
+    event.preventDefault()
     if (!active.value) projects.value?.show('new')
     else void open(selected.value)
   }
@@ -191,33 +219,51 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
             </svg>
             {{ order.desc ? t.desc : t.asc }}
           </button>
+          <button class="toggle-preview" :aria-pressed="previewShown" :aria-label="pt.toggle"
+            :title="pt.title" @click="previewShown = !previewShown">
+            <svg viewBox="0 0 22 20"><rect x="2" y="3" width="18" height="14" rx="2"/><path d="M11 3v14"/></svg>
+            {{ pt.toggle }}
+          </button>
         </div>
       </div>
-      <div ref="viewport" class="scroll" :style="{ '--row-height': rowHeight + 'px' }">
-        <div aria-hidden="true" :style="{ height: windowRows.before + 'px' }"></div>
-        <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
-          :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
-          :class="{ current: selected === windowRows.start + i }" :aria-current="selected === windowRows.start + i"
-          @click="open(windowRows.start + i)" @focus="selected = windowRows.start + i">
-          <svg class="file-icon" :class="hit.ext" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
-          <div class="details">
-            <div class="filename">
-              <strong :title="hit.name"><SnippetText v-if="!hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /><template v-else>{{ hit.name }}</template></strong>
-              <span v-if="hit.nameHit">{{ t.nameHit }}</span>
+      <div ref="workspace" class="workspace" :class="{ split: previewShown && issued }"
+        :style="{ '--share': share + '%' }">
+        <div ref="viewport" class="scroll" :style="{ '--row-height': rowHeight + 'px' }">
+          <div aria-hidden="true" :style="{ height: windowRows.before + 'px' }"></div>
+          <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
+            :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
+            :class="{ current: selected === windowRows.start + i }" :aria-current="selected === windowRows.start + i"
+            @click="selected = windowRows.start + i" @dblclick="open(windowRows.start + i)"
+            @focus="selected = windowRows.start + i">
+            <svg class="file-icon" :class="hit.ext" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
+            <div class="details">
+              <div class="filename">
+                <strong :title="hit.name"><SnippetText v-if="!hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /><template v-else>{{ hit.name }}</template></strong>
+                <span v-if="hit.nameHit">{{ t.nameHit }}</span>
+              </div>
+              <span class="snippet" v-if="hit.count && snippets.has(hit.fileId)"><SnippetText :item="snippets.get(hit.fileId)!" /></span>
+              <div class="location"><span :title="hit.dir">{{ hit.dir }}</span>
+                <span class="compact-meta">{{ sizeLabel(hit.size) }} · {{ date.format(hit.mtime) }}</span>
+              </div>
             </div>
-            <span class="snippet" v-if="hit.count && snippets.has(hit.fileId)"><SnippetText :item="snippets.get(hit.fileId)!" /></span>
-            <div class="location"><span :title="hit.dir">{{ hit.dir }}</span>
-              <span class="compact-meta">{{ sizeLabel(hit.size) }} · {{ date.format(hit.mtime) }}</span>
+            <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
+            <div class="details rank" :title="t.scoreHint">
+              <strong v-if="!pending">{{ percent(hit.score, bestScore) }}%</strong>
+              <strong v-else>{{ t.verifying }}</strong>
+              <span>{{ hit.offline ? t.offline : hit.count ? t.matches(hit.count) : hit.ext.toUpperCase() }}</span>
             </div>
-          </div>
-          <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
-          <div class="details rank" :title="t.scoreHint">
-            <strong v-if="!pending">{{ percent(hit.score, bestScore) }}%</strong>
-            <strong v-else>{{ t.verifying }}</strong>
-            <span>{{ hit.offline ? t.offline : hit.count ? t.matches(hit.count) : hit.ext.toUpperCase() }}</span>
-          </div>
-        </button>
-        <div aria-hidden="true" :style="{ height: windowRows.after + 'px' }"></div>
+          </button>
+          <div aria-hidden="true" :style="{ height: windowRows.after + 'px' }"></div>
+        </div>
+        <template v-if="previewShown && issued && hits[selected]">
+          <div role="separator" tabindex="0" aria-orientation="vertical" class="splitter"
+            :aria-label="pt.resize" :aria-valuenow="Math.round(share)" aria-valuemin="25" aria-valuemax="75"
+            @pointerdown.prevent="drag" @pointermove="drag" @dblclick="share = 48"
+            @keydown.left.prevent="resize(share - 3)" @keydown.right.prevent="resize(share + 3)" />
+          <TextPreview ref="preview" :key="issued + '-' + hits[selected].fileId"
+            :query-id="issued" :generation="status!.generation" :hit="hits[selected]"
+            @open="open(selected)" @notice="notice = $event" />
+        </template>
       </div>
     </section>
     <section v-else class="empty" role="status">

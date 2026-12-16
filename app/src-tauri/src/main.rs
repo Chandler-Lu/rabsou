@@ -271,6 +271,31 @@ async fn snippets(
 }
 
 #[tauri::command]
+async fn preview(
+    state: State<'_, Desktop>,
+    query_id: u64,
+    file_id: i64,
+    around: Option<usize>,
+    hit_index: Option<usize>,
+    direction: Option<search::Direction>,
+) -> Result<Option<search::Preview>, &'static str> {
+    let session = state.session()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        session.preview(
+            query_id,
+            file_id,
+            search::PreviewRequest {
+                around,
+                hit_index,
+                direction: direction.unwrap_or_default(),
+            },
+        )
+    })
+    .await
+    .map_err(|_| "预览任务异常退出")?
+}
+
+#[tauri::command]
 async fn sort_results(
     state: State<'_, Desktop>,
     generation: u64,
@@ -284,6 +309,42 @@ async fn sort_results(
     tauri::async_runtime::spawn_blocking(move || session.reorder(query_id, order))
         .await
         .map_err(|_| "排序任务异常退出")?
+}
+
+#[tauri::command]
+fn reveal_file(
+    state: State<'_, Desktop>,
+    generation: u64,
+    file_id: i64,
+) -> Result<(), &'static str> {
+    let session = state.session()?;
+    if generation != session.status.generation {
+        return Err("文件夹已切换，请重新搜索");
+    }
+    let path = session.file(file_id).ok_or("原文件已离线或已移动")?;
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::NSWorkspace;
+        use objc2_foundation::{NSArray, NSURL};
+        let url = NSURL::from_file_path(path).ok_or("文件路径无效")?;
+        NSWorkspace::sharedWorkspace()
+            .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
+        Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg("/select,")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|_| "无法在文件夹中显示")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = path;
+        Err("无法在文件夹中显示")
+    }
 }
 
 #[tauri::command]
@@ -343,6 +404,8 @@ fn main() -> std::process::ExitCode {
             search,
             cancel_search,
             snippets,
+            preview,
+            reveal_file,
             sort_results,
             input_ready,
             open_file

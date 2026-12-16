@@ -370,6 +370,33 @@ pub struct Snippet {
 }
 
 impl Query {
+    // 每个词的命中已按位置排列。用小顶堆合并，保留重叠和相邻命中各自的序号。
+    pub(crate) fn preview_ranges<'a>(
+        &'a self,
+        body: &'a str,
+        stop: &'a AtomicBool,
+    ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+        use std::{cmp::Reverse, collections::BinaryHeap};
+        let mut streams: Vec<_> = self
+            .must
+            .iter()
+            .flatten()
+            .map(|term| term.matches_until(body, Some(stop)))
+            .collect();
+        let mut heap: BinaryHeap<_> = streams
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(i, stream)| stream.next().map(|r| Reverse((r.start, r.end, i))))
+            .collect();
+        std::iter::from_fn(move || {
+            let Reverse((a, b, i)) = heap.pop()?;
+            if let Some(range) = streams[i].next() {
+                heap.push(Reverse((range.start, range.end, i)));
+            }
+            Some(a..b)
+        })
+    }
+
     pub fn name_snippet(&self, name: &str) -> Snippet {
         self.snippet(name, true)
     }

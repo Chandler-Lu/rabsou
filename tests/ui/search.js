@@ -28,6 +28,7 @@ window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
     if (current === args.queryId) current = 0
     return
   }
+  if (command === 'preview') return mockPreview(args.fileId)
   if (command === 'snippets') {
     snippetReads += args.fileIds.length
     return args.fileIds.map(fileId => ({
@@ -246,6 +247,168 @@ window.checkProjects = async () => {
     await click('.project-actions button')
     if (saves !== 1 || switches !== 1 || chosen !== 1 || !el('.project-list')) throw Error('取消操作错误')
     return { saves, switches, chosen, paths: expected.length, projects: document.querySelectorAll('.project-list button').length }
+  } finally {
+    core.invoke = invoke
+  }
+}
+
+function mockPreview(id) {
+  const ext = rows[id - 1].ext
+  const parts = [
+    '年度采购安排',
+    '项目组已确认首批采购清单，各部门将在月底前完成设备验收。',
+    '本期😀预算覆盖设备采购、运输和安装费用。财务组将在验收完成后统一办理付款。',
+    '执行情况',
+    '样品已交付，设备按计划分批到货。下一步将核对发票、合同和验收记录。',
+    '下季度预算将根据执行情况调整。',
+  ]
+  const kind = { docx: 'paragraph', pdf: 'page', pptx: 'slide', md: 'line', xlsx: 'cell' }[ext]
+  const locs = []
+  let text = ''
+  for (const [i, part] of parts.entries()) {
+    const start = text.length
+    text += part + (i === parts.length - 1 ? '' : '\n')
+    const loc = { start, end: text.length, kind }
+    if (kind === 'paragraph') {
+      if (i === 0 || i === 3) loc.heading = i ? 2 : 1
+      loc.label = '第 ' + (i+1) + ' 段'
+    } else if (kind === 'line') loc.label = String(i + 1)
+    else if (kind === 'cell') loc.label = '采购!B' + (i+5)
+    else {
+      loc.page = i < 3 ? 0 : 1
+      loc.label = '第 ' + (loc.page + 1) + (kind === 'slide' ? ' 张幻灯片' : ' 页')
+    }
+    locs.push(loc)
+  }
+  return { text, locs, marks: [...text.matchAll(/预算/g)].map(m => [m.index, m.index+2]), ordinals: [0, 1],
+    offset: 0, more: false, partial: false }
+}
+
+// 先运行 checkComposition，并等首轮查询完成。
+window.checkPreview = async () => {
+  const el = selector => document.querySelector(selector)
+  const frames = async () => { await nextFrame(); await nextFrame() }
+  const press = async (key, shiftKey = false) => {
+    el('.searchbox input').dispatchEvent(new KeyboardEvent('keydown', { key, shiftKey, bubbles: true }))
+    await frames()
+  }
+  const assertFocus = ordinal => {
+    const mark = el('.reader mark.focus')
+    const rect = mark?.getBoundingClientRect()
+    const box = el('.reader').getBoundingClientRect()
+    if (!mark || mark.textContent !== '预算' || rect.top < box.top - 1 || rect.bottom > box.bottom + 1
+      || el('.jump span').textContent !== ordinal + ' / 2') throw Error('预览定位错误')
+  }
+  const core = window.__TAURI__.core
+  const invoke = core.invoke
+  let opened = 0
+  let revealed = 0
+  let release
+  core.invoke = async (command, args) => {
+    if (command === 'open_file') { opened++; return }
+    if (command === 'reveal_file') { revealed++; return }
+    if (command === 'preview' && args.fileId === 3) await new Promise(done => { release = done })
+    return invoke(command, args)
+  }
+  try {
+    assertFocus(1)
+    await press('F3')
+    assertFocus(2)
+    await press('F3')
+    assertFocus(1)
+    await press('F3', true)
+    assertFocus(2)
+    el('.jump button').click()
+    await frames()
+    assertFocus(1)
+    el('.result[data-index="1"]').click()
+    await frames()
+    assertFocus(1)
+    if (!el('.reader [aria-level="1"]') || opened) throw Error('单击未预览标题')
+    await press('ArrowDown')
+    await press('ArrowDown')
+    release()
+    await frames()
+    assertFocus(1)
+    if (!el('.reader [role=table]') || !el('.preview-tools').textContent.includes('采购!B7')) throw Error('迟到的预览覆盖当前单元格')
+    await press('F3')
+    assertFocus(2)
+    if (!el('.preview-tools').textContent.includes('采购!B10')) throw Error('单元格跳转错误')
+    await press('Enter')
+    el('.preview-head button:nth-of-type(2)').click()
+    await frames()
+    if (opened !== 1 || revealed !== 1) throw Error('文件操作未发送')
+    el('.toggle-preview').click()
+    await frames()
+    if (el('.reader')) throw Error('预览未收起')
+    el('.toggle-preview').click()
+    await frames()
+    assertFocus(1)
+    const bar = el('.splitter')
+    const width = el('.scroll').clientWidth
+    bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+    await frames()
+    if (el('.scroll').clientWidth >= width) throw Error('分隔条未调整')
+    bar.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    return { opened, revealed, jump: true, staleIgnored: true, table: true, heading: true, resize: true }
+  } finally {
+    core.invoke = invoke
+  }
+}
+
+// 模拟长文的连续窗口。按实际 UTF-16 长度校验续读请求，并检查两端淘汰和折返。
+window.checkLongPreview = async () => {
+  const el = selector => document.querySelector(selector)
+  const core = window.__TAURI__.core
+  const invoke = core.invoke
+  const chunks = []
+  let offset = 0
+  for (let i = 0; i < 6; i++) {
+    const matched = i === 1 || i === 4
+    const text = '资料😀\n'.repeat(36) + (matched ? '项目预算' : '项目进展') + '\n年度计划'.repeat(40)
+    const a = text.indexOf('预算')
+    chunks.push({ offset, text, more: i < 5, partial: false,
+      ordinals: matched ? [i === 1 ? 0 : 1] : [], marks: matched ? [[a, a + 2]] : [],
+      locs: [{ start: 0, end: text.length, kind: 'page', label: '第 ' + (i + 1) + ' 页', page: i }] })
+    offset += text.length
+  }
+  let jumps = 0
+  const requests = []
+  core.invoke = async (command, args) => {
+    if (command !== 'preview') return invoke(command, args)
+    if (!args.direction) {
+      jumps++
+      return chunks[args.hitIndex === 1 ? 4 : 1]
+    }
+    const before = args.direction === 'before'
+    const found = chunks.findIndex(p => (before ? p.offset + p.text.length : p.offset) === args.around)
+    requests.push(found)
+    if (found < 0) throw Error('续读偏移错误')
+    return chunks[found]
+  }
+  const wait = async () => { for (let i = 0; i < 5; i++) await nextFrame() }
+  try {
+    el('.result[data-index="0"]').click()
+    await wait()
+    el('.jump button:last-child').click()
+    await wait()
+    if (el('.preview-tools > span').textContent !== '第 5 页' || el('mark.focus')?.textContent !== '预算') throw Error('跨窗口跳转错误')
+    const box = el('.reader')
+    const check = async (before, index) => {
+      box.scrollTop = before ? 0 : box.scrollHeight
+      await wait()
+      const mounted = [...box.querySelectorAll('.preview-page')]
+      if (requests.at(-1) !== index || mounted.length > 3 || !mounted.some(p => +p.dataset.offset === chunks[index].offset)) {
+        throw Error('长文拼接错误')
+      }
+    }
+    await check(false, 5)
+    await check(true, 3)
+    await check(true, 2)
+    await check(true, 1)
+    await check(true, 0)
+    await check(false, 3)
+    return { jumps, requests, mounted: box.querySelectorAll('.preview-page').length }
   } finally {
     core.invoke = invoke
   }

@@ -137,3 +137,13 @@ export const folderText = {
   partial: (count: number) => `部分索引 ${count}`,
   number: (id: number) => `编号 ${id}`,
 }
+
+export const previewText = {
+  title: '正文预览', toggle: '预览', resize: '调整预览宽度',
+  open: '打开原文件', reveal: '在文件夹中显示', copy: '复制路径', copied: '已复制路径',
+  copyFailed: '无法复制路径', revealFailed: '无法在文件夹中显示',
+  previous: '上一处命中', next: '下一处命中', before: '载入前文', after: '载入后文',
+  loading: '正在读取预览…', readFailed: '无法读取预览', retry: '重试',
+  noText: '没有可预览的正文', nameOnly: '仅文件名命中', partial: '部分正文',
+  offline: '离线预览', line: (n: string) => `第 ${n} 行`, match: '正文命中',
+}
