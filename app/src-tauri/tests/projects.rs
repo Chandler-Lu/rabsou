@@ -80,6 +80,9 @@ fn progress_and_retry() {
     let mut events = Vec::new();
     loop {
         match monitor.next_event().unwrap() {
+            MonitorEvent::Embed(_)
+            | MonitorEvent::VectorProgress(_)
+            | MonitorEvent::VectorError => panic!("未启用向量化"),
             MonitorEvent::Recognize(_) => panic!("未启用外部识别"),
             MonitorEvent::Progress(v) => events.push(v[0]),
             MonitorEvent::Paused(_) => panic!("未请求暂停"),
@@ -249,6 +252,7 @@ fn main() -> ExitCode {
     first_run();
     progress_and_retry();
     external();
+    embeddings();
     verify();
     ExitCode::SUCCESS
 }
@@ -311,4 +315,55 @@ fn external() {
         assert_eq!(query(&open(&data), 1, &[id]).len(), 1);
     }
     println!("外部识别模拟应答，真实索引和重扫命中=2，识别请求={requests}");
+}
+
+fn embeddings() {
+    use egress::api::{Spec, VectorAction, set_embedding};
+    use indexer::{Control, Monitor, MonitorEvent};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("input");
+    let data = tmp.path().join("index");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("a.txt"), "甲".repeat(9000)).unwrap();
+    let root = indexer::add_root(&data, &dir).unwrap();
+    let mut monitor = Monitor::start(&data).unwrap();
+    let mut sender = monitor.take_sender().unwrap();
+    let report = monitor.next_report().unwrap();
+    assert_eq!(report.indexed, 1);
+    let mut cfg = egress::load(&data).unwrap();
+    cfg.policy.embedding = Spec {
+        endpoint: "https://api.example.test/v1".into(),
+        model: "合成".into(),
+    };
+    cfg.policy.global = egress::Mode::Auto;
+    let cfg = egress::save(&data, cfg).unwrap();
+    let identity = &cfg.roots[0].identity;
+    let model = cfg.embedding_id.unwrap();
+    let mut calls = vec![];
+    for action in [VectorAction::Enable, VectorAction::Resume] {
+        set_embedding(&data, identity, &model, action).unwrap();
+        sender.send(Control::RefreshVectors).unwrap();
+        loop {
+            match monitor.next_event().unwrap() {
+                MonitorEvent::Embed(job) => {
+                    assert_eq!(job.source.root, root);
+                    calls.push(job.texts.len());
+                    if calls.len() == 1 {
+                        set_embedding(&data, identity, &model, VectorAction::Pause).unwrap();
+                    }
+                    sender
+                        .send(Control::Embedded(Some(vec![vec![1., 2.]; job.texts.len()])))
+                        .unwrap();
+                }
+                MonitorEvent::VectorProgress(p) if p.stopped || p.done == p.total => {
+                    assert_eq!(p.parts, if p.stopped { 16 } else { 20 });
+                    break;
+                }
+                MonitorEvent::VectorError => panic!("向量化失败"),
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(calls, [16, 4]);
+    println!("真实索引进程分块=20 暂停前=16 恢复后=4 模拟接口调用=2");
 }

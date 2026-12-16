@@ -380,3 +380,7 @@ fn call(
 
 #[cfg(test)]
 mod tests;
+
+mod embedding;
+pub(super) use embedding::fingerprint;
+pub use embedding::{VectorAction, embed, set_embedding};

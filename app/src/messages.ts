@@ -221,7 +221,18 @@ export const privacyText = {
   insecure: 'HTTP 连接未加密，请确认目标地址和网络环境。',
 }
 
+export const vectorText = {
+  title: '文件夹向量化', enable: '启用向量化', pause: '暂停', resume: '继续', disable: '停用',
+  explain: '逐个文件夹启用，操作立即生效。进度按去重后的正文统计。',
+  save: '请先保存接口和外发规则，再启用文件夹。',
+  confirm: '确认发送文件夹全文', yes: '确认启用',
+  warning: '这个文件夹当前及后续新增、更新的可检索正文都会分批发送到以下模型，服务商可能收费。请确认文件夹及目标地址。',
+  paused: '已暂停', changed: '模型已更改，需要重新确认', waiting: '等待处理', off: '未启用',
+  progress: (done: number, total: number, parts: number) => done + ' / ' + total + ' 份正文 · ' + parts + ' 段',
+}
+
 export const modelText = {
+  building: (done: number, total: number) => '向量化 ' + done + '/' + total,
   title: '本地 OCR', pending: '部分图片或扫描页等待识别，请检查本地模型。', manage: '管理模型', high: '高精度', light: '轻量', installed: '已校验', missing: '未安装或不完整',
   download: '允许兔搜从 GitHub 下载模型', get: '下载模型', cancel: '停止', retry: '重新下载',
   import: '从文件夹导入', loading: '正在校验本地模型…', done: '模型已就绪', stop: '正在停止…',

@@ -4,7 +4,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
 import { appName, modelText, naturalText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
-import { backend, percent, sizeLabel, type SortKey, type Counts } from './backend'
+import { backend, percent, sizeLabel, type SortKey, type Counts, type VectorProgress } from './backend'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
@@ -104,6 +104,9 @@ function focusSearch() {
 }
 const stopped = ref(false)
 const notice = ref('')
+const vectorProgress = ref<Record<number, VectorProgress>>({})
+const building = computed(() => status.value?.roots.map(r => vectorProgress.value[r.id])
+  .find(item => item && !item.stopped && item.done < item.total))
 const needsModel = ref(false)
 const deepBusy = ref(false)
 const dismissed = ref(new Set<string>())
@@ -148,6 +151,10 @@ async function monitor() {
   }
   try {
     await backend.monitor(message => {
+      if (message.event === 'vectors') {
+        vectorProgress.value[message.data.root] = message.data
+        return
+      }
       if (message.event === 'warning') { notice.value = message.data; return }
       if (message.event === 'model') {
         if (message.data && !needsModel.value) {
@@ -411,7 +418,8 @@ onUnmounted(() => {
           <svg viewBox="0 0 20 20"><path v-if="paused" d="M6 4l9 6-9 6Z"/><path v-else d="M7 4v12M13 4v12"/></svg>
         </button>
       </div>
-      <PrivacyDialog ref="privacy" :status="status" @warning="notice = $event" />
+      <button v-if="building" class="vector-state" @click="privacy?.show('embedding')">{{ modelText.building(building.done, building.total) }}</button>
+      <PrivacyDialog ref="privacy" :status="status" :progress="vectorProgress" @warning="notice = $event" />
       <span v-if="wake != null" class="startup" :title="t.wakeHint">{{ t.wake(wake) }}</span>
       <span v-else-if="startup != null" class="startup" :title="t.startupHint">{{ t.startup(startup) }}</span>
       <button class="show-settings" :aria-label="settingsText.title" :title="settingsText.title" @click="settings?.show()">

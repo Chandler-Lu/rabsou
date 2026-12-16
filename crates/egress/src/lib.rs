@@ -62,6 +62,8 @@ pub struct Folder {
     pub id: i64,
     pub identity: String,
     pub mode: Option<Mode>,
+    #[serde(default)]
+    pub vectors: Option<db::Grant>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -71,6 +73,8 @@ pub struct Settings {
     pub roots: Vec<Folder>,
     #[serde(default)]
     pub bypass: bool,
+    #[serde(default)]
+    pub embedding_id: Option<String>,
 }
 
 fn parse(value: &str) -> Result<Url> {
@@ -181,10 +185,12 @@ fn settings(snapshot: &Snapshot) -> Result<Settings> {
                 id: rule.id,
                 identity: rule.identity.clone(),
                 mode,
+                vectors: snapshot.grants.get(&rule.identity).cloned(),
             })
         })
         .collect::<Result<_>>()?;
     Ok(Settings {
+        embedding_id: api::fingerprint(&policy),
         policy,
         roots,
         bypass,

@@ -257,7 +257,10 @@ impl Scanner {
                     rescan.insert(*root);
                 }
                 Control::Plan(plan) => self.plan = plan.clone(),
-                Control::Pause(_) | Control::Recognized(_) => {}
+                Control::Pause(_)
+                | Control::Recognized(_)
+                | Control::Embedded(_)
+                | Control::RefreshVectors => {}
             }
         }
         let mut db = Reader::open(data)?;

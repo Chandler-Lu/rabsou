@@ -118,3 +118,23 @@ pub async fn interpret_query(
     .await
     .map_err(|_| "无法转换检索条件")?
 }
+
+#[tauri::command]
+pub async fn set_embedding(
+    app: AppHandle,
+    identity: String,
+    model: String,
+    action: egress::api::VectorAction,
+) -> egress::Result<Settings> {
+    let dir = data_dir(&app)?;
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        egress::api::set_embedding(&dir, &identity, &model, action)
+    })
+    .await
+    .map_err(|_| "无法设置向量化")??;
+    crate::control(
+        &app.state::<crate::Desktop>(),
+        indexer::Control::RefreshVectors,
+    )?;
+    Ok(saved)
+}

@@ -986,3 +986,45 @@ window.checkNatural = async () => {
     return { explicit: true, undo: true, fallback: true, calls }
   } finally { core.invoke = original }
 }
+
+window.checkVectors = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const calls = []
+  privacy.policy.embedding = { endpoint: 'https://api.example.test/v1/embeddings', model: '合成向量' }
+  privacy.embeddingId = 'mock'
+  privacy.policy.global = 'manual'
+  privacy.roots[1].mode = 'off'
+  core.invoke = async (cmd, args) => {
+    if (cmd !== 'set_embedding') return original(cmd, args)
+    if (args.identity !== 'test-1' || args.model !== 'mock') throw Error('授权串用')
+    calls.push(args.action)
+    privacy.roots[0].vectors = args.action === 'disable' ? null : { model: 'mock', paused: args.action === 'pause' }
+    sendIndex('vectors', { root: 1, done: 1, total: 3, parts: 16, stopped: ['pause', 'disable'].includes(args.action) })
+    return structuredClone(privacy)
+  }
+  try {
+    await click('footer .local')
+    await click('.api-tabs [value=embedding]')
+    if (!document.querySelectorAll('.vectors .enable')[1].disabled || calls.length) throw Error('默认不应运行向量化')
+    await click('.vectors .enable')
+    if (!el('.vector-confirm').open || !el('.vector-confirm').innerText.includes('https://api.example.test')
+      || !el('.vector-confirm').innerText.includes('全文')) throw Error('缺少全文确认')
+    checkInsets('.vector-confirm')
+    await click('.vector-confirm .actions button')
+    if (calls.length) throw Error('取消后错误启用')
+    await click('.vectors .enable')
+    await click('.vector-confirm .primary')
+    if (!el('.vectors').innerText.includes('16 段') || !el('footer .vector-state')) throw Error('缺少向量进度')
+    await click('.vectors .pause')
+    if (!el('.vectors').innerText.includes('已暂停') || el('footer .vector-state')) throw Error('没有暂停')
+    await click('.vectors .resume')
+    checkInsets('.privacy')
+    await click('.vectors .disable')
+    if (calls.join() !== 'enable,pause,resume,disable') throw Error('向量授权操作异常')
+    await click('.privacy .actions button')
+    return { calls, cancelled: true, off: true, progress: 16 }
+  } finally { core.invoke = original }
+}

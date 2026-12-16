@@ -25,10 +25,13 @@ export type NaturalPlan = {
 export type ApiKind = 'chat' | 'embedding' | 'vision'
 export type ApiSpec = { model: string, endpoint: string }
 export type ApiCheck = { elapsedMs: number, dimensions: number | null }
+export type VectorProgress = { root: number, done: number, total: number, parts: number, stopped: boolean }
+export type VectorAction = 'enable' | 'pause' | 'resume' | 'disable'
 export type Privacy = {
+  embeddingId?: string | null
   policy: { chat: ApiSpec, embedding: ApiSpec, global: Mode, endpoint: string, trusted: string[], image: 'local' | 'baidu' | 'http' | 'vision',
     pdf: 'local' | 'pages' | 'mineru' | 'uniparser', model: string }
-  roots: { id: number, identity: string, mode: Mode | null }[]
+  roots: { id: number, identity: string, mode: Mode | null, vectors?: { model: string, paused: boolean } | null }[]
   bypass: boolean
 }
 type Purpose = 'pdf' | 'ocr' | 'chat' | 'embedding'
@@ -44,7 +47,7 @@ export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, partial: boolean, offline: boolean
 }
 export type Counts = [number, number, number][]
-type Update = { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
+type Update = { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]
@@ -143,6 +146,8 @@ export const backend = {
   },
   setApiKey: (kind: 'chat' | 'embedding', spec: ApiSpec, key: string | null) =>
     core().invoke<void>('set_api_key', { kind, spec, key }),
+  setVectors: (identity: string, model: string, action: VectorAction) =>
+    core().invoke<Privacy>('set_embedding', { identity, model, action }),
   interpret: (question: string, today: string) => core().invoke<NaturalPlan>('interpret_query', { question, today }),
   testApi: (kind: ApiKind) => core().invoke<ApiCheck>('test_endpoint', { kind }),
   privacy: () => core().invoke<Privacy>('get_egress'),

@@ -9,6 +9,7 @@ use std::path::Path;
 #[derive(PartialEq, Eq)]
 pub struct Snapshot {
     pub config: Option<String>,
+    pub grants: std::collections::BTreeMap<String, Grant>,
     pub roots: Vec<Rule>,
 }
 
@@ -29,7 +30,7 @@ fn read(db: &Connection) -> Result<Snapshot> {
         "SELECT r.id,v.uid,r.rel_path,r.added_at,r.egress FROM roots r
          JOIN volumes v ON v.id=r.volume_id ORDER BY r.id",
     )?;
-    let roots = stmt
+    let roots: Vec<Rule> = stmt
         .query_map([], |r| {
             let mut hash = blake3::Hasher::new();
             hash.update(r.get::<_, String>(1)?.as_bytes())
@@ -44,7 +45,24 @@ fn read(db: &Connection) -> Result<Snapshot> {
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
-    Ok(Snapshot { config, roots })
+    let data: Option<String> = db
+        .query_row(
+            "SELECT value FROM meta WHERE key='embedding_grants'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let mut grants: std::collections::BTreeMap<String, Grant> = data
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_default();
+    grants.retain(|identity, _| roots.iter().any(|root| &root.identity == identity));
+    Ok(Snapshot {
+        config,
+        roots,
+        grants,
+    })
 }
 
 pub fn load(dir: &Path) -> Result<Snapshot> {
@@ -171,4 +189,44 @@ pub struct Document {
     pub pages: u32,
     /// None 表示将整份 PDF 交给选定的解析服务，单页的编号从零开始。
     pub page: Option<u32>,
+}
+
+/// 授权绑定文件夹身份和服务指纹，不能由普通设置保存接口写入。
+#[derive(PartialEq, Eq, Clone, Serialize, Deserialize)]
+pub struct Grant {
+    pub model: String,
+    pub paused: bool,
+}
+
+pub fn set_grant(
+    dir: &Path,
+    expected: &Snapshot,
+    identity: &str,
+    grant: Option<Grant>,
+) -> Result<()> {
+    let mut conn = connect(&dir.join("main.db"), false)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut current = read(&tx)?;
+    ensure!(&current == expected, "外发设置已变更");
+    let root = current
+        .roots
+        .iter()
+        .find(|r| r.identity == identity)
+        .ok_or_else(|| anyhow::anyhow!("目录已变更"))?;
+    tx.execute(
+        "UPDATE roots SET semantic=?1 WHERE id=?2",
+        params![grant.is_some(), root.id],
+    )?;
+    if let Some(grant) = grant {
+        current.grants.insert(identity.into(), grant);
+    } else {
+        current.grants.remove(identity);
+    }
+    tx.execute(
+        "INSERT INTO meta(key,value) VALUES('embedding_grants',?1)
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [serde_json::to_string(&current.grants)?],
+    )?;
+    tx.commit()?;
+    Ok(())
 }

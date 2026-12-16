@@ -120,6 +120,7 @@ fn windows_folders() -> windows::core::Result<Vec<PathBuf>> {
 enum Update {
     Ready(Status),
     Model(bool),
+    Vectors(semantic::build::Progress),
     Warning(&'static str),
     Progress(Vec<(i64, usize, usize)>),
     Paused(bool),
@@ -187,6 +188,47 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
             }
             while let Ok(event) = monitor.next_event() {
                 match event {
+                    indexer::MonitorEvent::Embed(job) => {
+                        let Some(mut sender) = state.controller.lock().unwrap().clone() else {
+                            break;
+                        };
+                        let dir = data.clone();
+                        let host = app.clone();
+                        // 等待用户确认期间，主循环仍接收普通索引进度。回包只写给发起任务的进程。
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let result = egress::api::embed(
+                                &dir,
+                                &host.state::<egress::Confirmations>(),
+                                &job,
+                            );
+                            if let Err(message) = &result {
+                                let _ = egress::api::set_embedding(
+                                    &dir,
+                                    &job.identity,
+                                    &job.model,
+                                    egress::api::VectorAction::Pause,
+                                );
+                                if let Some(channel) =
+                                    host.state::<Desktop>().updates.lock().unwrap().as_ref()
+                                {
+                                    let _ = channel.send(Update::Warning(message));
+                                }
+                            }
+                            let _ = sender.send(indexer::Control::Embedded(result.ok()));
+                        });
+                    }
+                    indexer::MonitorEvent::VectorProgress(progress) => {
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::Vectors(progress));
+                        }
+                    }
+                    indexer::MonitorEvent::VectorError => {
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::Warning(
+                                "向量索引未完成，请检查磁盘空间和模型维度后重试",
+                            ));
+                        }
+                    }
                     indexer::MonitorEvent::Recognize(job) => {
                         let result =
                             privacy::recognize(&data, &app.state::<egress::Confirmations>(), &job);
@@ -598,6 +640,7 @@ fn main() -> std::process::ExitCode {
             privacy::set_api_key,
             privacy::test_endpoint,
             privacy::interpret_query,
+            privacy::set_embedding,
             privacy::get_egress,
             privacy::set_credential,
             privacy::set_egress,

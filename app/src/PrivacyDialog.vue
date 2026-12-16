@@ -1,15 +1,23 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { backend, type ApiKind, type Log, type Outbound, type Privacy, type Status } from './backend'
+import { backend, type ApiKind, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
 import { folderText as f, privacyText as t } from './messages'
 
-const props = defineProps<{ status?: Status | null }>()
+const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
 const emit = defineEmits<{ warning: [message: string] }>()
 const sheet = ref<HTMLDialogElement>()
 const consent = ref<HTMLDialogElement>()
 const rules = ref<Privacy>()
 const trusted = ref('')
+const savedRules = ref('')
+function signature(data: Privacy) {
+  const { global, embedding, trusted } = data.policy
+  return JSON.stringify([global, embedding.endpoint, embedding.model, trusted, data.roots.map(r => [r.identity, r.mode])])
+}
+const unsaved = computed(() => !rules.value || signature(rules.value) !== savedRules.value
+  || trusted.value !== rules.value.policy.trusted.join('\n') || !!keys.value.embedding.key || keys.value.embedding.remove)
 const label = ref(t.unknown)
 const message = ref('')
 const empty = () => ({ key: '', secret: '', remove: false })
@@ -79,6 +87,7 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
     summary(data)
     tab.value = initial
     result.value = ''
+    savedRules.value = signature(data)
     rules.value = data
     trusted.value = data.policy.trusted.join('\n')
     message.value = ''
@@ -140,6 +149,8 @@ async function save(test?: ApiKind) {
     await credentials(draft)
     const saved = await backend.savePrivacy({ ...draft, roots: folders.value.map(row => row.rule) })
     summary(saved)
+    savedRules.value = signature(saved)
+    trusted.value = saved.policy.trusted.join('\n')
     rules.value = saved
     if (test) {
       const check = await backend.testApi(test)
@@ -269,6 +280,9 @@ defineExpose({ show })
             </select>
           </label>
         </section>
+        <VectorSettings v-if="tab === 'embedding' && folders.length" :folders="folders" :progress="progress"
+          :policy="rules.policy" :model="rules.embeddingId" :disabled="busy || unsaved" @warning="message = $event"
+          @changed="(id, grant) => { const rule = rules?.roots.find(r => r.id === id); if (rule) rule.vectors = grant }" />
         <details class="divider" :open="!!rules.policy.trusted.length">
           <summary>{{ t.trusted }} · {{ rules.policy.trusted.length }}</summary>
           <p class="caution">{{ t.trustHint }}</p>

@@ -27,6 +27,9 @@ pub struct Monitor(Process);
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum MonitorEvent {
+    Embed(store::vectors::Batch),
+    VectorProgress(semantic::build::Progress),
+    VectorError,
     Recognize(store::egress::Document),
     // 根目录编号、已处理文件数、待处理总数。
     Progress(Vec<(i64, usize, usize)>),
@@ -36,6 +39,8 @@ pub enum MonitorEvent {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Control {
+    RefreshVectors,
+    Embedded(Option<Vec<Vec<f32>>>),
     Plan(store::egress::Plan),
     Recognized(Option<Vec<Vec<text::OcrLine>>>),
     Retry(i64),
@@ -46,11 +51,12 @@ pub enum Control {
 
 type Reply = mpsc::Sender<Option<Vec<Vec<text::OcrLine>>>>;
 
-pub struct Controller(std::process::ChildStdin);
+#[derive(Clone)]
+pub struct Controller(Arc<Mutex<std::process::ChildStdin>>);
 
 impl Controller {
     pub fn send(&mut self, command: Control) -> io::Result<()> {
-        ipc::send(&mut self.0, &command)
+        ipc::send(&mut *self.0.lock().unwrap(), &command)
     }
 }
 
@@ -121,7 +127,11 @@ impl Monitor {
     }
 
     pub fn take_sender(&mut self) -> Option<Controller> {
-        self.0.0.stdin.take().map(Controller)
+        self.0
+            .0
+            .stdin
+            .take()
+            .map(|input| Controller(Arc::new(Mutex::new(input))))
     }
 
     pub fn next_report(&mut self) -> io::Result<Report> {
@@ -193,12 +203,44 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
         scanner.defer_new = true;
         scanner.plan = plan;
     }
+    let (vectors, refresh) = mpsc::sync_channel(1);
+    let (answers, responses) = mpsc::channel();
     if projects {
+        let dir = data.clone();
+        let wait = gate.clone();
+        std::thread::spawn(move || {
+            let publish = |event| ipc::send(&mut io::stdout().lock(), &event);
+            while refresh.recv().is_ok() {
+                let result = semantic::build::run(
+                    &dir,
+                    |job| {
+                        wait.wait();
+                        publish(MonitorEvent::Embed(job)).ok()?;
+                        responses.recv().ok()?
+                    },
+                    |progress| {
+                        let _ = publish(MonitorEvent::VectorProgress(progress));
+                    },
+                );
+                if result.is_err() {
+                    let _ = publish(MonitorEvent::VectorError);
+                }
+            }
+        });
+        let refresh = vectors.clone();
         let wake = tx.clone();
         let gate = gate.clone();
         std::thread::spawn(move || {
             let mut input = io::stdin().lock();
             while let Ok(command) = ipc::receive::<Control>(&mut input) {
+                if let Control::Embedded(rows) = command {
+                    let _ = answers.send(rows);
+                    continue;
+                }
+                if let Control::RefreshVectors = command {
+                    let _ = refresh.try_send(());
+                    continue;
+                }
                 if let Control::Recognized(result) = command {
                     if let Some(reply) = gate.reply.lock().unwrap().take() {
                         let _ = reply.send(result);
@@ -248,6 +290,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
                     &mut io::stdout().lock(),
                     &MonitorEvent::Snapshot(report, status),
                 )?;
+                let _ = vectors.try_send(());
             } else {
                 ipc::send(&mut io::stdout().lock(), &report)?;
             }

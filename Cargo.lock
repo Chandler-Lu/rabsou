@@ -2450,6 +2450,7 @@ dependencies = [
  "ocr",
  "percent-encoding",
  "search",
+ "semantic",
  "serde",
  "serde_json",
  "store",
@@ -4712,9 +4713,13 @@ dependencies = [
 name = "semantic"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "search",
  "serde",
  "serde_json",
+ "store",
+ "tempfile",
+ "text",
  "time",
 ]
 
