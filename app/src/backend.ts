@@ -86,6 +86,13 @@ export type FileFilter = {
   sizeMax?: number
 }
 
+export type Reference = { fileId: number, name: string, location: string, body: string, before: string, after: string }
+export type Answer = { text: string, sources: Reference[], blocked: number, semantic: boolean, warning?: string | null }
+export type AnswerRequest = {
+  id: number, generation: number, question: string, text: string, nameOnly: boolean, filter: FileFilter
+}
+type AnswerEvent = { event: 'embedding' | 'answering' } | { event: 'delta', data: string }
+
 export type Request = SortOrder & FileFilter & {
   queryId: number
   text: string
@@ -148,6 +155,12 @@ export const backend = {
     core().invoke<void>('set_api_key', { kind, spec, key }),
   setVectors: (identity: string, model: string, action: VectorAction) =>
     core().invoke<Privacy>('set_embedding', { identity, model, action }),
+  ask(req: AnswerRequest, receive: Channel<AnswerEvent>['onmessage']) {
+    const onEvent = new (core().Channel)<AnswerEvent>()
+    onEvent.onmessage = receive
+    return core().invoke<Answer>('ask', { req, onEvent })
+  },
+  stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),
   interpret: (question: string, today: string) => core().invoke<NaturalPlan>('interpret_query', { question, today }),
   testApi: (kind: ApiKind) => core().invoke<ApiCheck>('test_endpoint', { kind }),
   privacy: () => core().invoke<Privacy>('get_egress'),

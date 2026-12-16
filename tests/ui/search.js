@@ -1028,3 +1028,57 @@ window.checkVectors = async () => {
     return { calls, cancelled: true, off: true, progress: 16 }
   } finally { core.invoke = original }
 }
+
+window.checkAnswers = async (keep = false) => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const source = { fileId: 2, name: '合成资料.pdf', location: '第 3 页', before: '上文\n', body: '合成原文😀<img>', after: '\n下文' }
+  const text = '假设项目预计在六月交付[1]。另一句话缺少来源。这个编号无效[12]。'
+  let phase = 'deliver', calls = 0, opened = 0, stopped = 0, late
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'interpret_query') return { text: '项目 交付', exts: ['pdf'], mtimeFrom: null, mtimeTo: null, nameOnly: false }
+    if (cmd === 'stop_answer') { stopped++; return }
+    if (cmd === 'open_file') { opened = args.fileId; return }
+    if (cmd === 'ask') {
+      if (args.req.filter.exts.join() !== 'pdf' || args.req.generation !== 1) throw Error('问答范围错误')
+      calls++
+      if (phase === 'fail') throw '未同意发送资料'
+      args.onEvent.onmessage({ event: 'embedding' })
+      args.onEvent.onmessage({ event: 'answering' })
+      args.onEvent.onmessage({ event: 'delta', data: '回答中<svg>' })
+      if (phase === 'wait') return new Promise(resolve => { late = resolve })
+      await pause(75)
+      return { text, sources: [source], semantic: true, blocked: 2 }
+    }
+    return original(cmd, args)
+  }
+  try {
+    const input = el('.searchbox input')
+    input.value = '项目何时交付？'
+    input.dispatchEvent(new Event('input'))
+    await nextFrame()
+    await click('.ask')
+    if (!el('.answers .reply')?.textContent.includes('回答中<svg>') || el('.answers .reply svg')) throw Error('流式回复错误')
+    await pause(100)
+    if (document.querySelectorAll('.answers .missing').length !== 2 || document.querySelectorAll('.answers .citation').length !== 1
+      || !el('.answers .blocked').textContent.includes('2 个段落')) throw Error('引用核对或外发过滤错误')
+    if (keep) return true
+    await click('.answers .citation')
+    if (el('.answers mark').textContent !== source.body || el('.answers img') || !el('.answers').textContent.includes('第 3 页')) throw Error('出处未跳转到原文')
+    await click('.answers .primary')
+    await click('.answers .back')
+    await click('.answers .heading button')
+    phase = 'fail'
+    await click('.ask')
+    if (!el('.answers [role=alert]')?.textContent.includes('未同意') || el('.answers .reply')) throw Error('拒绝外发后显示了回答')
+    phase = 'wait'
+    await click('.answers .primary')
+    await click('.answers .heading button')
+    late({ text, sources: [source] })
+    await nextFrame()
+    if (stopped !== 1 || el('.answers').open || el('.answers .reply') || opened !== 2) throw Error('取消或打开文件出错')
+    return { calls, opened, stopped, cited: 1, unsupported: 2, blocked: 2 }
+  } finally { core.invoke = original }
+}

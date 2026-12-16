@@ -280,3 +280,11 @@ footer svg { width: 17px; }
 .interpreted { font-size: 12px; color: var(--muted); }
 .interpreted > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .interpreted button { flex: none; }
+.ask { padding: 5px 10px; border-radius: 7px; background: var(--accent); color: var(--contrast); font-size: 13px; }
+.ask:hover { filter: brightness(1.1); }
+.searchbox :is(.interpret, .ask) { white-space: nowrap; flex: none; }
+@media(max-width: 620px) {
+  .searchbox { gap: 5px; padding-inline: 9px; }
+  .interpret svg { display: none; }
+  .searchbox :is(.interpret, .ask) { padding-inline: 7px; }
+}

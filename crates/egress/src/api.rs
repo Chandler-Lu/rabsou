@@ -423,3 +423,6 @@ mod tests;
 mod embedding;
 pub(super) use embedding::fingerprint;
 pub use embedding::{VectorAction, embed, set_embedding};
+
+mod answer;
+pub use answer::{Answer, Evidence, Reference, answer};

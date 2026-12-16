@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+use super::*;
+use crate::{Mode, load, save};
+use std::{cell::Cell, io::Cursor, sync::Arc};
+use store::{Input, Writer, catalog};
+
+#[derive(Default)]
+struct Fake(Cell<usize>);
+impl Transport for Fake {
+    fn key(&self, _: Kind, _: &Url, _: &Policy) -> Result<String> {
+        Ok(String::new())
+    }
+    fn execute(&self, _: Client, request: Request) -> Result<(u16, Box<dyn Read>)> {
+        self.0.set(self.0.get() + 1);
+        let raw = std::str::from_utf8(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        for private in [
+            "不得外发",
+            "隐藏文件名",
+            "本地上下文",
+            "合成目录",
+            "资料.txt",
+            "tools",
+        ] {
+            assert!(!raw.contains(private));
+        }
+        let body: Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(body["messages"].as_array().unwrap().len(), 2);
+        let content: Value =
+            serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+        let docs = content["materials"].as_array().unwrap();
+        assert_eq!(docs.len(), 8);
+        for (i, doc) in docs.iter().enumerate() {
+            assert_eq!(doc["id"], i + 1);
+            assert_eq!(doc["text"], format!("第{i}段"));
+        }
+        let reply =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"回答[1]。\"}}]}\n\ndata: [DONE]\n\n";
+        Ok((200, Box::new(Cursor::new(reply.as_bytes()))))
+    }
+}
+
+#[test]
+fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = dir.path();
+    let mut writer = Writer::create(p).unwrap();
+    let mut items = vec![];
+    for (i, label) in ["隐藏文件名", "合成目录"].into_iter().enumerate() {
+        let root = catalog::register(p, "卷", "/", label, 1).unwrap();
+        let mut text = "本地上下文😀".to_owned();
+        let mut intervals = vec![];
+        for n in 0..10 {
+            let start = text.len() as u32;
+            text.push_str(&if i == 0 {
+                "不得外发".into()
+            } else {
+                format!("第{n}段")
+            });
+            intervals.push((start, text.len() as u32));
+            text.push('\n');
+        }
+        writer
+            .transaction(|w| {
+                let id = w.put(Input::plain(&text))?;
+                w.save_file(
+                    &catalog::FileMeta {
+                        root,
+                        relative: "资料.txt".into(),
+                        size: 42,
+                        mtime: 1,
+                        ctime: 1,
+                    },
+                    "资料.txt",
+                    Ok((id, false)),
+                    0,
+                )
+            })
+            .unwrap();
+        let source = Reader::open(p).unwrap().sources(root).unwrap()[0];
+        let identity = load(p).unwrap().roots[i].identity.clone();
+        for (start, end) in intervals {
+            items.push(Evidence {
+                identity: identity.clone(),
+                source,
+                start,
+                end,
+                heading: String::new(),
+            });
+        }
+    }
+    let mut cfg = load(p).unwrap();
+    cfg.policy.global = Mode::Auto;
+    cfg.policy.chat = Spec {
+        endpoint: "https://api.example.test/v1".into(),
+        model: "合成".into(),
+    };
+    cfg.roots[0].mode = Some(Mode::Off);
+    cfg.roots[1].mode = Some(Mode::Manual);
+    save(p, cfg).unwrap();
+    let prompts = Arc::new(Confirmations::default());
+    let transport = Fake::default();
+    let run = |items: &[Evidence]| {
+        answer_with(p, &prompts, "问题", items, || true, |_| Ok(()), &transport)
+    };
+    assert_eq!(run(&items[..10]).unwrap().blocked, 10);
+    assert!(run(&items).is_err());
+    assert_eq!(transport.0.get(), 0);
+    let weak = Arc::downgrade(&prompts);
+    prompts.subscribe(move |n| {
+        if n.closed {
+            return true;
+        }
+        assert_eq!(n.files.len(), 9);
+        assert!(!serde_json::to_string(&n).unwrap().contains("不得外发"));
+        weak.upgrade().unwrap().answer(n.request_id, true)
+    });
+    let result = run(&items).unwrap();
+    assert_eq!(result.text, "回答[1]。");
+    assert_eq!((result.sources.len(), result.blocked), (8, 10));
+    for (i, r) in result.sources.iter().enumerate() {
+        assert_eq!(r.body, format!("第{i}段"));
+    }
+    assert!(result.sources[0].before.ends_with('😀'));
+    assert_eq!(transport.0.get(), 1);
+    items[10].start = 1;
+    assert!(run(&items).is_err());
+    assert_eq!(transport.0.get(), 1);
+    let logs = db::list(p, None).unwrap();
+    assert_eq!(logs.len(), 1);
+    assert!(!serde_json::to_string(&logs).unwrap().contains("第0段"));
+}

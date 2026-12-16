@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import type { NaturalPlan } from './backend'
+import type { Filters } from './filters'
+
+export function localDay(now = new Date()) {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return [now.getFullYear(), pad(now.getMonth() + 1), pad(now.getDate())].join('-')
+}
+
+export function applyPlan(filters: Filters, plan: NaturalPlan) {
+  const next = { ...filters }
+  if (plan.exts.length) { next.types = plan.exts.join(' '); next.noExtension = false }
+  if (plan.mtimeFrom || plan.mtimeTo) { next.since = plan.mtimeFrom ?? ''; next.until = plan.mtimeTo ?? '' }
+  return next
+}
+
+export type Sentence = { parts: (string | number)[], missing: boolean }
+
+// 编号只指向本轮已核对的资料。句点后的紧邻编号也归入前一句。
+export function citations(text: string, count: number): Sentence[] {
+  const result: Sentence[] = []
+  const lines: string[] = []
+  let from = 0
+  for (const end of text.matchAll(/(?:[。！？!?]+|\.(?=\s|$)|\n+)(?:[ \t]*\[\d+\])*/gu)) {
+    const next = end.index + end[0].length
+    lines.push(text.slice(from, next))
+    from = next
+  }
+  if (from < text.length) lines.push(text.slice(from))
+  for (const line of lines) {
+    if (!line.trim()) {
+      result.at(-1)?.parts.push(line)
+      continue
+    }
+    let valid = false, invalid = false, at = 0
+    const parts: Sentence['parts'] = []
+    for (const match of line.matchAll(/\[(\d+)\]/g)) {
+      if (match.index > at) parts.push(line.slice(at, match.index))
+      const n = Number(match[1])
+      if (n > 0 && n <= count && String(n) === match[1]) {
+        valid = true
+        parts.push(n)
+      } else {
+        invalid = true
+        parts.push(match[0])
+      }
+      at = match.index + match[0].length
+    }
+    if (at < line.length) parts.push(line.slice(at))
+    const abstain = /^没有找到依据[。.]?$/.test(line.trim())
+    result.push({ parts, missing: invalid || (!valid && !abstain) })
+  }
+  return result
+}

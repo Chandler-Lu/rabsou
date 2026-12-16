@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, triggerRef, watch } from 'vue'
 import { backend, type Hit, type Snippet, type SortOrder, type Status } from './backend'
+import { applyPlan, localDay } from './answers'
 import { compileFilters, emptyFilters, filterLabels } from './filters'
 import { naturalText, searchText as t } from './messages'
 
@@ -32,17 +33,13 @@ export function useSearch() {
     if (interpreting.value || composing.value || !question || !status.value) return
     const saved = { question: query.value, filters: filters.value, options: { ...options } }
     const current = ++turn
-    const now = new Date()
-    const pad = (n: number) => String(n).padStart(2, '0')
-    const today = [now.getFullYear(), pad(now.getMonth() + 1), pad(now.getDate())].join('-')
+    const today = localDay()
     interpreting.value = true
     fallback.value = ''
     try {
       const plan = await backend.interpret(question, today)
       if (turn !== current) return
-      const next = { ...filters.value }
-      if (plan.exts.length) { next.types = plan.exts.join(' '); next.noExtension = false }
-      if (plan.mtimeFrom || plan.mtimeTo) { next.since = plan.mtimeFrom ?? ''; next.until = plan.mtimeTo ?? '' }
+      const next = applyPlan(filters.value, plan)
       interpreting.value = false
       Object.assign(options, { regex: false, word: false, caseSensitive: false, nameOnly: plan.nameOnly })
       filters.value = next

@@ -3,13 +3,14 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
-import { appName, modelText, naturalText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
+import { appName, modelText, naturalText, answerText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
 import { backend, percent, sizeLabel, type SortKey, type Counts, type VectorProgress } from './backend'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
 import CatalogDialog from './CatalogDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
+import AnswerDialog from './AnswerDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
 import FilterDialog from './FilterDialog.vue'
@@ -71,6 +72,7 @@ const projects = ref<InstanceType<typeof ProjectDialog>>()
 const active = computed(() => status.value?.projects.find(p => p.id === status.value?.projectId))
 const catalog = ref<InstanceType<typeof CatalogDialog>>()
 const settings = ref<InstanceType<typeof SettingsDialog>>()
+const answers = ref<InstanceType<typeof AnswerDialog>>()
 const privacy = ref<InstanceType<typeof PrivacyDialog>>()
 const counts = ref<Counts>([])
 const paused = ref(false)
@@ -250,6 +252,8 @@ onUnmounted(() => {
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3ZM15 2v5m-2.5-2.5h5"/></svg>
           {{ interpreting ? naturalText.pending : naturalText.run }}
         </button>
+        <button v-if="active && query.trim()" class="ask" :title="answerText.hint"
+          :disabled="interpreting || composing" @click="answers?.show(query, filters)">{{ answerText.run }}</button>
       </div>
       <nav :aria-label="t.options">
         <label :title="regexHelp.hint"><input v-model="options.regex" type="checkbox" />{{ t.regex }}</label>
@@ -428,5 +432,6 @@ onUnmounted(() => {
     </footer>
   </main>
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused" />
+  <AnswerDialog v-if="status" ref="answers" :status="status" @settings="privacy?.show('chat')" />
   <SettingsDialog ref="settings" @privacy="privacy?.show($event)" @warning="notice = $event" />
 </template>

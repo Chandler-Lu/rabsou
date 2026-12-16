@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod answers;
 mod background;
 mod models;
 mod privacy;
@@ -617,6 +618,7 @@ fn main() -> std::process::ExitCode {
         return code;
     }
     tauri::Builder::default()
+        .manage(answers::Active::default())
         .manage(egress::Confirmations::default())
         .manage(models::Transfer::default())
         .manage(Desktop {
@@ -640,6 +642,8 @@ fn main() -> std::process::ExitCode {
             privacy::set_api_key,
             privacy::test_endpoint,
             privacy::interpret_query,
+            answers::ask,
+            answers::stop_answer,
             privacy::set_embedding,
             privacy::get_egress,
             privacy::set_credential,

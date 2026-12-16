@@ -4,6 +4,18 @@ import { app, productName } from '../src-tauri/tauri.conf.json'
 export const appName = app.windows[0].title
 export const product = productName
 
+export const answerText = {
+  run: '资料问答', hint: '在当前项目中找依据，按外发规则发送问题和检索到的段落。',
+  rewriting: '正在提取检索条件…', searching: '正在查找资料…', embedding: '正在检索相关段落…',
+  answering: '正在核对资料并生成回答…', cancel: '停止', retry: '重新提问', close: '关闭',
+  keywords: '关键词检索', combined: '关键词与向量检索', sources: '出处', unsupported: '无出处',
+  blocked: (n: number) => '根据外发设置，已排除 ' + n + ' 个段落。',
+  source: (n: number) => '查看出处 ' + n, open: '打开原文件', back: '返回回答',
+  failed: '无法完成问答，请检查模型设置。', invalid: '模型返回的检索条件无效',
+  fallback: '未能提取条件，已用原问题查找资料。', settings: '模型设置',
+  disclaimer: '编号指向本次发送的原文片段。请核对原文后再采用结论。',
+}
+
 export const naturalText = {
   run: '智能找文件', hint: '只向对话模型发送问题和日期。普通搜索在本机完成。',
   pending: '转换中…', undo: '撤销转换', applied: '已转换为可编辑的检索条件',
