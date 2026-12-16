@@ -78,7 +78,7 @@ impl Sample {
             global: Mode::Auto,
             model: "vision".into(),
             endpoint: "https://mock.external.test/recognize".into(),
-            trusted: vec![],
+            ..Default::default()
         };
         let cfg = save(root, cfg).unwrap();
         let plan = cfg.policy.plan();

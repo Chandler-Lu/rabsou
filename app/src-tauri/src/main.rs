@@ -595,6 +595,8 @@ fn main() -> std::process::ExitCode {
             models::set_ocr_model,
             models::install_model,
             models::stop_model,
+            privacy::set_api_key,
+            privacy::test_endpoint,
             privacy::get_egress,
             privacy::set_credential,
             privacy::set_egress,

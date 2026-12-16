@@ -16,7 +16,7 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    fn code(self) -> &'static str {
+    pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Ocr | Self::Pdf => "ocr",
             Self::Chat => "chat",
@@ -210,6 +210,7 @@ pub(super) fn authorize(
             purpose,
             files: items.iter().map(Item::preview).collect(),
             closed: false,
+            probe: false,
         })
     {
         return Err("未同意本次发送");

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { backend, type Log, type Outbound, type Privacy, type Status } from './backend'
+import { backend, type ApiKind, type Log, type Outbound, type Privacy, type Status } from './backend'
 import { folderText as f, privacyText as t } from './messages'
 
 const props = defineProps<{ status?: Status | null }>()
@@ -13,10 +13,18 @@ const trusted = ref('')
 const label = ref(t.unknown)
 const message = ref('')
 const empty = () => ({ key: '', secret: '', remove: false })
-const keys = ref({ image: empty(), pdf: empty() })
+const emptyKeys = () => ({ image: empty(), pdf: empty(), chat: empty(), embedding: empty() })
+const keys = ref(emptyKeys())
+const tab = ref<keyof typeof t.tabs>('ocr')
+const probeKind = computed<ApiKind | null>(() => tab.value !== 'ocr' ? tab.value
+  : rules.value?.policy.image === 'vision' ? 'vision' : null)
+const probing = ref(false)
+const result = ref('')
+const hasApi = (p: Privacy['policy']) => !!(p.chat.endpoint.trim() || p.embedding.endpoint.trim())
+watch(tab, () => { result.value = ''; message.value = '' })
 const custom = computed(() => ['http', 'vision'].includes(rules.value?.policy.image ?? ''))
 const whole = computed(() => ['mineru', 'uniparser'].includes(rules.value?.policy.pdf ?? ''))
-const enabled = computed(() => rules.value && (whole.value || rules.value.policy.image === 'baidu'
+const enabled = computed(() => rules.value && (hasApi(rules.value.policy) || whole.value || rules.value.policy.image === 'baidu'
   || (custom.value && !!rules.value.policy.endpoint.trim())))
 const history = ref<Log[] | null>(null)
 const busy = ref(false)
@@ -29,7 +37,7 @@ const folders = computed(() => (props.status?.roots ?? []).flatMap(folder => {
 }))
 let version = 0
 function summary(data: Privacy) {
-  label.value = data.policy.image === 'local' && data.policy.pdf === 'local' ? t.local : data.bypass ? t.bypass : t.summary[data.policy.global]
+  label.value = data.policy.image === 'local' && data.policy.pdf === 'local' && !hasApi(data.policy) ? t.local : data.bypass ? t.bypass : t.summary[data.policy.global]
 }
 
 watch(() => !!props.status, async ready => {
@@ -62,13 +70,15 @@ async function answer(allow: boolean) {
   catch { emit('warning', t.failed) }
 }
 
-async function show() {
+async function show(initial: keyof typeof t.tabs = 'ocr') {
   if (busy.value) return
   version++
   busy.value = true
   try {
     const data = await backend.privacy()
     summary(data)
+    tab.value = initial
+    result.value = ''
     rules.value = data
     trusted.value = data.policy.trusted.join('\n')
     message.value = ''
@@ -90,7 +100,24 @@ function changed(service: 'image' | 'pdf') {
   policy.global = enabled.value ? 'manual' : 'off'
 }
 
+function changeApi(kind: 'chat' | 'embedding', address: boolean) {
+  if (address) keys.value[kind] = empty()
+  rules.value!.policy.global = enabled.value ? 'manual' : 'off'
+}
+
 async function credentials(draft: Privacy) {
+  const apis = ['chat', 'embedding'] as const
+  for (const kind of apis) {
+    const spec = draft.policy[kind]
+    if (!!spec.model.trim() !== !!spec.endpoint.trim()) throw t.tabs[kind] + ' · ' + t.pair
+  }
+  for (const kind of apis) {
+    const spec = draft.policy[kind]
+    const { key, remove } = keys.value[kind]
+    if (!spec.endpoint.trim() || (!remove && !key)) continue
+    await backend.setApiKey(kind, spec, remove ? null : key.trim())
+    keys.value[kind] = empty()
+  }
   for (const kind of ['image', 'pdf'] as const) {
     if (kind === 'pdf' ? !whole.value : draft.policy.image === 'local') continue
     const { key, secret, remove } = keys.value[kind]
@@ -101,17 +128,25 @@ async function credentials(draft: Privacy) {
   }
 }
 
-async function save() {
+async function save(test?: ApiKind) {
   if (!rules.value || busy.value) return
   busy.value = true
+  probing.value = !!test
+  result.value = ''
+  message.value = ''
   const draft = rules.value
   draft.policy.trusted = trusted.value.split('\n').map(line => line.trim()).filter(Boolean)
   try {
     await credentials(draft)
-    summary(await backend.savePrivacy({ ...draft, roots: folders.value.map(row => row.rule) }))
-    sheet.value?.close()
+    const saved = await backend.savePrivacy({ ...draft, roots: folders.value.map(row => row.rule) })
+    summary(saved)
+    rules.value = saved
+    if (test) {
+      const check = await backend.testApi(test)
+      result.value = t.connected(check.elapsedMs, check.dimensions)
+    } else sheet.value?.close()
   } catch (e) { message.value = typeof e === 'string' ? e : t.failed }
-  finally { busy.value = false }
+  finally { busy.value = false; probing.value = false }
 }
 
 async function logs() {
@@ -129,9 +164,9 @@ defineExpose({ show })
 </script>
 
 <template>
-  <button class="local" :class="{ automatic: label === t.summary.auto }" :title="t.title" @click="show"><i></i>{{ label }}</button>
+  <button class="local" :class="{ automatic: label === t.summary.auto }" :title="t.title" @click="show()"><i></i>{{ label }}</button>
   <Teleport to="body">
-    <dialog class="privacy sheet" ref="sheet" @close="keys = { image: empty(), pdf: empty() }" aria-labelledby="privacy-heading">
+    <dialog class="privacy sheet" ref="sheet" @close="keys = emptyKeys()" aria-labelledby="privacy-heading">
       <div class="line heading">
         <h2 id="privacy-heading">{{ history ? t.logs : t.title }}</h2>
         <button v-if="history" @click="history = null; message = ''">{{ t.settings }}</button>
@@ -147,8 +182,13 @@ defineExpose({ show })
         </article>
         <button v-if="more" :disabled="busy" @click="logs">{{ t.more }}</button>
       </div>
-      <div v-else-if="rules" class="scroll">
-        <fieldset :disabled="busy" class="providers stack">
+      <div v-else-if="rules" class="scroll" @input="result = ''; message = ''">
+        <div class="segmented api-tabs" role="group" :aria-label="t.title">
+          <label v-for="(text, code) in t.tabs" :key="code">
+            <input v-model="tab" type="radio" name="api-tab" :value="code" :disabled="busy" />{{ text }}
+          </label>
+        </div>
+        <fieldset v-if="tab === 'ocr'" :disabled="busy" class="providers stack">
           <label class="line">{{ t.image }}
             <select id="image-service" v-model="rules.policy.image" @change="changed('image')">
               <option v-for="(text, code) in t.images" :key="code" :value="code">{{ text }}</option>
@@ -186,20 +226,44 @@ defineExpose({ show })
           </template>
           <p v-if="whole || rules.policy.image !== 'local'">{{ t.keep }}</p>
         </fieldset>
+        <fieldset v-else :key="tab" :disabled="busy" class="api-fields stack">
+          <p>{{ tab === 'chat' ? t.chatHint : t.embeddingHint }}</p>
+          <label class="line">{{ t.apiAddress }}
+            <input id="api-endpoint" type="url" v-model="rules.policy[tab].endpoint" placeholder="https://api.example.org/v1"
+              autocomplete="off" spellcheck="false" @input="changeApi(tab, true)" />
+          </label>
+          <p v-if="/^http:/i.test(rules.policy[tab].endpoint.trim())" class="caution">{{ t.insecure }}</p>
+          <label class="line">{{ t.apiModel }}
+            <input id="api-model" v-model="rules.policy[tab].model" maxlength="256" autocomplete="off" spellcheck="false" @input="changeApi(tab, false)" />
+          </label>
+          <label class="line">{{ t.api }}
+            <input id="api-key" type="password" v-model="keys[tab].key" :disabled="keys[tab].remove"
+              autocomplete="new-password" :placeholder="t.optional" />
+          </label>
+          <label class="remove"><input type="checkbox" v-model="keys[tab].remove" />{{ t.remove }}</label>
+          <p>{{ t.keep }}</p>
+        </fieldset>
+        <div v-if="probeKind" class="stack">
+          <div class="line">
+            <button class="probe link" :disabled="busy" @click="save(probeKind)">{{ probing ? t.probing : t.probe }}</button>
+            <small v-if="result" class="connected" role="status">{{ result }}</small>
+          </div>
+          <p>{{ t.probeNote }}</p>
+        </div>
         <div class="stack divider">
           <div class="modes segmented" role="group" :aria-label="t.global">
             <label v-for="(text, mode) in t.modes" :key="mode">
               <input type="radio" v-model="rules.policy.global" :value="mode" name="privacy" :disabled="!enabled || busy" />{{ text }}
             </label>
           </div>
-          <p>{{ enabled ? t.info[rules.policy.global] + t.apply : t.empty }}</p>
+          <p>{{ enabled ? t.info[rules.policy.global] + (tab === 'ocr' ? t.apply : '') : t.empty }}</p>
         </div>
         <section v-if="folders.length" class="stack divider">
           <strong>{{ t.folders }}</strong>
           <p>{{ t.strict }}</p>
           <label v-for="{ folder, rule } in folders" :key="folder.id" class="line rule">
             <span :title="folder.path">{{ folder.label }}</span>
-            <select v-model="rule.mode">
+            <select v-model="rule.mode" :disabled="busy">
               <option :value="null">{{ t.inherit }}</option>
               <option v-for="(text, mode) in t.modes" :key="mode" :value="mode">{{ text }}</option>
             </select>
@@ -208,22 +272,22 @@ defineExpose({ show })
         <details class="divider" :open="!!rules.policy.trusted.length">
           <summary>{{ t.trusted }} · {{ rules.policy.trusted.length }}</summary>
           <p class="caution">{{ t.trustHint }}</p>
-          <textarea :aria-label="t.trusted" v-model="trusted" rows="2" spellcheck="false" />
+          <textarea :aria-label="t.trusted" v-model="trusted" :disabled="busy" rows="2" spellcheck="false" />
         </details>
       </div>
       <p v-if="message" role="alert" class="caution">{{ message }}</p>
       <div class="actions">
         <button @click="sheet?.close()">{{ history ? t.close : f.cancel }}</button>
-        <button v-if="!history" class="primary" :disabled="busy" @click="save">{{ f.save }}</button>
+        <button v-if="!history" class="primary" :disabled="busy" @click="save()">{{ f.save }}</button>
       </div>
     </dialog>
     <dialog ref="consent" class="consent sheet" aria-labelledby="consent-heading" @cancel.prevent="answer(false)">
       <template v-if="first" :key="first.requestId">
-        <div class="heading"><h2 id="consent-heading">{{ t.confirm }} · {{ t.purpose[first.purpose] }}</h2></div>
+        <div class="heading"><h2 id="consent-heading">{{ t.confirm }} · {{ first.probe ? t.probeTitle : t.purpose[first.purpose] }}</h2></div>
         <div class="scroll">
           <bdi class="target">{{ first.endpoint }}</bdi>
           <p v-if="first.purpose === 'pdf'" class="caution">{{ t.entire }}{{ first.endpoint.startsWith('https://mineru.net/') ? t.mineru : t.uni }}</p>
-          <p v-if="first.purpose === 'embedding'" class="caution">{{ t.embedding }}</p>
+          <p v-if="!first.probe && first.purpose === 'embedding'" class="caution">{{ t.embedding }}</p>
           <article v-for="(file, i) in first.files" :key="i">
             <div class="line"><bdi>{{ file.name }}</bdi><span v-if="file.pages.length">{{ first.purpose === 'pdf' ? t.whole(file.pages[0]) : t.pages(file.pages) }}</span></div>
             <p v-if="file.text">{{ file.text }}</p>
@@ -246,8 +310,12 @@ defineExpose({ show })
 .providers select { width: 66%; text-overflow: ellipsis; }
 .keys { display: flex; flex-wrap: wrap; gap: 8px; }
 .keys input[type=password] { flex: 1 1 128px; }
-.keys label { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
-.keys label:has(:checked) { color: var(--warning); }
+.api-fields .line input { width: 76%; }
+.api-fields .remove { align-self: flex-end; }
+.probe { background: var(--mist); padding-inline: 14px; font-weight: 550; }
+.connected { color: var(--green); }
+.keys label, .api-fields .remove { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.keys label:has(:checked), .api-fields .remove:has(:checked) { color: var(--warning); }
 .rule span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rule select { flex: none; }
 details textarea { margin-top: 8px; }

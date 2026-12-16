@@ -47,7 +47,7 @@ trait Transport {
         std::thread::sleep(Duration::from_secs(3))
     }
     fn pending(&self, account: &str, value: Option<&str>) -> Result<Option<String>> {
-        service::pending(account, value)
+        service::vault(account, value)
     }
 }
 

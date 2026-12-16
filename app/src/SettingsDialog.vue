@@ -6,7 +6,7 @@ import { onMounted, ref } from 'vue'
 import { backend, type Settings } from './backend'
 import { folderText as f, settingsText as t, privacyText, modelText } from './messages'
 
-const emit = defineEmits<{ warning: [message: string], privacy: [] }>()
+const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'] }>()
 const dialog = ref<HTMLDialogElement>()
 const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
@@ -108,6 +108,10 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
         <button type="button" class="open-models" @click="models?.show()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M8 9V8h8v1m-4 0v7m-2 0h4"/></svg>
           {{ modelText.title }}<span aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="open-api" @click="emit('privacy', 'chat')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5"/></svg>
+          {{ privacyText.modelApi }}<span aria-hidden="true">›</span>
         </button>
         <button type="button" class="open-privacy" @click="emit('privacy')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6q0 5 8 9 8-4 8-9V6zM9 12l2 2 4-5"/></svg>

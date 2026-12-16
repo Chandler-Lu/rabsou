@@ -19,15 +19,18 @@ export type ModelPreferences = { model: Model, download: boolean }
 export type Models = { preferences: ModelPreferences, ready: boolean[], assets: { name: string, size: number }[][] }
 export type ModelProgress = { name: string, done: number, total: number }
 export type Mode = 'off' | 'manual' | 'auto'
+export type ApiKind = 'chat' | 'embedding' | 'vision'
+export type ApiSpec = { model: string, endpoint: string }
+export type ApiCheck = { elapsedMs: number, dimensions: number | null }
 export type Privacy = {
-  policy: { global: Mode, endpoint: string, trusted: string[], image: 'local' | 'baidu' | 'http' | 'vision',
+  policy: { chat: ApiSpec, embedding: ApiSpec, global: Mode, endpoint: string, trusted: string[], image: 'local' | 'baidu' | 'http' | 'vision',
     pdf: 'local' | 'pages' | 'mineru' | 'uniparser', model: string }
   roots: { id: number, identity: string, mode: Mode | null }[]
   bypass: boolean
 }
 type Purpose = 'pdf' | 'ocr' | 'chat' | 'embedding'
 export type Outbound = {
-  requestId: number, endpoint: string, purpose: Purpose, closed: boolean
+  requestId: number, probe?: boolean, endpoint: string, purpose: Purpose, closed: boolean
   files: { name: string, pages: number[], text: string | null }[]
 }
 export type Log = {
@@ -135,6 +138,9 @@ export const backend = {
     onEvent.onmessage = progress
     return core().invoke<Models>('install_model', { model, source, onEvent })
   },
+  setApiKey: (kind: 'chat' | 'embedding', spec: ApiSpec, key: string | null) =>
+    core().invoke<void>('set_api_key', { kind, spec, key }),
+  testApi: (kind: ApiKind) => core().invoke<ApiCheck>('test_endpoint', { kind }),
   privacy: () => core().invoke<Privacy>('get_egress'),
   credential: (policy: Privacy['policy'], whole: boolean, value: { key: string, secret: string } | null) =>
     core().invoke<void>('set_credential', { policy, whole, value }),

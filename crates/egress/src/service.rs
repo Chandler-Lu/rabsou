@@ -148,8 +148,8 @@ pub(super) fn credential(policy: &Policy, whole: bool) -> Result<Credential> {
     }
 }
 
-/// 尚未取回的文档任务也只存系统凭据库。传空串表示已完成或明确失败。
-pub(super) fn pending(account: &str, value: Option<&str>) -> Result<Option<String>> {
+/// 只存入系统凭据库。传空串清除，传 None 读取。
+pub(super) fn vault(account: &str, value: Option<&str>) -> Result<Option<String>> {
     let entry = keyring::Entry::new(SERVICE, account).map_err(|_| VAULT)?;
     match value {
         None => match entry.get_password() {

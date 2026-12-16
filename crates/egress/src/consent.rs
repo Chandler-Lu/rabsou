@@ -26,6 +26,7 @@ pub struct Notice {
     pub purpose: Purpose,
     pub files: Vec<Preview>,
     pub closed: bool,
+    pub probe: bool,
 }
 
 type Notify = Box<dyn Fn(Notice) -> bool + Send + Sync>;

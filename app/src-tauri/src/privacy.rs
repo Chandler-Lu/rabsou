@@ -78,3 +78,27 @@ pub fn recognize(
         Ok(egress::recognition::Picture { png, width, height })
     })
 }
+
+#[tauri::command]
+pub async fn set_api_key(
+    kind: egress::api::Kind,
+    spec: egress::api::Spec,
+    key: Option<String>,
+) -> egress::Result<()> {
+    tauri::async_runtime::spawn_blocking(move || egress::api::set_key(kind, spec, key))
+        .await
+        .map_err(|_| "无法访问系统钥匙串或凭据管理器")?
+}
+
+#[tauri::command]
+pub async fn test_endpoint(
+    app: AppHandle,
+    kind: egress::api::Kind,
+) -> egress::Result<egress::api::Check> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        egress::api::probe(&dir, &app.state::<Confirmations>(), kind)
+    })
+    .await
+    .map_err(|_| "无法测试模型连接")?
+}

@@ -403,5 +403,5 @@ onUnmounted(() => {
     </footer>
   </main>
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused" />
-  <SettingsDialog ref="settings" @privacy="privacy?.show()" @warning="notice = $event" />
+  <SettingsDialog ref="settings" @privacy="privacy?.show($event)" @warning="notice = $event" />
 </template>

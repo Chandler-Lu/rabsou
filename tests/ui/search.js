@@ -20,7 +20,8 @@ let updateStatus
 let sendIndex
 let pushNotice
 const decisions = []
-let privacy = { policy: { image: 'local', pdf: 'local', model: '', endpoint: '', global: 'off', trusted: [] }, bypass: false,
+let privacy = { policy: { chat: { model: '', endpoint: '' }, embedding: { model: '', endpoint: '' },
+  image: 'local', pdf: 'local', model: '', endpoint: '', global: 'off', trusted: [] }, bypass: false,
   roots: roots.map(({ id }) => ({ id, identity: 'test-' + id, mode: null })) }
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
@@ -882,4 +883,70 @@ window.checkDepth = async () => {
     if (requests[1] !== '1,2' || el('.deep-prompt')) throw Error('深度解析范围错误')
     return { skipped: true, retry: requests[0], confirmed: requests[1] }
   } finally { core.invoke = invoke }
+}
+
+window.checkApis = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const set = async (s, v) => {
+    const item = el(s)
+    item.value = v
+    item.dispatchEvent(new Event(item.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await nextFrame()
+  }
+  const keys = []
+  const tested = []
+  const marker = crypto.randomUUID()
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'set_api_key') {
+      if (args.key !== marker && args.key !== null) throw Error('密钥参数错误')
+      keys.push(args.key === null ? 'remove' : args.kind)
+      return
+    }
+    if (cmd === 'set_credential') return
+    if (cmd === 'set_egress' && JSON.stringify(args).includes(marker)) throw Error('密钥泄漏到普通设置')
+    if (cmd === 'test_endpoint') {
+      tested.push(args.kind)
+      return { elapsedMs: 42, dimensions: args.kind === 'embedding' ? 768 : null }
+    }
+    return original(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    checkInsets('.settings')
+    await click('.open-api')
+    await set('#api-endpoint', 'https://one.example/v1')
+    await click('.probe')
+    if (tested.length || !el('.privacy [role=alert]')) throw Error('配置不完整时不应发送')
+    await set('#api-model', 'chat')
+    await set('#api-key', marker)
+    await set('#api-endpoint', 'https://two.example/v1')
+    if (el('#api-key').value) throw Error('新地址继承密钥')
+    await set('#api-key', marker)
+    await click('.probe')
+    if (!el('.connected')?.textContent.includes('42 ms') || privacy.policy.global !== 'manual') throw Error('对话接口保存或测试错误')
+    await click('.modes [value=auto]')
+    await click('.api-tabs [value=embedding]')
+    if (el('#api-key').value || el('#api-model').value) throw Error('向量接口继承对话设置')
+    await set('#api-endpoint', 'https://embed.example/v1')
+    await set('#api-model', 'embedding')
+    await set('#api-key', marker)
+    await click('.probe')
+    if (!el('.connected')?.textContent.includes('768 维') || privacy.policy.global !== 'manual') throw Error('向量接口测试或档位错误')
+    checkInsets('.privacy')
+    await click('.api-tabs [value=chat]')
+    if (el('#api-model').value !== 'chat' || el('#api-key').value) throw Error('对话配置丢失或密码回显')
+    await click('.api-fields .remove input')
+    await click('.api-tabs [value=ocr]')
+    await set('#image-service', 'vision')
+    await set('#ocr-address', 'https://vision.example/v1/chat/completions')
+    await set('.providers input[type=text]', 'vision')
+    await click('.probe')
+    if (tested.join() !== 'chat,embedding,vision' || keys.join() !== 'chat,embedding,remove') throw Error('接口或密钥串用')
+    await click('.privacy .primary')
+    await click('.settings .actions button')
+    return { tested, keys, manual: true, dimensions: 768 }
+  } finally { core.invoke = original }
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 外发策略和唯一的内容发送入口。只在主进程按需创建 HTTP 客户端。
+pub mod api;
 mod consent;
 pub mod download;
 pub mod recognition;
@@ -50,6 +51,8 @@ pub struct Policy {
     pub image: Image,
     pub pdf: Pdf,
     pub model: String,
+    pub chat: api::Spec,
+    pub embedding: api::Spec,
     pub global: Mode,
     pub trusted: Vec<String>,
 }
@@ -129,6 +132,14 @@ impl Policy {
             self.endpoint = parse(&self.endpoint)?.to_string();
         }
         let mut active = Vec::new();
+        for (kind, spec) in [
+            (api::Kind::Chat, &mut self.chat),
+            (api::Kind::Embedding, &mut self.embedding),
+        ] {
+            if let Some(url) = spec.normalize(kind)? {
+                active.push(exempt(&url, &self.trusted));
+            }
+        }
         for whole in [false, true] {
             if let Ok(url) = self.endpoint_for(whole) {
                 active.push(exempt(&parse(url)?, &self.trusted));
