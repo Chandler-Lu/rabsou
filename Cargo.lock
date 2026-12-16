@@ -1558,6 +1558,7 @@ dependencies = [
  "anyhow",
  "regex",
  "tantivy",
+ "tempfile",
  "text",
 ]
 
@@ -2557,6 +2558,7 @@ dependencies = [
  "regex",
  "search",
  "serde_json",
+ "store",
  "tempfile",
  "text",
 ]

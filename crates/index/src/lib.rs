@@ -6,7 +6,7 @@ use tantivy::{
     Index, IndexWriter, Searcher, TantivyDocument, Term,
     collector::DocSetCollector,
     query::{AllQuery, BooleanQuery, Occur, Query, RegexQuery, TermQuery},
-    schema::{FAST, Field, IndexRecordOption, Schema, TextFieldIndexing, TextOptions},
+    schema::{FAST, Field, INDEXED, IndexRecordOption, Schema, TextFieldIndexing, TextOptions},
     tokenizer::{BoxTokenStream, Token, TokenStream, Tokenizer},
 };
 
@@ -55,35 +55,106 @@ impl Tokenizer for Trigram {
     }
 }
 
-pub fn create(
-    dir: &Path,
-    seq: i64,
-    rows: impl IntoIterator<Item = Result<(i64, String)>>,
-) -> Result<()> {
-    let path = dir.join("index");
-    fs::create_dir(&path)?;
+fn schema() -> Schema {
     let mut schema = Schema::builder();
-    let id = schema.add_i64_field("id", FAST);
+    // 快速字段用于读取候选编号，倒排项用于按编号删除旧文档。
+    schema.add_i64_field("id", FAST | INDEXED);
     let options = TextFieldIndexing::default()
         .set_tokenizer("tri")
         .set_fieldnorms(false)
         .set_index_option(IndexRecordOption::Basic);
-    let body = schema.add_text_field("body", TextOptions::default().set_indexing_options(options));
-    let index = Index::create_in_dir(path, schema.build())?;
+    schema.add_text_field("body", TextOptions::default().set_indexing_options(options));
+    schema.build()
+}
+
+fn open_projection(path: &Path) -> Result<(Index, i64)> {
+    let index = Index::open_in_dir(path)?;
+    ensure!(index.schema() == schema(), "索引结构需要更新");
+    let seq: i64 = index
+        .load_metas()?
+        .payload
+        .ok_or_else(|| anyhow::anyhow!("缺少提交序号"))?
+        .parse()?;
+    ensure!(seq >= 0, "索引序号错误");
+    // 仅有 meta.json 不能保证所有段文件都可读。
+    index.reader()?;
+    Ok((index, seq))
+}
+
+type Change = Result<(i64, Option<String>)>;
+
+fn write(
+    index: Index,
+    seq: i64,
+    rows: impl IntoIterator<Item = Change>,
+    replace: bool,
+) -> Result<usize> {
     index.tokenizers().register("tri", Trigram);
+    let id = index.schema().get_field("id")?;
+    let body = index.schema().get_field("body")?;
     let mut writer: IndexWriter = index.writer_with_num_threads(1, 64 * 1024 * 1024)?;
+    let mut count = 0;
     for row in rows {
         let (key, content) = row?;
-        let mut doc = TantivyDocument::default();
-        doc.add_i64(id, key);
-        doc.add_text(body, content);
-        writer.add_document(doc)?;
+        if replace {
+            writer.delete_term(Term::from_field_i64(id, key));
+        }
+        if let Some(content) = content {
+            let mut doc = TantivyDocument::default();
+            doc.add_i64(id, key);
+            doc.add_text(body, content);
+            writer.add_document(doc)?;
+        }
+        count += 1;
     }
     let mut commit = writer.prepare_commit()?;
     commit.set_payload(&seq.to_string());
     commit.commit()?;
     writer.wait_merging_threads()?;
-    Ok(())
+    Ok(count)
+}
+
+/// 仅索引进程调用。序号正常时只读增量，否则从同一原文快照重建。
+pub fn synchronize<I: IntoIterator<Item = Change>>(
+    dir: &Path,
+    seq: i64,
+    rows: impl FnOnce(Option<i64>) -> Result<I>,
+) -> Result<usize> {
+    let path = dir.join("index");
+    if let Ok((index, since)) = open_projection(&path) {
+        if since == seq {
+            return Ok(0);
+        }
+        if since < seq {
+            return write(index, seq, rows(Some(since))?, true);
+        }
+    }
+    // 重建成功前保留现有索引。若切换时发生崩溃，下一次启动可从原文重建。
+    let staging = tempfile::Builder::new()
+        .prefix(".rebuild-")
+        .tempdir_in(dir)?;
+    let fresh = staging.path().join("next");
+    fs::create_dir(&fresh)?;
+    let index = Index::create_in_dir(&fresh, schema())?;
+    let count = write(index, seq, rows(None)?, false)?;
+    let previous = staging.path().join("previous");
+    if path.try_exists()? {
+        ensure!(path.symlink_metadata()?.is_dir(), "索引目录异常");
+        ensure!(
+            path.join("meta.json").is_file()
+                || path.join(".managed.json").is_file()
+                || fs::read_dir(&path)?.next().is_none(),
+            "无法识别已有目录"
+        );
+        fs::rename(&path, &previous)?;
+    }
+    if let Err(err) = fs::rename(&fresh, &path) {
+        if previous.exists() && fs::rename(&previous, &path).is_err() {
+            let _ = staging.keep();
+        }
+        return Err(err.into());
+    }
+    Ok(count)
 }
 
 pub struct Candidates {

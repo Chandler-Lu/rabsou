@@ -46,24 +46,51 @@ impl Drop for Process {
 #[derive(Serialize, Deserialize)]
 enum Request {
     Samples(PathBuf),
-    Build { root: PathBuf, data: PathBuf },
+    Recover(PathBuf),
+    Build {
+        root: PathBuf,
+        data: PathBuf,
+        resume: bool,
+    },
 }
 
 fn run_job<T: serde::de::DeserializeOwned>(request: Request) -> io::Result<T> {
     let mut worker = Process::start("--worker")?;
     ipc::send(worker.0.stdin.as_mut().unwrap(), &request)?;
     drop(worker.0.stdin.take());
-    let response = ipc::receive(worker.0.stdout.as_mut().unwrap())?;
-    if !worker.0.wait()?.success() {
-        return Err(io::ErrorKind::BrokenPipe.into());
+    let response = ipc::receive(worker.0.stdout.as_mut().unwrap());
+    let status = worker.0.wait()?;
+    if !status.success() {
+        // 正常报错（如无目录权限）不重试。被信号结束的进程可以在同一库上重启。
+        return Err(if status.code().is_none() {
+            io::ErrorKind::BrokenPipe.into()
+        } else {
+            io::Error::other("索引进程无法完成任务")
+        });
     }
-    Ok(response)
+    response
+}
+
+/// 在新索引进程内恢复原文和索引，返回退回队列的文件数和重放条数。
+pub fn recover(data: &std::path::Path) -> io::Result<(usize, usize)> {
+    run_job(Request::Recover(data.to_owned()))
+}
+
+fn restore(data: &std::path::Path) -> io::Result<(store::Writer, usize, usize)> {
+    let mut writer = store::Writer::open(data).map_err(io::Error::other)?;
+    let pending = writer.reset_interrupted().map_err(io::Error::other)?;
+    let replayed = search::synchronize(data).map_err(io::Error::other)?;
+    Ok((writer, pending, replayed))
 }
 
 fn worker() -> io::Result<()> {
     match ipc::receive(&mut io::stdin().lock())? {
-        Request::Build { root, data } => {
-            let files = folder::build(&root, &data)?;
+        Request::Recover(data) => {
+            let (_writer, pending, replayed) = restore(&data)?;
+            ipc::send(&mut io::stdout().lock(), &(pending, replayed))
+        }
+        Request::Build { root, data, resume } => {
+            let files = folder::build(&root, &data, resume)?;
             ipc::send(&mut io::stdout().lock(), &files)
         }
         Request::Samples(root) => {

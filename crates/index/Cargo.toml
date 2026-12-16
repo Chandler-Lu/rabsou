@@ -11,4 +11,5 @@ publish.workspace = true
 anyhow.workspace = true
 regex.workspace = true
 tantivy = "0.27"
+tempfile.workspace = true
 text.workspace = true

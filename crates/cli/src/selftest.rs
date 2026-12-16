@@ -150,10 +150,23 @@ pub fn run(queries: usize, data: Option<&Path>) -> Result<Value> {
         None => tempfile::tempdir()?,
     };
     let engine = Engine::build(temp.path(), docs.iter().map(|s| Input::plain(s)))?;
-    let mut rng = Rng(20261216);
+    compare(&engine, &docs, queries, 20261216)
+}
+
+/// 故障测试必须核对原库，不能调用会创建新库的命令行入口。
+pub fn compare(engine: &Engine, docs: &[String], queries: usize, seed: u64) -> Result<Value> {
+    ensure!(
+        seed != 0
+            && docs.iter().any(|s| s.chars().count() >= 20
+                && s.chars()
+                    .take(s.chars().count() - 14)
+                    .any(|c| !c.is_whitespace())),
+        "没有可抽样的原文"
+    );
+    let mut rng = Rng(seed);
     let (mut used, mut skipped, mut hits, mut regex, mut mismatches) = (0, 0, 0, 0, 0);
     while used < queries {
-        let (input, flags) = random_query(&mut rng, &docs);
+        let (input, flags) = random_query(&mut rng, docs);
         let Ok(query) = parse(&input, flags) else {
             skipped += 1;
             ensure!(skipped <= queries.saturating_add(100), "无效查询过多");

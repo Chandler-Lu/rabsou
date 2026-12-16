@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 原文库。建库和只读查询分别使用独立连接。
+mod writer;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags, params};
-use std::{fs, path::Path};
+use std::path::Path;
 use text::{CanonicalText, MAX_TEXT_BYTES, NORM_VERSION};
+pub use writer::{Batch, Writer, initialize_vectors};
 
 pub struct Input<'a> {
     pub hash: [u8; 32],
@@ -25,51 +27,13 @@ impl Input<'_> {
 
 /// 只在新库中批量写入。即使传错目录也不覆盖已有数据库。
 pub fn create<'a>(dir: &Path, inputs: impl IntoIterator<Item = Input<'a>>) -> Result<()> {
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    builder.recursive(true).create(dir)?;
-    let path = dir.join("main.db");
-    fs::File::create_new(&path)?;
-    let mut db = Connection::open(path)?;
-    db.execute_batch(include_str!("schema.sql"))?;
-    let tx = db.transaction()?;
-    tx.execute(
-        "INSERT INTO meta VALUES ('schema_version','1'),('commit_seq','0'),('norm_version',?1)",
-        [NORM_VERSION.to_string()],
-    )?;
-    {
-        let mut insert = tx.prepare(
-            "INSERT INTO texts(content_hash,parser,parser_version,char_len,body,spans,flags,seq)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8) ON CONFLICT(content_hash,parser) DO NOTHING",
-        )?;
-        let mut seq = 0i64;
+    let mut writer = Writer::create(dir)?;
+    writer.transaction(|batch| {
         for input in inputs {
-            let doc = input.document;
-            ensure!(doc.text.len() <= MAX_TEXT_BYTES, "文本超限");
-            let positions = rmp_serde::to_vec(&(doc.spans, doc.sheet_names))?;
-            let added = insert.execute(params![
-                input.hash.as_slice(),
-                input.parser,
-                input.version,
-                u32::try_from(doc.text.chars().count())?,
-                zstd::bulk::compress(doc.text.as_bytes(), 3)?,
-                zstd::bulk::compress(&positions, 3)?,
-                doc.partial,
-                seq + 1
-            ])?;
-            seq += added as i64;
+            batch.put(input)?;
         }
-        tx.execute(
-            "UPDATE meta SET value=?1 WHERE key='commit_seq'",
-            [seq.to_string()],
-        )?;
-    }
-    tx.commit()?;
-    Ok(())
+        Ok(())
+    })
 }
 
 pub struct Reader(Connection);
@@ -80,6 +44,13 @@ impl Reader {
             dir.join("main.db"),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
+        db.execute_batch("BEGIN DEFERRED")?;
+        let schema: String = db.query_row(
+            "SELECT value FROM meta WHERE key='schema_version'",
+            [],
+            |r| r.get(0),
+        )?;
+        ensure!(schema == "1", "不支持的数据库版本");
         let version: String =
             db.query_row("SELECT value FROM meta WHERE key='norm_version'", [], |r| {
                 r.get(0)
@@ -101,7 +72,9 @@ impl Reader {
                 .query_row("SELECT value FROM meta WHERE key='commit_seq'", [], |r| {
                     r.get(0)
                 })?;
-        Ok(seq.parse()?)
+        let seq = seq.parse()?;
+        ensure!(seq >= 0, "原文库序号异常");
+        Ok(seq)
     }
 
     /// 全量核对从原文库枚举，不能依赖索引是否完整。
@@ -110,6 +83,16 @@ impl Reader {
             .0
             .prepare("SELECT id,char_len FROM texts ORDER BY id")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// 在同一份 SQLite 快照中读取序号、变更和原文。删除项没有正文。
+    pub fn changes(&self, since: i64) -> Result<Vec<(i64, bool)>> {
+        let mut stmt = self.0.prepare(
+            "SELECT id, 0 FROM texts WHERE seq > ?1
+             UNION ALL SELECT text_id, 1 FROM tombstones WHERE seq > ?1",
+        )?;
+        let rows = stmt.query_map([since], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

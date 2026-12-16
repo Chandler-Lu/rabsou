@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! M0 只构建本次打开的文件夹。原文和位置表从解析器直接交给索引进程。
 use super::{Failure, Pool, Request, run_job, samples::pdf_files};
-use search::{Engine, Input};
+use search::Input;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,
@@ -23,10 +23,20 @@ pub struct FileRecord {
 }
 
 pub fn build_folder(root: &Path, data: &Path) -> io::Result<Vec<FileRecord>> {
-    run_job(Request::Build {
-        root: root.to_owned(),
-        data: data.to_owned(),
-    })
+    if data.join("main.db").try_exists()? {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    let start = |resume| {
+        run_job(Request::Build {
+            root: root.to_owned(),
+            data: data.to_owned(),
+            resume,
+        })
+    };
+    match start(false) {
+        Err(err) if err.kind() == io::ErrorKind::BrokenPipe => start(true),
+        result => result,
+    }
 }
 
 fn identify(file: &mut FileRecord) -> io::Result<[u8; 32]> {
@@ -43,8 +53,13 @@ fn identify(file: &mut FileRecord) -> io::Result<[u8; 32]> {
     Ok(hash.finalize().into())
 }
 
-pub(crate) fn build(root: &Path, data: &Path) -> io::Result<Vec<FileRecord>> {
+pub(crate) fn build(root: &Path, data: &Path, resume: bool) -> io::Result<Vec<FileRecord>> {
     let paths = pdf_files(root)?;
+    let mut writer = if resume && data.join("main.db").try_exists()? {
+        super::restore(data)?.0
+    } else {
+        store::Writer::create(data).map_err(io::Error::other)?
+    };
     let mut rows = Vec::with_capacity(paths.len());
     // 最多暂存一个解析结果，慢写盘时由管道反压，不在内存里累积整个目录的正文。
     thread::scope(|scope| {
@@ -55,47 +70,62 @@ pub(crate) fn build(root: &Path, data: &Path) -> io::Result<Vec<FileRecord>> {
                 tx.send(row).map_err(|_| io::ErrorKind::BrokenPipe.into())
             })
         });
-        let inputs = rx.into_iter().filter_map(|row| {
-            let mut file = FileRecord {
-                path: paths[row.id].clone(),
-                size: 0,
-                mtime: 0,
-                text_id: None,
-                failure: None,
-                partial: false,
-            };
-            let input = row.result.and_then(|doc| {
-                if doc.document.text.trim().is_empty() {
-                    return Err(Failure::Empty);
+        let mut unused = std::collections::BTreeSet::new();
+        if resume {
+            // 只清理这次临时建库在异常退出前写入、重试时已不再使用的原文。
+            let previous = store::Reader::open(data).map_err(io::Error::other)?;
+            unused.extend(
+                previous
+                    .lengths()
+                    .map_err(io::Error::other)?
+                    .into_iter()
+                    .map(|(id, _)| id),
+            );
+        }
+        writer
+            .transaction(|batch| {
+                for row in rx {
+                    let mut file = FileRecord {
+                        path: paths[row.id].clone(),
+                        size: 0,
+                        mtime: 0,
+                        text_id: None,
+                        failure: None,
+                        partial: false,
+                    };
+                    let input = row.result.and_then(|doc| {
+                        if doc.document.text.trim().is_empty() {
+                            return Err(Failure::Empty);
+                        }
+                        file.partial = doc.document.partial;
+                        Ok(Input {
+                            hash: identify(&mut file).map_err(|_| Failure::Io)?,
+                            parser: "pdf",
+                            version: 1,
+                            document: doc.document,
+                        })
+                    });
+                    match input {
+                        Ok(document) => {
+                            let id = batch.put(document)?;
+                            file.text_id = Some(id);
+                            unused.remove(&id);
+                        }
+                        Err(reason) => file.failure = Some(reason),
+                    }
+                    rows.push((row.id, file));
                 }
-                file.partial = doc.document.partial;
-                Ok(Input {
-                    hash: identify(&mut file).map_err(|_| Failure::Io)?,
-                    parser: "pdf",
-                    version: 1,
-                    document: doc.document,
-                })
-            });
-            file.failure = input.as_ref().err().copied();
-            rows.push((row.id, file, input.as_ref().ok().map(|i| i.hash)));
-            input.ok()
-        });
-        Engine::build(data, inputs).map_err(|_| io::Error::other("建立索引失败"))?;
-        reader
-            .join()
-            .map_err(|_| io::Error::other("解析进程调度失败"))?
+                reader
+                    .join()
+                    .map_err(|_| io::Error::other("解析进程调度失败"))??;
+                for id in unused {
+                    batch.delete(id)?;
+                }
+                Ok(())
+            })
+            .map_err(io::Error::other)
     })?;
-    let db = store::Reader::open(data).map_err(|_| io::Error::other("打开索引失败"))?;
+    search::synchronize(data).map_err(io::Error::other)?;
     rows.sort_unstable_by_key(|row| row.0);
-    rows.into_iter()
-        .map(|(_, mut file, hash)| {
-            if let Some(hash) = hash {
-                file.text_id = Some(
-                    db.text_id(&hash, "pdf")
-                        .map_err(|_| io::Error::other("找不到原文"))?,
-                );
-            }
-            Ok(file)
-        })
-        .collect()
+    Ok(rows.into_iter().map(|(_, file)| file).collect())
 }

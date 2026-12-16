@@ -28,15 +28,29 @@ pub struct Engine {
     average: f64,
 }
 
+/// 原文和序号在同一个 SQLite 读事务中取得，避免提交超过实际已处理的位置。
+pub fn synchronize(dir: &Path) -> Result<usize> {
+    let db = Reader::open(dir)?;
+    index::synchronize(dir, db.sequence()?, |since| {
+        let changes = match since {
+            Some(seq) => db.changes(seq)?,
+            None => db
+                .lengths()?
+                .into_iter()
+                .map(|(id, _)| (id, false))
+                .collect(),
+        };
+        Ok(changes.into_iter().map(move |(id, deleted)| {
+            let content = if deleted { None } else { Some(db.body(id)?) };
+            Ok((id, content))
+        }))
+    })
+}
+
 impl Engine {
     pub fn build<'a>(dir: &Path, inputs: impl IntoIterator<Item = Input<'a>>) -> Result<Self> {
         store::create(dir, inputs)?;
-        let db = Reader::open(dir)?;
-        let rows = db
-            .lengths()?
-            .into_iter()
-            .map(|(id, _)| Ok((id, db.body(id)?)));
-        index::create(dir, db.sequence()?, rows)?;
+        synchronize(dir)?;
         Self::open(dir)
     }
 

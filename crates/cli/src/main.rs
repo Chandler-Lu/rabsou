@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 命令行入口。参数错误和执行失败都不回显文件路径、查询或正文。
 mod samples;
-mod selftest;
+use rabsou_cli::selftest;
 
 use std::{ffi::OsString, path::PathBuf, process::ExitCode};
 
