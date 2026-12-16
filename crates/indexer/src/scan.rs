@@ -41,7 +41,8 @@ pub struct Report {
 pub(crate) struct Scanner {
     waiting: BTreeMap<Key, (Option<FileMeta>, Instant)>,
     pub roots: Vec<Root>,
-    offline: BTreeSet<i64>,
+    pub offline: BTreeSet<i64>,
+    boundaries: BTreeMap<i64, BTreeSet<PathBuf>>,
     started: bool,
 }
 
@@ -93,7 +94,11 @@ fn excluded(name: &str, relative: &str, patterns: &[Pattern]) -> bool {
         .any(|p| p.matches_with(&relative, options) || p.matches_with(&name, options))
 }
 
-fn inventory(root: &Root, roots: &[Root], data: &Path) -> Result<Vec<(Kind, FileMeta)>> {
+fn inventory(
+    root: &Root,
+    boundaries: &BTreeSet<PathBuf>,
+    data: &Path,
+) -> Result<Vec<(Kind, FileMeta)>> {
     ensure!(online(root), "目录暂时不可读");
     let base = root.path().unwrap();
     let patterns = root
@@ -139,9 +144,7 @@ fn inventory(root: &Root, roots: &[Root], data: &Path) -> Result<Vec<(Kind, File
                             | "/usr"
                             | "/Volumes"
                     )
-                ) || roots
-                    .iter()
-                    .any(|r| r.id != root.id && r.path().as_ref() == Some(&path))
+                ) || boundaries.contains(&path)
                 {
                     continue;
                 }
@@ -220,7 +223,26 @@ impl Scanner {
     ) -> Result<Option<Report>> {
         let db = Reader::open(data)?;
         let roots = db.roots()?;
-        let changed_roots = roots != self.roots;
+        // 仅当每个包含父目录的项目都单列了该子目录时，才可跳过父目录下的这棵子树。
+        let projects = db.projects()?;
+        let paths: BTreeMap<_, _> = roots
+            .iter()
+            .filter_map(|r| Some((r.path()?, r.id)))
+            .collect();
+        let mut boundaries: BTreeMap<_, BTreeSet<_>> =
+            roots.iter().map(|r| (r.id, BTreeSet::new())).collect();
+        for (path, child) in &paths {
+            for parent in path.ancestors().skip(1).filter_map(|path| paths.get(path)) {
+                if projects
+                    .items
+                    .iter()
+                    .all(|p| !p.roots.contains(parent) || p.roots.contains(child))
+                {
+                    boundaries.get_mut(parent).unwrap().insert(path.clone());
+                }
+            }
+        }
+        let changed_roots = roots != self.roots || boundaries != self.boundaries;
         let mut offline = BTreeSet::new();
         let mut old: BTreeMap<_, _> = db
             .files()?
@@ -232,11 +254,11 @@ impl Scanner {
         let mut pending = BTreeSet::new();
         let now = Instant::now();
         for root in &roots {
-            let Ok(files) = inventory(root, &roots, data) else {
+            let Ok(files) = inventory(root, &boundaries[&root.id], data) else {
                 offline.insert(root.id);
                 continue;
             };
-            let instant = immediate || !self.roots.contains(root);
+            let instant = immediate || changed_roots;
             for (kind, meta) in files {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
@@ -329,6 +351,7 @@ impl Scanner {
                 report.failed += 1;
             }
         }
+        self.boundaries = boundaries;
         self.roots = roots;
         self.offline = offline;
         self.started = true;

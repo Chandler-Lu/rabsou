@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { searchText as t } from './messages'
 
-export type Folder = { id: number, label: string, excludes: string[] }
+export type Folder = {
+  id: number, label: string, path: string, excludes: string[], shared: boolean, offline: boolean
+}
+export type Project = { id: number, name: string, roots: number[] }
+export type ProjectEdit =
+  | { action: 'save', id: number | null, name: string, paths: string[] }
+  | { action: 'select' | 'delete', id: number }
+  | { action: 'detach', project: number, root: number }
 type Update = { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]
   offline: number
-  folder: string
+  projectId: number | null
+  projects: Project[]
+  indexing: boolean
   generation: number
   indexed: number
   partial: number
@@ -78,10 +87,9 @@ function core() {
 
 export const backend = {
   ready: () => core().invoke<number>('input_ready'),
-  choose: () => core().invoke<string | null>('choose_folder'),
-  build: (path: string) => core().invoke<number>('add_root', { path }),
+  choose: () => core().invoke<string[]>('choose_folders'),
+  changeProject: (edit: ProjectEdit) => core().invoke<void>('change_project', { edit }),
   exclude: (id: number, excludes: string[]) => core().invoke<void>('update_root', { id, excludes }),
-  remove: (id: number) => core().invoke<void>('remove_root', { id }),
   monitor(receive: Channel<Update>['onmessage']) {
     const onEvent = new (core().Channel)<Update>()
     onEvent.onmessage = receive

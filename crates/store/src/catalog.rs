@@ -22,7 +22,20 @@ impl Root {
 
 pub fn register(dir: &Path, uid: &str, mount: &str, relative: &str, now: i64) -> Result<i64> {
     let mut db = connect(&dir.join("main.db"), false)?;
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let id = register_in(&tx, uid, mount, relative, now)?;
+    crate::projects::include_new_root(&tx, id)?;
+    tx.commit()?;
+    Ok(id)
+}
+
+pub(crate) fn register_in(
+    tx: &rusqlite::Transaction<'_>,
+    uid: &str,
+    mount: &str,
+    relative: &str,
+    now: i64,
+) -> Result<i64> {
     let volume: i64 = tx.query_row(
         "INSERT INTO volumes(uid,kind,label,mount_path,last_seen) VALUES(?1,'internal','本机',?2,?3)
          ON CONFLICT(uid) DO UPDATE SET mount_path=excluded.mount_path,last_seen=excluded.last_seen
@@ -37,7 +50,6 @@ pub fn register(dir: &Path, uid: &str, mount: &str, relative: &str, now: i64) ->
         params![volume, relative],
         |r| r.get(0),
     )?;
-    tx.commit()?;
     Ok(id)
 }
 
@@ -54,11 +66,14 @@ pub fn set_excludes(dir: &Path, id: i64, patterns: &[String]) -> Result<()> {
 }
 
 pub fn remove(dir: &Path, id: i64) -> Result<()> {
-    let db = connect(&dir.join("main.db"), false)?;
+    let mut db = connect(&dir.join("main.db"), false)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    crate::projects::forget_root(&tx, id)?;
     ensure!(
-        db.execute("DELETE FROM roots WHERE id=?1", [id])? == 1,
+        tx.execute("DELETE FROM roots WHERE id=?1", [id])? == 1,
         "找不到文件夹"
     );
+    tx.commit()?;
     Ok(())
 }
 

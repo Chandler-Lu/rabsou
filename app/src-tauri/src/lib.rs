@@ -13,7 +13,9 @@ pub use stream::{SearchEvent, Snippet};
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub generation: u64,
-    pub folder: String,
+    pub projects: Vec<store::projects::Project>,
+    pub project_id: Option<i64>,
+    pub indexing: bool,
     pub roots: Vec<Folder>,
     pub offline: usize,
     pub indexed: usize,
@@ -25,6 +27,9 @@ pub struct Status {
 pub struct Folder {
     pub id: i64,
     pub label: String,
+    pub path: String,
+    pub offline: bool,
+    pub shared: bool,
     pub excludes: Vec<String>,
 }
 
@@ -77,26 +82,51 @@ impl Session {
 
     pub fn open(data: &Path, generation: u64, offline: usize) -> Result<Self, &'static str> {
         let db = store::Reader::open(data).map_err(|_| "无法读取原文库")?;
-        let roots: Vec<Folder> = db
-            .roots()
-            .map_err(|_| "无法读取文件夹")?
-            .into_iter()
-            .map(|root| {
-                let label = root
-                    .relative
-                    .rsplit('/')
-                    .next()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or("本机")
-                    .to_string();
-                Folder {
-                    id: root.id,
-                    label,
-                    excludes: root.excludes,
-                }
-            })
+        let projects = db.projects().map_err(|_| "无法读取项目")?;
+        let current = projects.current();
+        let mut roots = Vec::new();
+        let mut locations = std::collections::BTreeMap::new();
+        for root in db.roots().map_err(|_| "无法读取文件夹")? {
+            if !current.is_some_and(|p| p.roots.contains(&root.id)) {
+                continue;
+            }
+            let path = root.path();
+            if let Some(path) = &path {
+                locations.insert(path.clone(), root.id);
+            }
+            let label = root
+                .relative
+                .rsplit('/')
+                .next()
+                .filter(|s| !s.is_empty())
+                .unwrap_or("本机")
+                .to_owned();
+            roots.push(Folder {
+                id: root.id,
+                label,
+                path: path
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or(root.relative),
+                shared: projects
+                    .items
+                    .iter()
+                    .any(|p| Some(p.id) != projects.active && p.roots.contains(&root.id)),
+                offline: false,
+                excludes: root.excludes,
+            });
+        }
+        // 一份快照只暴露当前项目。父子目录同在时，以更具体的根目录及其排除规则为准。
+        let nested: std::collections::BTreeSet<_> = locations
+            .keys()
+            .flat_map(|path| path.ancestors().skip(1))
+            .filter_map(|parent| locations.get(parent).copied())
             .collect();
-        let files = indexer::files(&db).map_err(|_| "无法读取文件清单")?;
+        let mut files = indexer::files(&db).map_err(|_| "无法读取文件清单")?;
+        files.retain(|file| {
+            current.is_some_and(|p| p.roots.contains(&file.root))
+                && (!nested.contains(&file.root)
+                    || file.path.ancestors().find_map(|p| locations.get(p)) == Some(&file.root))
+        });
         let engine = Engine::from_snapshot(data, db).map_err(|_| "索引版本不一致")?;
         let mut failed = Vec::new();
         for file in &files {
@@ -108,11 +138,9 @@ impl Session {
         }
         let status = Status {
             generation,
-            folder: if roots.len() == 1 {
-                roots[0].label.clone()
-            } else {
-                format!("{} 个文件夹", roots.len())
-            },
+            projects: projects.items,
+            project_id: projects.active,
+            indexing: false,
             roots,
             offline,
             indexed: files.len() - failed.len(),
@@ -127,6 +155,18 @@ impl Session {
             #[cfg(test)]
             _directory: None,
         })
+    }
+
+    pub fn apply_scan(&mut self, scan: &indexer::ScanStatus) {
+        self.status.indexing = self
+            .status
+            .roots
+            .iter()
+            .any(|r| !scan.scanned.contains(&r.id));
+        for root in &mut self.status.roots {
+            root.offline = scan.offline.contains(&root.id);
+        }
+        self.status.offline = self.status.roots.iter().filter(|r| r.offline).count();
     }
 
     pub fn file(&self, id: i64) -> Option<PathBuf> {
@@ -178,7 +218,9 @@ mod tests {
             active: Mutex::default(),
             status: Status {
                 generation: 1,
-                folder: String::new(),
+                projects: vec![],
+                project_id: None,
+                indexing: false,
                 roots: vec![],
                 offline: 0,
                 indexed: 2,

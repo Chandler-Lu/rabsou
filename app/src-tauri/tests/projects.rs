@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 只用临时生成的文本，经过真实索引子进程和桌面检索会话。
+use rabsou::{SearchRequest, Session};
+use std::{fs, path::Path, process::ExitCode};
+use store::projects::{Change, change};
+
+fn query(session: &Session, id: u64, roots: &[i64]) -> Vec<i64> {
+    session
+        .search(&SearchRequest {
+            query_id: id,
+            text: "资料".into(),
+            word: false,
+            name_only: false,
+            case_sensitive: false,
+            regex: false,
+            order: Default::default(),
+            filter: indexer::FileFilter {
+                root_ids: roots.to_vec(),
+                ..Default::default()
+            },
+        })
+        .unwrap()
+        .into_iter()
+        .map(|hit| hit.file_id)
+        .collect()
+}
+
+fn open(data: &Path) -> Session {
+    Session::open(data, 1, 0).unwrap()
+}
+
+fn first_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("empty");
+    let mut monitor = indexer::Monitor::start(&data).unwrap();
+    let (_, scan) = monitor.next_snapshot().unwrap();
+    assert!(scan.scanned.is_empty());
+    assert!(open(&data).status.project_id.is_none());
+    let paths = ["a", "b"].map(|part| {
+        let path = temp.path().join(part);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("note.txt"), "共享资料").unwrap();
+        path
+    });
+    indexer::save_project(&data, None, "第一组".into(), &paths).unwrap();
+    let (report, scan) = monitor.next_snapshot().unwrap();
+    assert_eq!(report.parsed, 1);
+    let mut first = open(&data);
+    first.apply_scan(&scan);
+    assert!(!first.status.indexing);
+    assert_eq!(first.status.roots.len(), 2);
+    assert_eq!(query(&first, 1, &[]).len(), 2);
+    indexer::save_project(&data, None, "空项目".into(), &[]).unwrap();
+    let empty = open(&data);
+    assert_eq!(empty.status.indexed, 0);
+    assert!(query(&empty, 1, &[]).is_empty());
+    indexer::save_project(&data, empty.status.project_id, "第二组".into(), &paths[..1]).unwrap();
+    let shared = open(&data);
+    assert_eq!(shared.status.indexed, 1);
+    assert_eq!(query(&shared, 1, &[]).len(), 1);
+    assert!(shared.status.roots[0].shared);
+    println!("首次启动、监听批量添加、空项目与复用通过，文件=2 解析=1");
+}
+
+fn verify() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path();
+    let data = base.join("db");
+    let parent = base.join("one");
+    let child = parent.join("two");
+    let other = base.join("three with spaces");
+    fs::create_dir_all(&child).unwrap();
+    fs::create_dir(&other).unwrap();
+    fs::write(parent.join("a.txt"), "资料甲").unwrap();
+    fs::write(child.join("b.txt"), "资料乙").unwrap();
+    fs::write(other.join("c.txt"), "资料丙").unwrap();
+
+    let original = indexer::add_root(&data, &parent).unwrap();
+    assert_eq!(indexer::index(&data).unwrap().indexed, 2);
+    let legacy = open(&data);
+    assert_eq!(legacy.status.projects[0].name, "默认项目");
+    assert_eq!(legacy.status.indexed, 2);
+    let old = legacy.status.project_id.unwrap();
+    let initial = query(&legacy, 1, &[]);
+    let only_parent = initial
+        .iter()
+        .copied()
+        .find(|&id| legacy.file(id).unwrap().ends_with("a.txt"))
+        .unwrap();
+    drop(legacy);
+
+    let error = indexer::save_project(
+        &data,
+        None,
+        "新项目".into(),
+        &[child.clone(), base.join("missing")],
+    )
+    .unwrap_err();
+    assert!(error.contains("第 2 个"));
+    assert!(indexer::save_project(&data, None, "项目".into(), &["relative".into()]).is_err());
+    assert_eq!(indexer::list_roots(&data).unwrap().len(), 1);
+    assert_eq!(open(&data).status.projects.len(), 1);
+    indexer::save_project(
+        &data,
+        None,
+        " 新项目 ".into(),
+        &[child.clone(), other.clone(), child.clone()],
+    )
+    .unwrap();
+    assert!(indexer::save_project(&data, None, "新项目".into(), &[]).is_err());
+    let mut current = open(&data);
+    current.apply_scan(&indexer::ScanStatus {
+        scanned: vec![original],
+        offline: vec![original],
+    });
+    assert!(current.status.indexing);
+    assert_eq!(current.status.offline, 0);
+    let new = current.status.project_id.unwrap();
+    assert_ne!(old, new);
+    assert_eq!(current.status.roots.len(), 2);
+    assert_eq!(current.status.indexed, 0);
+    assert!(query(&current, 1, &[]).is_empty());
+    drop(current);
+
+    let report = indexer::index(&data).unwrap();
+    assert_eq!(report.parsed, 1);
+    let current = open(&data);
+    let second = current.status.roots[0].id;
+    let third = current.status.roots[1].id;
+    assert_eq!(current.status.indexed, 2);
+    assert_eq!(query(&current, 1, &[]).len(), 2);
+    assert_eq!(query(&current, 2, &[second]).len(), 1);
+    assert!(query(&current, 3, &[original]).is_empty());
+    assert!(current.file(only_parent).is_none());
+    drop(current);
+
+    change(&data, Change::Select(old)).unwrap();
+    let original_project = open(&data);
+    assert_eq!(query(&original_project, 1, &[]), initial);
+    assert_eq!(original_project.status.roots.len(), 1);
+    drop(original_project);
+    indexer::save_project(
+        &data,
+        Some(old),
+        "旧项目".into(),
+        &[child.clone(), other.clone()],
+    )
+    .unwrap();
+    assert_eq!(indexer::index(&data).unwrap().parsed, 0);
+    let combined = open(&data);
+    assert_eq!(combined.status.roots.len(), 3);
+    assert_eq!(combined.status.roots.iter().filter(|r| r.shared).count(), 2);
+    assert_eq!(query(&combined, 1, &[]).len(), 3);
+    drop(combined);
+
+    change(
+        &data,
+        Change::Detach {
+            project: old,
+            root: third,
+        },
+    )
+    .unwrap();
+    assert_eq!(query(&open(&data), 1, &[]).len(), 2);
+    change(&data, Change::Delete(old)).unwrap();
+    let reopened = open(&data);
+    assert_eq!(reopened.status.project_id, Some(new));
+    assert_eq!(reopened.status.projects.len(), 1);
+    assert_eq!(reopened.status.projects[0].name, "新项目");
+    assert_eq!(query(&reopened, 1, &[]).len(), 2);
+    assert!(reopened.status.roots.iter().all(|r| !r.shared));
+    drop(reopened);
+    indexer::remove_root(&data, third).unwrap();
+    assert_eq!(open(&data).status.roots.len(), 1);
+    indexer::add_root(&data, &other).unwrap();
+    assert_eq!(open(&data).status.roots.len(), 2);
+    change(&data, Change::Delete(new)).unwrap();
+    let empty = open(&data);
+    assert!(empty.status.project_id.is_none());
+    assert!(empty.status.roots.is_empty());
+    assert!(query(&empty, 1, &[]).is_empty());
+    assert!(
+        parent.join("a.txt").is_file()
+            && child.join("b.txt").is_file()
+            && other.join("c.txt").is_file()
+    );
+    println!("旧索引兼容、批量校验、跨项目隔离、嵌套去重、共享与移除、重开通过，原文件保留=3");
+}
+
+fn main() -> ExitCode {
+    if let Some(code) = indexer::run_child() {
+        return code;
+    }
+    first_run();
+    verify();
+    ExitCode::SUCCESS
+}

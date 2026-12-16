@@ -16,28 +16,65 @@ pub fn list_roots(data: &Path) -> Result<Vec<Root>> {
     Reader::open(data)?.roots()
 }
 
-pub fn add_root(data: &Path, path: &Path) -> Result<i64> {
+fn location(data: &Path, path: &Path) -> Result<store::projects::Location> {
     ensure!(path.symlink_metadata()?.is_dir(), "请选择文件夹");
     let path = path.canonicalize()?;
     let (uid, mount) = volume(&path)?;
-    if !data.join("main.db").try_exists()? {
-        super::initialize(data)?;
-    }
     ensure!(
         !path.starts_with(data.canonicalize()?),
         "不能索引应用数据目录"
     );
     let relative = relative_path(&mount, &path)?;
+    Ok(store::projects::Location {
+        uid,
+        mount: mount
+            .into_os_string()
+            .into_string()
+            .map_err(|_| anyhow::anyhow!("卷路径编码无效"))?,
+        relative,
+    })
+}
+
+pub fn add_root(data: &Path, path: &Path) -> Result<i64> {
+    ensure!(path.symlink_metadata()?.is_dir(), "请选择文件夹");
+    if !data.join("main.db").try_exists()? {
+        super::initialize(data)?;
+    }
+    let folder = location(data, path)?;
     let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis())?;
-    catalog::register(
+    catalog::register(data, &folder.uid, &folder.mount, &folder.relative, now)
+}
+
+pub fn save_project(
+    data: &Path,
+    id: Option<i64>,
+    name: String,
+    paths: &[PathBuf],
+) -> Result<(), String> {
+    let mut folders = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        if !path.is_absolute() {
+            return Err(format!("第 {} 个路径需要填写完整路径", i + 1));
+        }
+        folders.push(
+            location(data, path)
+                .map_err(|_| format!("第 {} 个文件夹不可用，请检查路径和读取权限", i + 1))?,
+        );
+    }
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "系统时间无效")?
+        .as_millis() as i64;
+    store::projects::change(
         data,
-        &uid,
-        mount
-            .to_str()
-            .ok_or_else(|| anyhow::anyhow!("卷路径编码无效"))?,
-        &relative,
-        now,
+        store::projects::Change::Save {
+            id,
+            name,
+            folders,
+            now,
+        },
     )
+    .map_err(|_| "保存项目失败，请检查名称是否重复或稍后重试".into())
 }
 
 pub fn remove_root(data: &Path, id: i64) -> Result<()> {

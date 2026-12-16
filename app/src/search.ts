@@ -10,8 +10,9 @@ export function useSearch() {
   const composing = ref(false)
   const filters = shallowRef(emptyFilters())
   const labels = computed(() => filterLabels(filters.value, status.value?.roots ?? []))
-  watch(status, value => {
-    const roots = filters.value.roots.filter(id => value?.roots.some(root => root.id === id))
+  watch(status, (value, previous) => {
+    const roots = previous?.projectId !== value?.projectId
+      ? [] : filters.value.roots.filter(id => value?.roots.some(root => root.id === id))
     if (roots.length !== filters.value.roots.length) filters.value = { ...filters.value, roots }
   }, { flush: 'sync' })
   const options = reactive({ regex: false, word: false, caseSensitive: false, nameOnly: false })

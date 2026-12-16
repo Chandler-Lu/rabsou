@@ -18,7 +18,7 @@ afterEach(() => {
 
 function setup() {
   const state = scope.run(useSearch)!
-  state.status.value = { folder: '测试目录', roots: [], offline: 0, indexed: 3, generation: 1, partial: 0, failed: [] }
+  state.status.value = { projectId: 1, projects: [], indexing: false, roots: [], offline: 0, indexed: 3, generation: 1, partial: 0, failed: [] }
   return state
 }
 
@@ -43,7 +43,7 @@ test('筛选与组字共用防抖，删除文件夹后取消旧查询并保留�
   const state = setup()
   const search = vi.spyOn(backend, 'search').mockResolvedValue()
   const cancel = vi.spyOn(backend, 'cancel').mockResolvedValue()
-  const roots = [1, 2].map(id => ({ id, label: '资料', excludes: [] }))
+  const roots = [1, 2].map(id => ({ id, label: '资料', excludes: [], path: '', shared: false, offline: false }))
   state.status.value = { ...state.status.value!, roots }
   state.options.regex = true
   state.query.value = '项目.*预算'
@@ -95,7 +95,7 @@ test('有索引后自动执行预先输入的查询，表达式错误可以恢�
   state.query.value = '['
   await vi.advanceTimersByTimeAsync(300)
   expect(search).not.toHaveBeenCalled()
-  state.status.value = { folder: '测试目录', roots: [], offline: 0, indexed: 1, generation: 1, failed: [], partial: 0 }
+  state.status.value = { projectId: 1, projects: [], indexing: false, roots: [], offline: 0, indexed: 1, generation: 1, failed: [], partial: 0 }
   await vi.advanceTimersByTimeAsync(150)
   expect(state.problem.value).toBe('正则表达式有误')
   expect(state.pending.value).toBe(false)
@@ -319,4 +319,24 @@ test('同一屏只取缺失的摘要，快速滚动跳过中间屏，换词后�
   slow.resolve([{ ...snippet, fileId: 5 }])
   await next
   expect(state.snippets.size).toBe(0)
+})
+
+test('切换项目后清除上一项目的文件夹限制，保留关键词和其他筛选', async () => {
+  const state = setup()
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  const cancel = vi.spyOn(backend, 'cancel').mockResolvedValue()
+  const roots = [{ id: 1, label: '共用', path: '', excludes: [], shared: true, offline: false }]
+  state.status.value = { ...state.status.value!, roots }
+  state.filters.value = { ...emptyFilters(), roots: [1], types: 'xlsx' }
+  state.query.value = '报表'
+  await vi.advanceTimersByTimeAsync(150)
+  state.status.value = { ...state.status.value!, projectId: 2, generation: 2 }
+  expect(cancel).toHaveBeenCalledWith(search.mock.calls[0][0].queryId)
+  await vi.advanceTimersByTimeAsync(150)
+  expect(search).toHaveBeenCalledTimes(2)
+  expect(search.mock.calls[1][0]).toMatchObject({ rootIds: [], text: '报表', exts: ['xlsx'] })
+  state.status.value = { ...state.status.value!, roots: [], indexed: 0, projectId: 3 }
+  await vi.advanceTimersByTimeAsync(300)
+  expect(search).toHaveBeenCalledTimes(2)
+  expect(state.hits.value).toHaveLength(0)
 })

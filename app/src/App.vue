@@ -4,10 +4,11 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
 import { appName, regexHelp, filterText, failureText, searchText as t, folderText as f } from './messages'
-import { backend, percent, sizeLabel, type Folder, type SortKey } from './backend'
+import { backend, percent, sizeLabel, type SortKey } from './backend'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
+import ProjectDialog from './ProjectDialog.vue'
 import FilterDialog from './FilterDialog.vue'
 import { clearGroup, emptyFilters, type Filters } from './filters'
 import './style.css'
@@ -39,17 +40,10 @@ const prompt = computed(() => {
 const startup = ref<number>()
 const input = ref<HTMLInputElement>()
 const filterDialog = ref<InstanceType<typeof FilterDialog>>()
-const dialog = ref<HTMLDialogElement>()
+const projects = ref<InstanceType<typeof ProjectDialog>>()
+const active = computed(() => status.value?.projects.find(p => p.id === status.value?.projectId))
 const failures = ref<HTMLDialogElement>()
-const folders = ref<HTMLDialogElement>()
-const editing = ref<Folder>()
-const rules = ref('')
-const removing = ref(false)
-const folderError = ref('')
-const adding = ref<number>()
 const stopped = ref(false)
-const busy = ref(false)
-const path = ref('')
 const notice = ref('')
 const shortcut = ref('⌘ F')
 const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
@@ -69,77 +63,20 @@ function formatBadge(ext: string) {
   return labels[ext] ?? (ext && ext.length <= 3 ? ext.toUpperCase() : 'TXT')
 }
 
-async function build(directory: string) {
-  if (!directory || busy.value) return
-  dialog.value?.close()
-  busy.value = true
-  notice.value = ''
-  try {
-    const id = await backend.build(directory)
-    if (status.value?.roots.some(root => root.id === id)) {
-      notice.value = f.duplicate
-    } else if (!stopped.value) {
-      adding.value = id
-    }
-    input.value?.focus()
-  } catch (error) {
-    notice.value = typeof error === 'string' ? error : f.buildFailed
-  } finally {
-    path.value = ''
-    busy.value = adding.value != null
-  }
-}
-
 async function monitor() {
   stopped.value = false
   notice.value = ''
   function fail(message: string) {
     stopped.value = true
     notice.value = message
-    adding.value = undefined
-    busy.value = false
   }
   try {
     await backend.monitor(message => {
       if (message.event === 'failed') return fail(message.data)
-      const next = message.data
-      status.value = next.roots.length ? next : undefined
-      if (next.roots.some(root => root.id === adding.value)) {
-        adding.value = undefined
-        busy.value = false
-      }
+      status.value = message.data
     })
   } catch {
     fail(f.startFailed)
-  }
-}
-
-function edit(folder?: Folder) {
-  editing.value = folder
-  removing.value = false
-  rules.value = folder?.excludes.join('\n') ?? ''
-  folderError.value = ''
-}
-
-async function saveFolder() {
-  if (!editing.value) return
-  try {
-    const id = editing.value.id
-    if (removing.value) await backend.remove(id)
-    else await backend.exclude(id, rules.value.split('\n').map(line => line.trim()).filter(Boolean))
-    folders.value?.close()
-  } catch (error) {
-    folderError.value = typeof error === 'string' ? error : f.saveFailed
-  }
-}
-
-async function choose() {
-  if (busy.value) return
-  try {
-    const directory = await backend.choose()
-    if (directory) await build(directory)
-  } catch {
-    dialog.value?.showModal()
   }
 }
 
@@ -169,7 +106,7 @@ function keyboard(event: KeyboardEvent) {
     input.value?.focus()
   }
   if (event.key === 'Enter' && event.target === input.value && (!pending.value || hits.value.length > 0)) {
-    if (!status.value) void choose()
+    if (!active.value) projects.value?.show('new')
     else void open(selected.value)
   }
   if (hits.value.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
@@ -209,14 +146,15 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <label><input v-model="options.word" type="checkbox" />{{ t.word }}</label>
         <label><input v-model="options.caseSensitive" type="checkbox" />{{ t.caseSensitive }}</label>
         <label :title="t.nameHint"><input v-model="options.nameOnly" type="checkbox" />{{ t.nameOnly }}</label>
-        <button v-if="status" class="filter-toggle" :class="{ active: labels.length }" aria-haspopup="dialog"
+        <button v-if="active && status?.roots.length" class="filter-toggle" :class="{ active: labels.length }" aria-haspopup="dialog"
           :aria-label="filterText.open" @click="filterDialog?.show()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
           {{ filterText.open }}<span v-if="labels.length">{{ labels.length }}</span>
         </button>
-        <button v-if="status" class="folder" :disabled="busy" :aria-label="f.manage" :title="f.manage" @click="edit(); folders?.showModal()">
+        <button v-if="active" class="folder" :aria-label="f.manage + ' ' + active.name"
+          :title="active.name" aria-haspopup="dialog" @click="projects?.show('list')">
           <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
-          <span>{{ status.folder }}</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          <span>{{ active.name }}</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
         </button>
       </nav>
       <div v-if="labels.length" class="applied" role="group" :aria-label="filterText.active">
@@ -227,10 +165,11 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <button class="reset" @click="applyFilters(emptyFilters())">{{ filterText.clear }}</button>
       </div>
     </header>
-    <FilterDialog v-if="status" ref="filterDialog" :roots="status.roots" :value="filters" @apply="applyFilters" />
+    <ProjectDialog v-if="status" ref="projects" :status="status" @closed="input?.focus()" />
+    <FilterDialog v-if="status && active" ref="filterDialog" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
     <aside v-if="notice" role="alert">{{ notice }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
-    <aside v-if="busy && status" role="status">{{ f.adding }}</aside>
+    <aside v-if="status?.indexing && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
     <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
     <section v-if="hits.length" class="results" :aria-label="t.results">
       <div class="summary" role="status">
@@ -282,19 +221,19 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       </div>
     </section>
     <section v-else class="empty" role="status">
-      <template v-if="busy && !status">
+      <template v-if="status?.indexing && !status.indexed && !status.failed.length">
         <progress :aria-label="f.indexing" /><h2>{{ f.indexing }}</h2><p>{{ f.queryHint }}</p>
       </template>
-      <template v-else-if="!status">
+      <template v-else-if="!status || !active">
         <img :src="folder" alt="" width="215" height="127" />
         <h2>{{ f.start }}</h2>
         <p>{{ f.formats }}</p>
-        <button class="primary" @click="choose">{{ f.choose }}</button>
+        <button class="primary" :disabled="!status" @click="projects?.show('new')">{{ f.create }}</button>
       </template>
       <template v-else-if="!status.indexed && (!status.failed.length || !query)">
-        <h2>{{ status.failed.length ? f.failed : f.empty }}</h2>
+        <h2>{{ status.failed.length ? f.failed : status.roots.length ? f.empty : f.noFolders }}</h2>
         <p>{{ status.failed.length ? f.failedHint : f.emptyHint }}</p>
-        <button class="primary" :disabled="busy" @click="choose">{{ f.add }}</button>
+        <button class="primary" @click="projects?.show('add')">{{ f.add }}</button>
       </template>
       <template v-else-if="problem"><h2>{{ t.invalid }}</h2><p>{{ problem }}</p></template>
       <template v-else-if="pending"><p>{{ progress }}</p></template>
@@ -327,38 +266,6 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
       <span v-if="startup != null" :title="t.startupHint">{{ t.startup(startup) }}</span>
     </footer>
   </main>
-  <dialog ref="dialog">
-    <form @submit.prevent="build(path)">
-      <h2>{{ f.pathTitle }}</h2>
-      <input v-model="path" :aria-label="f.path" :placeholder="f.pathHint" autofocus required />
-      <div><button type="button" @click="dialog?.close()">{{ f.cancel }}</button><button class="primary">{{ f.build }}</button></div>
-    </form>
-  </dialog>
-  <dialog ref="folders" class="folders">
-    <template v-if="!editing">
-      <h2>{{ f.title }}</h2>
-      <ul><li v-for="root in status?.roots" :key="root.id">
-        <button class="entry" @click="edit(root)"><strong>{{ root.label }}</strong><span>{{ f.edit }}</span></button>
-      </li></ul>
-      <div class="actions"><button @click="folders?.close()">{{ f.done }}</button>
-        <button class="primary" @click="folders?.close(); choose()">{{ f.add }}</button></div>
-    </template>
-    <template v-else>
-      <h2>{{ editing.label }}</h2>
-      <p v-if="removing">{{ f.confirmHint }}</p>
-      <template v-else>
-        <label for="rules">{{ f.rules }}</label>
-        <textarea id="rules" v-model="rules" rows="5" :placeholder="f.rulesExample" spellcheck="false"></textarea>
-        <p>{{ f.rulesHint }}</p>
-      </template>
-      <p v-if="folderError" role="alert">{{ folderError }}</p>
-      <div class="actions">
-        <button v-if="!removing" class="remove" @click="removing = true">{{ f.remove }}</button>
-        <button @click="edit()">{{ f.back }}</button>
-        <button class="primary" @click="saveFolder">{{ removing ? f.confirm : f.save }}</button>
-      </div>
-    </template>
-  </dialog>
   <dialog ref="failures">
     <h2>{{ f.unindexed }}</h2>
     <ul><li v-for="[id, code] in status?.failed" :key="id">{{ f.number(id) }}　{{ failureText[code] ?? f.parseFailed }}</li></ul>

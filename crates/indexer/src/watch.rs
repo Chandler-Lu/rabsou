@@ -25,21 +25,28 @@ pub fn index(data: &Path) -> io::Result<Report> {
 
 pub struct Monitor(Process);
 
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub struct ScanStatus {
+    pub scanned: Vec<i64>,
+    pub offline: Vec<i64>,
+}
+
 impl Monitor {
     pub fn start(data: &Path) -> io::Result<Self> {
         let mut process = Process::start("--worker")?;
         ipc::send(
             process.0.stdin.as_mut().unwrap(),
-            &Request::Index {
-                data: data.to_owned(),
-                watch: true,
-            },
+            &Request::WatchProjects(data.to_owned()),
         )?;
         drop(process.0.stdin.take());
         Ok(Self(process))
     }
 
     pub fn next_report(&mut self) -> io::Result<Report> {
+        Ok(self.next_snapshot()?.0)
+    }
+
+    pub fn next_snapshot(&mut self) -> io::Result<(Report, ScanStatus)> {
         ipc::receive(self.0.0.stdout.as_mut().unwrap())
     }
 }
@@ -70,7 +77,14 @@ fn notify_roots(
     Some(watcher)
 }
 
-pub(crate) fn run(data: &Path, watch: bool) -> Result<()> {
+pub(crate) enum Mode {
+    Once,
+    Watch,
+    Projects,
+}
+
+pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
+    let watch = !matches!(mode, Mode::Once);
     let mut writer = if data.join("main.db").try_exists()? {
         super::restore(data)?.0
     } else {
@@ -89,7 +103,15 @@ pub(crate) fn run(data: &Path, watch: bool) -> Result<()> {
         }
         if let Some(mut report) = report {
             report.polling = watch && watcher.is_none();
-            ipc::send(&mut io::stdout().lock(), &report)?;
+            if matches!(mode, Mode::Projects) {
+                let status = ScanStatus {
+                    scanned: scanner.roots.iter().map(|r| r.id).collect(),
+                    offline: scanner.offline.iter().copied().collect(),
+                };
+                ipc::send(&mut io::stdout().lock(), &(report, status))?;
+            } else {
+                ipc::send(&mut io::stdout().lock(), &report)?;
+            }
         }
         if !watch {
             return Ok(());

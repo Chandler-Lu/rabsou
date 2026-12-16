@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 浏览器中用合成消息验证正式前端。只记录请求计数和界面性能。
-const roots = ['项目文档', '会议纪要', '技术资料'].map((label, i) => ({ label, id: i + 1, excludes: [] }))
-const statusFixture = { roots, indexed: 100000, generation: 1, offline: 0, partial: 0, failed: [], folder: '3 个文件夹' }
+const roots = ['项目文档', '会议纪要', '技术资料'].map((label, i) => ({ label, id: i + 1, excludes: [], path: '/sample/' + label, offline: false, shared: false }))
+const statusFixture = { roots, indexed: 100000, generation: 1, offline: 0, partial: 0, failed: [], projectId: 1, projects: [{ id: 1, name: '研发项目', roots: [1, 2, 3] }], indexing: false }
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const formats = ['pdf', 'docx', 'pptx', 'xlsx', 'md']
@@ -16,10 +16,14 @@ let requests = 0
 let sentAt = 0
 let completed = 0
 let snippetReads = 0
+let updateStatus
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   if (command === 'input_ready') return 210
-  if (command === 'index_status') return args.onEvent.onmessage({ event: 'ready', data: statusFixture })
+  if (command === 'index_status') {
+    updateStatus = data => args.onEvent.onmessage({ event: 'ready', data })
+    return updateStatus(statusFixture)
+  }
   if (command === 'cancel_search') {
     if (current === args.queryId) current = 0
     return
@@ -184,4 +188,65 @@ window.checkOrdering = async () => {
     await check()
   }
   return { checked, keyboardIndex }
+}
+
+// 在刚载入的页面上用模拟目录选择器和项目快照验证界面命令，不调用系统文件管理器。
+window.checkProjects = async () => {
+  const core = window.__TAURI__.core
+  const invoke = core.invoke
+  const el = selector => document.querySelector(selector)
+  const click = async selector => {
+    el(selector).click()
+    await nextFrame()
+  }
+  const type = async (selector, value) => {
+    const field = el(selector)
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextFrame()
+  }
+  const project = { id: 2, name: '档案整理', roots: [4, 5, 6] }
+  const expected = ['/sample/甲 组', '/sample/乙', '/sample/丙']
+  const projectRoots = expected.map((path, i) => ({ id: i + 4, path, label: path.split('/').at(-1), excludes: [] }))
+  const projects = [...statusFixture.projects, project]
+  let saves = 0
+  let switches = 0
+  let chosen = 0
+  core.invoke = async (command, args) => {
+    if (command === 'choose_folders') {
+      chosen++
+      return expected.slice(1)
+    }
+    if (command !== 'change_project') return invoke(command, args)
+    const edit = args.edit
+    if (edit.action === 'save' && edit.id === null && edit.name === project.name
+      && JSON.stringify(edit.paths) === JSON.stringify(expected)) {
+      saves++
+      updateStatus({ ...statusFixture, projects, roots: projectRoots, projectId: 2, indexed: 9, generation: 2 })
+    } else if (edit.action === 'select' && edit.id === 1) {
+      switches++
+      updateStatus({ ...statusFixture, projects, generation: 3 })
+    } else throw Error('项目请求错误')
+  }
+  try {
+    await click('.folder')
+    await click('.new-project')
+    await type('.project-fields input', project.name)
+    await type('#paths', '"/sample/甲 组"\n/sample/乙\n/sample/乙')
+    await click('.project-fields button')
+    if (el('#paths').value !== expected.join('\n')) throw Error('批量选择合并错误')
+    await click('.project-actions .primary')
+    if (el('.folder span').innerText !== project.name || !el('footer').innerText.includes('9')) throw Error('项目切换失败')
+    await click('.folder')
+    if (document.querySelectorAll('.project-entry').length !== 3 || !el('.project-roots').innerText.includes('甲 组')) throw Error('文件夹清单错误')
+    await click('.project-list button')
+    if (!el('.project-roots').innerText.includes('项目文档') || el('.project-roots').innerText.includes('甲 组')) throw Error('项目切换串目录')
+    await click('.project-row + .project-row button')
+    await type('#paths', '/sample/临时')
+    await click('.project-actions button')
+    if (saves !== 1 || switches !== 1 || chosen !== 1 || !el('.project-list')) throw Error('取消操作错误')
+    return { saves, switches, chosen, paths: expected.length, projects: document.querySelectorAll('.project-list button').length }
+  } finally {
+    core.invoke = invoke
+  }
 }

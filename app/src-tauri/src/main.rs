@@ -16,6 +16,7 @@ struct Desktop {
     current: Mutex<Option<Arc<Session>>>,
     updates: Mutex<Option<Channel<Update>>>,
     listening: AtomicBool,
+    scan: Mutex<indexer::ScanStatus>,
 }
 
 impl Desktop {
@@ -34,7 +35,7 @@ fn input_ready(state: State<'_, Desktop>) -> u64 {
 }
 
 #[tauri::command]
-fn choose_folder() -> Result<Option<PathBuf>, &'static str> {
+fn choose_folders() -> Result<Vec<PathBuf>, &'static str> {
     #[cfg(target_os = "macos")]
     {
         use objc2::MainThreadMarker;
@@ -44,19 +45,59 @@ fn choose_folder() -> Result<Option<PathBuf>, &'static str> {
         let panel = NSOpenPanel::openPanel(main);
         panel.setCanChooseFiles(false);
         panel.setCanChooseDirectories(true);
-        panel.setAllowsMultipleSelection(false);
-        panel.setPrompt(Some(&NSString::from_str("建立索引")));
+        panel.setAllowsMultipleSelection(true);
+        panel.setPrompt(Some(&NSString::from_str("添加文件夹")));
         if panel.runModal() != NSModalResponseOK {
-            return Ok(None);
+            return Ok(Vec::new());
         }
         panel
-            .URL()
-            .and_then(|url| url.to_file_path())
-            .map(Some)
-            .ok_or("无法读取所选目录")
+            .URLs()
+            .to_vec()
+            .iter()
+            .map(|url| url.to_file_path().ok_or("无法读取所选目录"))
+            .collect()
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        windows_folders().map_err(|_| "无法打开文件夹选择窗口，请直接填写路径")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     Err("请填写本机文件夹路径")
+}
+
+#[cfg(target_os = "windows")]
+fn windows_folders() -> windows::core::Result<Vec<PathBuf>> {
+    use windows::Win32::{
+        Foundation::ERROR_CANCELLED,
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree},
+        UI::Shell::{
+            FOS_ALLOWMULTISELECT, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog,
+            IFileOpenDialog, SIGDN_FILESYSPATH,
+        },
+    };
+    // 同步命令运行在已初始化 COM 的界面线程。取出每个路径后立刻释放系统缓冲区。
+    unsafe {
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+        dialog.SetOptions(
+            dialog.GetOptions()? | FOS_PICKFOLDERS | FOS_ALLOWMULTISELECT | FOS_FORCEFILESYSTEM,
+        )?;
+        if let Err(err) = dialog.Show(None) {
+            if err.code() == windows::core::HRESULT::from_win32(ERROR_CANCELLED.0) {
+                return Ok(Vec::new());
+            }
+            return Err(err);
+        }
+        let items = dialog.GetResults()?;
+        let mut paths = Vec::new();
+        for i in 0..items.GetCount()? {
+            let raw = items.GetItemAt(i)?.GetDisplayName(SIGDN_FILESYSPATH)?;
+            let path = raw.to_string();
+            CoTaskMemFree(Some(raw.0.cast()));
+            paths.push(PathBuf::from(path?));
+        }
+        Ok(paths)
+    }
 }
 
 #[derive(Clone, serde::Serialize)]
@@ -75,11 +116,17 @@ fn data_dir(app: &tauri::AppHandle) -> Result<PathBuf, &'static str> {
 fn publish(
     app: &tauri::AppHandle,
     dir: &std::path::Path,
-    offline: usize,
+    scan: Option<indexer::ScanStatus>,
 ) -> Result<(), &'static str> {
     let state = app.state::<Desktop>();
+    // 项目切换和后台扫描都能发布快照，串行生成版本号，防止旧项目覆盖新选择。
+    let mut latest = state.scan.lock().unwrap();
+    if let Some(scan) = scan {
+        *latest = scan;
+    }
     let generation = state.session().map_or(1, |s| s.status.generation + 1);
-    let session = Session::open(dir, generation, offline)?;
+    let mut session = Session::open(dir, generation, 0)?;
+    session.apply_scan(&latest);
     let status = session.status.clone();
     let old = state.current.lock().unwrap().replace(Arc::new(session));
     if let Some(old) = old {
@@ -105,14 +152,14 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
     std::thread::spawn(move || {
         // 先打开上一份可读索引。检查变化和恢复只在子进程执行。
         if data.join("main.db").is_file() {
-            let _ = publish(&app, &data, 0);
+            let _ = publish(&app, &data, None);
         }
         for _ in 0..2 {
             let Ok(mut monitor) = indexer::Monitor::start(&data) else {
                 break;
             };
-            while let Ok(report) = monitor.next_report() {
-                if publish(&app, &data, report.offline).is_err() {
+            while let Ok((_, scan)) = monitor.next_snapshot() {
+                if publish(&app, &data, Some(scan)).is_err() {
                     break;
                 }
             }
@@ -128,17 +175,50 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+enum ProjectEdit {
+    Save {
+        id: Option<i64>,
+        name: String,
+        paths: Vec<PathBuf>,
+    },
+    Select {
+        id: i64,
+    },
+    Detach {
+        project: i64,
+        root: i64,
+    },
+    Delete {
+        id: i64,
+    },
+}
+
 #[tauri::command]
-async fn add_root(app: tauri::AppHandle, path: PathBuf) -> Result<i64, &'static str> {
-    if !path.is_absolute() {
-        return Err("请使用完整的文件夹路径");
-    }
+async fn change_project(app: tauri::AppHandle, edit: ProjectEdit) -> Result<(), String> {
+    use store::projects::{Change, change};
     let data = data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        indexer::add_root(&data, &path).map_err(|_| "无法添加文件夹，请检查读取权限")
+        match edit {
+            ProjectEdit::Save { id, name, paths } => {
+                indexer::save_project(&data, id, name, &paths)?
+            }
+            ProjectEdit::Select { id } => {
+                change(&data, Change::Select(id)).map_err(|_| "无法切换项目")?
+            }
+            ProjectEdit::Detach { project, root } => {
+                change(&data, Change::Detach { project, root }).map_err(|_| "无法移除文件夹")?
+            }
+            ProjectEdit::Delete { id } => {
+                change(&data, Change::Delete(id)).map_err(|_| "无法删除项目")?
+            }
+        }
+        // 文件夹数量可能不变（只改名或切换项目），此时监听进程不会主动发送更新。
+        publish(&app, &data, None).map_err(|_| "项目已保存，正在等待索引更新".to_string())
     })
     .await
-    .map_err(|_| "无法添加文件夹")?
+    .map_err(|_| "无法更新项目")?
 }
 
 #[tauri::command]
@@ -154,16 +234,6 @@ async fn update_root(
     })
     .await
     .map_err(|_| "无法更新排除规则")?
-}
-
-#[tauri::command]
-async fn remove_root(app: tauri::AppHandle, id: i64) -> Result<(), &'static str> {
-    let data = data_dir(&app)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        indexer::remove_root(&data, id).map_err(|_| "无法移除，请检查索引是否正在更新")
-    })
-    .await
-    .map_err(|_| "无法移除文件夹")?
 }
 
 #[tauri::command]
@@ -263,13 +333,13 @@ fn main() -> std::process::ExitCode {
             current: Mutex::default(),
             updates: Mutex::default(),
             listening: AtomicBool::new(false),
+            scan: Mutex::default(),
         })
         .invoke_handler(tauri::generate_handler![
-            choose_folder,
-            add_root,
+            choose_folders,
+            change_project,
             index_status,
             update_root,
-            remove_root,
             search,
             cancel_search,
             snippets,

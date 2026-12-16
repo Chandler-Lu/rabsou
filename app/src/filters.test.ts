@@ -36,7 +36,7 @@ test('大小用二进制单位，保留范围内的整数字节', () => {
 })
 
 test('同名文件夹按编号区分，逐项清除只移除本组', () => {
-  const roots = [1, 2].map(id => ({ id, label: '文档', excludes: [] }))
+  const roots = [1, 2].map(id => ({ id, label: '文档', excludes: [], path: '', shared: false, offline: false }))
   expect(folderLabels(roots).map(f => f.label)).toEqual(['文档（1）', '文档（2）'])
   const all = { ...emptyFilters(), roots: [2], types: 'pdf', noExtension: true, until: '2026-01-01', max: '0' }
   const labels = filterLabels(all, roots)
