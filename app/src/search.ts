@@ -2,7 +2,7 @@
 import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, triggerRef, watch } from 'vue'
 import { backend, type Hit, type Snippet, type SortOrder, type Status } from './backend'
 import { compileFilters, emptyFilters, filterLabels } from './filters'
-import { searchText as t } from './messages'
+import { naturalText, searchText as t } from './messages'
 
 export function useSearch() {
   const status = shallowRef<Status>()
@@ -16,6 +16,55 @@ export function useSearch() {
     if (roots.length !== filters.value.roots.length) filters.value = { ...filters.value, roots }
   }, { flush: 'sync' })
   const options = reactive({ regex: false, word: false, caseSensitive: false, nameOnly: false })
+  const interpreting = ref(false)
+  const fallback = ref('')
+  const previous = shallowRef<{ question: string, filters: typeof filters.value, options: typeof options }>()
+  let turn = 0
+  watch([query, options, filters, composing, () => status.value?.projectId], () => {
+    turn++
+    interpreting.value = false
+    previous.value = undefined
+    fallback.value = ''
+  }, { flush: 'sync' })
+
+  async function interpret() {
+    const question = query.value.trim()
+    if (interpreting.value || composing.value || !question || !status.value) return
+    const saved = { question: query.value, filters: filters.value, options: { ...options } }
+    const current = ++turn
+    const now = new Date()
+    const pad = (n: number) => String(n).padStart(2, '0')
+    const today = [now.getFullYear(), pad(now.getMonth() + 1), pad(now.getDate())].join('-')
+    interpreting.value = true
+    fallback.value = ''
+    try {
+      const plan = await backend.interpret(question, today)
+      if (turn !== current) return
+      const next = { ...filters.value }
+      if (plan.exts.length) { next.types = plan.exts.join(' '); next.noExtension = false }
+      if (plan.mtimeFrom || plan.mtimeTo) { next.since = plan.mtimeFrom ?? ''; next.until = plan.mtimeTo ?? '' }
+      interpreting.value = false
+      Object.assign(options, { regex: false, word: false, caseSensitive: false, nameOnly: plan.nameOnly })
+      filters.value = next
+      query.value = plan.text
+      previous.value = saved
+    } catch (e) {
+      if (turn !== current) return
+      interpreting.value = false
+      options.regex = false
+      fallback.value = (typeof e === 'string' ? e : naturalText.failed) + '，' + naturalText.fallback
+      schedule()
+    }
+  }
+  function undoInterpret() {
+    const saved = previous.value
+    if (!saved) return
+    previous.value = undefined
+    Object.assign(options, saved.options)
+    filters.value = saved.filters
+    query.value = saved.question
+  }
+
   const hits = shallowRef<Hit[]>([])
   const order = shallowRef<SortOrder>({ sort: 'default', desc: true })
   const sorting = ref(false)
@@ -171,8 +220,9 @@ export function useSearch() {
   }
 
   watch([query, options, status, composing, filters], schedule, { flush: 'sync' })
-  onScopeDispose(cancel)
+  onScopeDispose(() => { turn++; cancel() })
   return {
+    interpret, undoInterpret, previous, fallback, interpreting,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
     issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }

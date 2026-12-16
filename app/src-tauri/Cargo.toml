@@ -19,6 +19,7 @@ egress = { path = "../../crates/egress" }
 ocr = { path = "../../crates/ocr" }
 serde.workspace = true
 search.workspace = true
+semantic = { path = "../../crates/semantic" }
 store.workspace = true
 tempfile.workspace = true
 

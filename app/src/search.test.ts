@@ -340,3 +340,53 @@ test('切换项目后清除上一项目的文件夹限制，保留关键词和�
   expect(search).toHaveBeenCalledTimes(2)
   expect(state.hits.value).toHaveLength(0)
 })
+
+test('智能找文件只在主动选择时发问题，保留目录和大小，支持撤销', async () => {
+  const local = vi.spyOn(backend, 'search').mockResolvedValue()
+  const remote = vi.spyOn(backend, 'interpret').mockResolvedValue({
+    text: '水务 方案 OR 规划 -初稿', exts: ['pptx', 'ppt'], mtimeFrom: '2026-11-01', mtimeTo: '2026-11-30', nameOnly: true,
+  })
+  const state = setup()
+  state.filters.value = { ...emptyFilters(), types: 'xlsx', min: '2', roots: [1] }
+  state.options.regex = true
+  state.query.value = '上个月文件名含水务的方案或者规划，演示文稿，不含初稿'
+  const original = state.query.value
+  vi.setSystemTime(new Date(2026, 11, 1, 0, 1))
+  await vi.advanceTimersByTimeAsync(160)
+  expect(remote).not.toHaveBeenCalled()
+  await state.interpret()
+  await vi.advanceTimersByTimeAsync(160)
+  expect(remote).toHaveBeenCalledWith(original, '2026-12-01')
+  expect(local.mock.lastCall![0]).toMatchObject({
+    text: '水务 方案 OR 规划 -初稿', regex: false, nameOnly: true, rootIds: [1], sizeMin: 2097152,
+    exts: ['pptx', 'ppt'], mtimeFrom: +new Date(2026, 10, 1), mtimeTo: +new Date(2026, 11, 1) - 1,
+  })
+  state.undoInterpret()
+  expect(state.query.value).toBe(original)
+  expect(state.options.regex).toBe(true)
+  expect(state.filters.value.types).toBe('xlsx')
+  expect(remote).toHaveBeenCalledTimes(1)
+})
+
+test('忽略旧问题和旧项目的转换结果，失败后按原句检索', async () => {
+  const local = vi.spyOn(backend, 'search').mockResolvedValue()
+  const remote = vi.spyOn(backend, 'interpret').mockResolvedValue({
+    text: '旧条件', exts: [], mtimeFrom: null, mtimeTo: null, nameOnly: false,
+  })
+  const state = setup()
+  state.query.value = '原问题'
+  const editing = state.interpret()
+  state.query.value = '新问题'
+  await editing
+  expect(state.query.value).toBe('新问题')
+  const switching = state.interpret()
+  state.status.value = { ...state.status.value!, projectId: 2 }
+  await switching
+  expect(state.query.value).toBe('新问题')
+  remote.mockRejectedValueOnce('模型返回的检索条件无效')
+  state.options.regex = true
+  await state.interpret()
+  await vi.advanceTimersByTimeAsync(160)
+  expect(state.fallback.value).toContain('关键词检索')
+  expect(local.mock.lastCall![0]).toMatchObject({ text: '新问题', regex: false })
+})

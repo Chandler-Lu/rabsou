@@ -248,9 +248,45 @@ fn probe_with(
     kind: Kind,
     transport: &dyn Transport,
 ) -> Result<Check> {
+    call(dir, prompts, kind, transport, None).map(|r| r.0)
+}
+
+pub fn rewrite(
+    dir: &Path,
+    prompts: &Confirmations,
+    instructions: &str,
+    question: &str,
+) -> Result<String> {
+    call(
+        dir,
+        prompts,
+        Kind::Chat,
+        &Network,
+        Some((instructions, question)),
+    )
+    .map(|r| r.1)
+}
+
+/// 连通测试与检索问题都不带文档。文件片段必须另走逐个目录的授权。
+fn call(
+    dir: &Path,
+    prompts: &Confirmations,
+    kind: Kind,
+    transport: &dyn Transport,
+    rewrite: Option<(&str, &str)>,
+) -> Result<(Check, String)> {
     let snapshot = db::load(dir).map_err(|_| crate::READ)?;
     let policy = settings(&snapshot)?.policy;
+    if rewrite.is_some() && policy.chat.endpoint.is_empty() {
+        return Err("请先在设置中配置对话模型");
+    }
     let (url, model) = config(&policy, kind)?;
+    let question = rewrite.map_or(PING, |(_, question)| question);
+    let label = if rewrite.is_some() {
+        "自然语言找文件"
+    } else {
+        "连通测试"
+    };
     let manual = match decide(&url, policy.global, None, &policy.trusted) {
         Decision::Deny => return Err("已关闭外发，请先选择每次确认或自动发送"),
         Decision::AskUser => true,
@@ -264,16 +300,16 @@ fn probe_with(
             endpoint: url.to_string(),
             purpose,
             closed: false,
-            probe: true,
+            probe: rewrite.is_none(),
             files: vec![Preview {
                 name: if vision {
                     "连通测试 · 合成白色图片"
                 } else {
-                    "连通测试"
+                    label
                 }
                 .into(),
                 pages: vec![],
-                text: Some(PING.into()),
+                text: Some(question.into()),
             }],
         })
     {
@@ -282,7 +318,12 @@ fn probe_with(
     let body = match kind {
         Kind::Embedding => json!({"model":model,"input":[PING],"encoding_format":"float"}),
         Kind::Chat => {
-            json!({"model":model,"stream":true,"messages":[{"role":"user","content":PING}]})
+            let mut messages = Vec::new();
+            if let Some((instructions, _)) = rewrite {
+                messages.push(json!({"role":"system","content":instructions}));
+            }
+            messages.push(json!({"role":"user","content":question}));
+            json!({"model":model,"stream":true,"messages":messages})
         }
         Kind::Vision => json!({"model":model,"stream":true,"messages":[{"role":"user","content":[
             {"type":"text","text":PING},{"type":"image_url","image_url":{"url":format!("data:image/png;base64,{PIXEL}")}}
@@ -305,8 +346,8 @@ fn probe_with(
         &url.origin().ascii_serialization(),
         if manual { "manual" } else { "auto" },
         &[db::FileCount {
-            path: "连通测试".into(),
-            chars: PING.chars().count() as i64,
+            path: label.into(),
+            chars: question.chars().count() as i64,
             pages: u32::from(vision),
         }],
     )
@@ -314,17 +355,27 @@ fn probe_with(
     let started = Instant::now();
     let (status, reader) = transport.execute(client, request)?;
     response_status(status)?;
+    let mut text = String::new();
     let dimensions = if kind == Kind::Embedding {
         Some(vectors(reader, 1)?[0].len())
     } else {
-        stream(reader, |_| Ok(()))?;
+        stream(reader, |delta| {
+            if text.len() + delta.len() > 16384 {
+                return Err(BAD);
+            }
+            text.push_str(delta);
+            Ok(())
+        })?;
         None
     };
     db::success(dir, log).map_err(|_| "无法更新外发记录")?;
-    Ok(Check {
-        elapsed_ms: started.elapsed().as_millis(),
-        dimensions,
-    })
+    Ok((
+        Check {
+            elapsed_ms: started.elapsed().as_millis(),
+            dimensions,
+        },
+        text,
+    ))
 }
 
 #[cfg(test)]

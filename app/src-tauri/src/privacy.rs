@@ -102,3 +102,19 @@ pub async fn test_endpoint(
     .await
     .map_err(|_| "无法测试模型连接")?
 }
+
+#[tauri::command]
+pub async fn interpret_query(
+    app: AppHandle,
+    question: String,
+    today: String,
+) -> egress::Result<semantic::Plan> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        semantic::interpret(&question, &today, |instructions, text| {
+            egress::api::rewrite(&dir, &app.state::<Confirmations>(), instructions, text)
+        })
+    })
+    .await
+    .map_err(|_| "无法转换检索条件")?
+}

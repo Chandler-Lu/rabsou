@@ -3,7 +3,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
-import { appName, modelText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
+import { appName, modelText, naturalText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
 import { backend, percent, sizeLabel, type SortKey, type Counts } from './backend'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
@@ -20,6 +20,7 @@ import './settings.css'
 import './preview.css'
 
 const {
+  interpret, undoInterpret, previous, fallback, interpreting,
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
   issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
@@ -237,6 +238,11 @@ onUnmounted(() => {
           spellcheck="false" autocomplete="off" @compositionstart="composing = true" @compositionend="composing = false" />
         <button v-if="query" class="clear" :aria-label="t.clear" @click="query = ''; input?.focus()">×</button>
         <kbd v-else>{{ shortcut }}</kbd>
+        <button v-if="active && query.trim()" class="interpret" :title="naturalText.hint"
+          :disabled="interpreting || composing" @click="interpret()">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3ZM15 2v5m-2.5-2.5h5"/></svg>
+          {{ interpreting ? naturalText.pending : naturalText.run }}
+        </button>
       </div>
       <nav :aria-label="t.options">
         <label :title="regexHelp.hint"><input v-model="options.regex" type="checkbox" />{{ t.regex }}</label>
@@ -254,6 +260,17 @@ onUnmounted(() => {
           <span>{{ active.name }}</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
         </button>
       </nav>
+      <div v-if="previous || fallback" class="applied interpreted" role="status">
+        <template v-if="previous">
+          <span :title="previous.question">{{ naturalText.applied }} · {{ previous.question }}</span>
+          <button @click="undoInterpret(); input?.focus()">{{ naturalText.undo }}</button>
+        </template>
+        <template v-else>
+          <span :title="fallback">{{ fallback }}</span>
+          <button @click="privacy?.show('chat')">{{ naturalText.settings }}</button>
+          <button :aria-label="naturalText.dismiss" @click="fallback = ''">×</button>
+        </template>
+      </div>
       <div v-if="labels.length" class="applied" role="group" :aria-label="filterText.active">
         <button v-for="label in labels" :key="label.group" :aria-label="filterText.remove + ' ' + label.text"
           :title="label.text" @click="applyFilters(clearGroup(filters, label.group))">

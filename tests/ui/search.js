@@ -950,3 +950,39 @@ window.checkApis = async () => {
     return { tested, keys, manual: true, dimensions: 768 }
   } finally { core.invoke = original }
 }
+
+window.checkNatural = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const question = '找上个月的水务方案或规划演示文稿，不要初稿'
+  const input = el('.searchbox input')
+  let calls = 0
+  let last
+  core.invoke = async (command, args) => {
+    if (command === 'interpret_query') {
+      if (Object.keys(args).sort().join() !== 'question,today' || args.question !== question) throw Error('请求内容超出范围')
+      if (++calls > 1) throw '模型返回的检索条件无效'
+      return { text: '水务 方案 OR 规划 -初稿', exts: ['pptx', 'ppt'], nameOnly: false, mtimeFrom: '2026-11-01', mtimeTo: '2026-11-30' }
+    }
+    if (command === 'search') last = args.req
+    return original(command, args)
+  }
+  try {
+    input.value = question
+    input.dispatchEvent(new Event('input'))
+    await nextFrame()
+    if (calls) throw Error('输入触发外发')
+    el('.interpret').click()
+    await pause(220)
+    if (last?.text !== '水务 方案 OR 规划 -初稿' || last.exts.join() !== 'pptx,ppt'
+        || !el('.interpreted') || last.mtimeFrom !== +new Date(2026, 10, 1)) throw Error('没有正确应用条件')
+    el('.interpreted button').click()
+    await nextFrame()
+    if (input.value !== question || el('.applied')) throw Error('撤销失败')
+    el('.interpret').click()
+    await pause(200)
+    if (!el('.interpreted')?.textContent.includes('关键词检索') || last.text !== question || last.regex || calls !== 2) throw Error('没有按原句回退')
+    return { explicit: true, undo: true, fallback: true, calls }
+  } finally { core.invoke = original }
+}

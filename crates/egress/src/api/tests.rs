@@ -234,3 +234,50 @@ fn loopback_and_remote_errors_are_audited_without_following_redirects() {
             .all(|log| !log.ok)
     );
 }
+
+#[test]
+fn natural_question_only_sends_prompt_and_question() {
+    struct Question;
+    impl Transport for Question {
+        fn key(&self, _: Kind, _: &Url, _: &Policy) -> Result<String> {
+            Ok(String::new())
+        }
+        fn execute(&self, _: Client, request: Request) -> Result<(u16, Box<dyn Read>)> {
+            let body: Value =
+                serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+            assert_eq!(
+                body,
+                json!({"stream":true,"model":"chat","messages":[
+                    {"role":"system","content":"合成提示词和日期"},
+                    {"role":"user","content":"找报告"}
+                ]})
+            );
+            Ok((200, Box::new(Cursor::new(STREAM.as_bytes()))))
+        }
+    }
+    let dir = setup(Mode::Manual, "https://api.example.test/v1");
+    store::catalog::register(dir.path(), "volume", "/", "不外发的文件夹", 1).unwrap();
+    let prompts = Arc::new(Confirmations::default());
+    let weak = Arc::downgrade(&prompts);
+    prompts.subscribe(move |notice| {
+        if notice.closed {
+            return true;
+        }
+        assert!(!notice.probe);
+        assert_eq!(notice.files.len(), 1);
+        assert_eq!(notice.files[0].text.as_deref(), Some("找报告"));
+        weak.upgrade().unwrap().answer(notice.request_id, true)
+    });
+    let (_, response) = call(
+        dir.path(),
+        &prompts,
+        Kind::Chat,
+        &Question,
+        Some(("合成提示词和日期", "找报告")),
+    )
+    .unwrap();
+    assert_eq!(response, "合成响应");
+    let logs = db::list(dir.path(), None).unwrap();
+    assert_eq!(logs[0].chars, 3);
+    assert!(!serde_json::to_string(&logs).unwrap().contains("找报告"));
+}

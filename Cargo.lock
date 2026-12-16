@@ -4205,6 +4205,7 @@ dependencies = [
  "objc2-foundation",
  "ocr",
  "search",
+ "semantic",
  "serde",
  "serde_json",
  "store",
@@ -4710,6 +4711,12 @@ dependencies = [
 [[package]]
 name = "semantic"
 version = "0.1.0"
+dependencies = [
+ "search",
+ "serde",
+ "serde_json",
+ "time",
+]
 
 [[package]]
 name = "semver"

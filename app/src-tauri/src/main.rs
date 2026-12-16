@@ -597,6 +597,7 @@ fn main() -> std::process::ExitCode {
             models::stop_model,
             privacy::set_api_key,
             privacy::test_endpoint,
+            privacy::interpret_query,
             privacy::get_egress,
             privacy::set_credential,
             privacy::set_egress,

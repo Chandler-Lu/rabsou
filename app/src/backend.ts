@@ -19,6 +19,9 @@ export type ModelPreferences = { model: Model, download: boolean }
 export type Models = { preferences: ModelPreferences, ready: boolean[], assets: { name: string, size: number }[][] }
 export type ModelProgress = { name: string, done: number, total: number }
 export type Mode = 'off' | 'manual' | 'auto'
+export type NaturalPlan = {
+  text: string, exts: string[], mtimeFrom: string | null, mtimeTo: string | null, nameOnly: boolean
+}
 export type ApiKind = 'chat' | 'embedding' | 'vision'
 export type ApiSpec = { model: string, endpoint: string }
 export type ApiCheck = { elapsedMs: number, dimensions: number | null }
@@ -140,6 +143,7 @@ export const backend = {
   },
   setApiKey: (kind: 'chat' | 'embedding', spec: ApiSpec, key: string | null) =>
     core().invoke<void>('set_api_key', { kind, spec, key }),
+  interpret: (question: string, today: string) => core().invoke<NaturalPlan>('interpret_query', { question, today }),
   testApi: (kind: ApiKind) => core().invoke<ApiCheck>('test_endpoint', { kind }),
   privacy: () => core().invoke<Privacy>('get_egress'),
   credential: (policy: Privacy['policy'], whole: boolean, value: { key: string, secret: string } | null) =>

@@ -4,6 +4,12 @@ import { app, productName } from '../src-tauri/tauri.conf.json'
 export const appName = app.windows[0].title
 export const product = productName
 
+export const naturalText = {
+  run: '智能找文件', hint: '只向对话模型发送问题和日期。普通搜索在本机完成。',
+  pending: '转换中…', undo: '撤销转换', applied: '已转换为可编辑的检索条件',
+  fallback: '已按原句进行关键词检索', failed: '无法连接对话模型', settings: '模型设置', dismiss: '收起提示',
+}
+
 export const regexHelp = {
   hint: '正则中的 . 默认不匹配换行。在开头加 (?s) 可以跨行匹配。',
   sameLine: '默认情况下，.* 不跨行，两个词需要按输入顺序出现在同一行。',
@@ -207,7 +213,7 @@ export const privacyText = {
   inherit: '跟随全局', trusted: '可信地址', trustHint: '每行一个地址，只填协议、主机和端口。本机和可信地址始终允许发送，即使已关闭外发。',
   noRecords: '暂无外发记录', more: '加载更早的记录', error: '无法读取外发设置，请重新打开', failed: '无法完成操作，请重试',
   success: '成功', failure: '未成功', confirm: '确认发送内容', deny: '不发送', allow: '仅允许这一次',
-  purpose: { pdf: '整份 PDF 解析', ocr: '文字识别', chat: '问答', embedding: '全文向量化' },
+  purpose: { pdf: '整份 PDF 解析', ocr: '文字识别', chat: '对话模型', embedding: '全文向量化' },
   embedding: '向量服务会收到文件夹中的全文。请核对目标地址。',
   counts: (pages: number, chars: number) => pages ? pages + ' 页' : chars + ' 字',
   pages: (pages: number[]) => '第 ' + pages.map(n => n + 1).join('、') + ' 页',
