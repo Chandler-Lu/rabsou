@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 一次查询的核对、排序和按需摘要共用同一份文件清单与编译后的查询。
+use super::{Hit, SearchRequest, Session};
+use search::{Flags, Progress, Query};
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
+
+#[derive(Serialize)]
+#[serde(
+    tag = "event",
+    content = "data",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SearchEvent {
+    Started {
+        candidates: usize,
+    },
+    Batch {
+        hits: Vec<Hit>,
+        verified: usize,
+    },
+    Done {
+        total: usize,
+        elapsed_ms: u64,
+        order: Vec<i64>,
+        scores: Vec<f64>,
+    },
+    Failed {
+        code: &'static str,
+        message: &'static str,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Snippet {
+    pub file_id: i64,
+    pub text: String,
+    pub marks: Vec<(usize, usize)>,
+}
+
+#[derive(Default)]
+pub(super) struct Active {
+    id: u64,
+    stop: AtomicBool,
+    query: OnceLock<Query>,
+    // 只能读取该查询已经返回的文件，值表示正文是否命中。
+    sent: Mutex<HashMap<i64, bool>>,
+    pub(super) hits: OnceLock<Vec<search::Hit>>,
+}
+
+impl Active {
+    fn cancelled(&self) -> bool {
+        self.stop.load(Ordering::Relaxed)
+    }
+}
+
+impl SearchRequest {
+    fn compile(&self) -> Result<Query, &'static str> {
+        let flags = Flags {
+            regex: self.regex,
+            case: self.case_sensitive,
+            word: self.word,
+            name_only: self.name_only,
+        };
+        search::parse(&self.text, flags).map_err(|reason| {
+            if flags.regex && reason.contains("匹配空内容") {
+                "表达式可以匹配空内容，请写得更具体"
+            } else if flags.regex {
+                "正则表达式有误，请检查括号和转义符"
+            } else {
+                "请至少输入一个不带排除符的关键词"
+            }
+        })
+    }
+}
+
+impl Session {
+    pub(super) fn current(&self, id: u64) -> Result<Arc<Active>, &'static str> {
+        self.active
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|q| q.id == id && !q.cancelled())
+            .cloned()
+            .ok_or("查询已更新，请重新搜索")
+    }
+
+    // 取消命令有时先于排队中的检索到达，保留编号以防旧任务重新启动。
+    pub fn cancel(&self, id: u64) {
+        let mut active = self.active.lock().unwrap();
+        if let Some(previous) = active.as_ref() {
+            if previous.id > id {
+                return;
+            }
+            previous.stop.store(true, Ordering::Relaxed);
+        }
+        *active = Some(Arc::new(Active {
+            id,
+            stop: AtomicBool::new(true),
+            ..Default::default()
+        }));
+    }
+
+    fn start(&self, id: u64) -> Option<Arc<Active>> {
+        let mut active = self.active.lock().unwrap();
+        if let Some(previous) = active.as_ref() {
+            if previous.id > id || (previous.id == id && previous.cancelled()) {
+                return None;
+            }
+            previous.stop.store(true, Ordering::Relaxed);
+        }
+        let next = Arc::new(Active {
+            id,
+            ..Default::default()
+        });
+        *active = Some(next.clone());
+        Some(next)
+    }
+
+    fn hit(&self, found: search::Hit) -> Option<Hit> {
+        let file = indexer::find_file(&self.files, found.id)?;
+        Some(Hit {
+            file_id: file.id,
+            name: file.name.clone(),
+            dir: file
+                .path
+                .parent()
+                .unwrap_or_else(|| Path::new(""))
+                .to_string_lossy()
+                .into_owned(),
+            ext: file.ext.clone(),
+            size: file.size,
+            mtime: file.mtime,
+            count: found.count,
+            name_hit: found.name_hit,
+            offline: !file.path.is_file(),
+            score: found.score,
+        })
+    }
+
+    pub fn stream(&self, req: &SearchRequest, mut send: impl FnMut(SearchEvent) -> bool) {
+        let start = Instant::now();
+        let Some(current) = self.start(req.query_id) else {
+            return;
+        };
+        let query = match req.compile() {
+            Ok(query) => current.query.get_or_init(|| query),
+            Err(message) => {
+                if !current.cancelled() {
+                    send(SearchEvent::Failed {
+                        code: "invalid_query",
+                        message,
+                    });
+                }
+                return;
+            }
+        };
+        if current.cancelled() {
+            return;
+        }
+        let files = req.filter.select(&self.files);
+        let results = self
+            .engine
+            .stream_files(query, &files, &current.stop, |event| {
+                let message = match event {
+                    Progress::Started { candidates } => SearchEvent::Started { candidates },
+                    Progress::Batch { hits, verified } => {
+                        let hits: Vec<_> = hits
+                            .into_iter()
+                            .map(|h| self.hit(h).expect("当前快照包含命中文件"))
+                            .collect();
+                        current
+                            .sent
+                            .lock()
+                            .unwrap()
+                            .extend(hits.iter().map(|h| (h.file_id, h.count > 0)));
+                        SearchEvent::Batch { hits, verified }
+                    }
+                };
+                !current.cancelled() && send(message)
+            });
+        if current.cancelled() {
+            return;
+        }
+        let rows = results.and_then(|hits| indexer::sort_hits(&self.files, &hits, req.order));
+        if current.cancelled() {
+            return;
+        }
+        let Ok(rows) = rows else {
+            self.cancel(req.query_id);
+            send(SearchEvent::Failed {
+                code: "read_error",
+                message: "读取原文失败，请重新建立索引",
+            });
+            return;
+        };
+        let hits = current
+            .hits
+            .get_or_init(|| rows.into_iter().map(|(_, hit)| hit).collect());
+        let (order, scores) = hits.iter().map(|hit| (hit.id, hit.score)).unzip();
+        if !current.cancelled()
+            && !send(SearchEvent::Done {
+                total: hits.len(),
+                elapsed_ms: start.elapsed().as_millis() as u64,
+                order,
+                scores,
+            })
+        {
+            self.cancel(req.query_id);
+        }
+    }
+
+    pub fn snippets(&self, id: u64, files: &[i64]) -> Result<Vec<Snippet>, &'static str> {
+        let active = self.current(id)?;
+        let query = active.query.get().ok_or("搜索尚未开始")?;
+        let mut output = Vec::new();
+        for &file_id in files {
+            if active.cancelled() {
+                return Err("查询已更新");
+            }
+            let has_body = *active
+                .sent
+                .lock()
+                .unwrap()
+                .get(&file_id)
+                .ok_or("该文件不在结果中")?;
+            let file = indexer::find_file(&self.files, file_id).ok_or("文件已更新")?;
+            let item = if has_body {
+                self.engine
+                    .snippet(query, file.text_id.ok_or("没有正文")?)
+                    .map_err(|_| "读取摘要失败")?
+            } else {
+                query.name_snippet(&file.name)
+            };
+            output.push(Snippet {
+                file_id,
+                text: item.text,
+                marks: item.marks,
+            });
+        }
+        if active.cancelled() {
+            return Err("查询已更新");
+        }
+        Ok(output)
+    }
+
+    /// 验证程序使用同一事件流，按最终编号收集结果。
+    pub fn search(&self, req: &SearchRequest) -> Result<Vec<Hit>, &'static str> {
+        let mut pending = HashMap::new();
+        let mut result = Ok(Vec::new());
+        self.stream(req, |event| {
+            match event {
+                SearchEvent::Started { .. } => {}
+                SearchEvent::Batch { hits, .. } => {
+                    pending.extend(hits.into_iter().map(|h| (h.file_id, h)))
+                }
+                SearchEvent::Failed { message, .. } => result = Err(message),
+                SearchEvent::Done { order, scores, .. } => {
+                    result = order
+                        .into_iter()
+                        .zip(scores)
+                        .map(|(id, score)| {
+                            let mut hit = pending.remove(&id).ok_or("结果缺失")?;
+                            hit.score = score;
+                            Ok(hit)
+                        })
+                        .collect();
+                }
+            }
+            true
+        });
+        result
+    }
+}

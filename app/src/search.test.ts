@@ -215,3 +215,78 @@ test('排序失败保留原结果，过期排序不会覆盖新查询', async ()
   expect(state.order.value.sort).toBe('default')
   expect(state.problem.value).toBe('')
 })
+
+test('改词、清空和退出立即取消在途任务，不等待下一次防抖', async () => {
+  const state = setup()
+  const requests = vi.spyOn(backend, 'search').mockResolvedValue()
+  const cancel = vi.spyOn(backend, 'cancel').mockResolvedValue()
+  state.query.value = '甲'
+  await vi.advanceTimersByTimeAsync(150)
+  const [first, send] = requests.mock.calls[0]
+  send({ event: 'started', data: { candidates: 1000 } })
+  send({ event: 'batch', data: { hits: [], verified: 50 } })
+  expect([state.candidates.value, state.verified.value]).toEqual([1000, 50])
+  state.query.value = '乙'
+  expect(cancel).toHaveBeenCalledWith(first.queryId)
+  expect(requests).toHaveBeenCalledOnce()
+  send({ event: 'failed', data: { code: 'read_error', message: '读取失败' } })
+  expect(state.problem.value).toBe('')
+  expect(state.candidates.value).toBeUndefined()
+  expect(state.verified.value).toBe(0)
+  state.query.value = '丙'
+  await vi.advanceTimersByTimeAsync(150)
+  state.query.value = ''
+  expect(cancel).toHaveBeenLastCalledWith(requests.mock.calls[1][0].queryId)
+  state.query.value = '丁'
+  await vi.advanceTimersByTimeAsync(150)
+  scope.stop()
+  expect(cancel).toHaveBeenLastCalledWith(requests.mock.calls[2][0].queryId)
+  expect(cancel).toHaveBeenCalledTimes(3)
+})
+
+test('失败事件终止搜索，后续迟到的完成消息无效', async () => {
+  const state = setup()
+  const requests = vi.spyOn(backend, 'search').mockResolvedValue()
+  vi.spyOn(backend, 'cancel').mockResolvedValue()
+  state.query.value = '资料'
+  await vi.advanceTimersByTimeAsync(150)
+  const send = requests.mock.calls[0][1]
+  send({ event: 'failed', data: { code: 'read_error', message: '读取失败' } })
+  send({ event: 'done', data: { total: 0, order: [], scores: [], elapsedMs: 2 } })
+  expect(state.pending.value).toBe(false)
+  expect(state.elapsed.value).toBeUndefined()
+  expect(state.problem.value).toBe('读取失败')
+})
+
+test('同一屏只取缺失的摘要，快速滚动跳过中间屏，换词后丢弃旧摘要', async () => {
+  const state = setup()
+  const requests = vi.spyOn(backend, 'search').mockResolvedValue()
+  const snippet = { fileId: 1, text: '示例', marks: [] }
+  function deferred() {
+    let resolve!: (rows: typeof snippet[]) => void
+    const promise = new Promise<typeof snippet[]>(done => { resolve = done })
+    return { promise, resolve }
+  }
+  const first = deferred()
+  const slow = deferred()
+  const read = vi.spyOn(backend, 'snippets')
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce([{ ...snippet, fileId: 4 }])
+    .mockReturnValueOnce(slow.promise)
+  state.query.value = '示例'
+  await vi.advanceTimersByTimeAsync(150)
+  const id = requests.mock.calls[0][0].queryId
+  const task = state.loadVisible([1])
+  void state.loadVisible([2, 3])
+  void state.loadVisible([1, 4])
+  first.resolve([snippet])
+  await task
+  expect(read.mock.calls).toEqual([[id, [1]], [id, [4]]])
+  expect(state.snippets.size).toBe(2)
+  const next = state.loadVisible([4, 5])
+  expect(read).toHaveBeenLastCalledWith(id, [5])
+  state.query.value = '新内容'
+  slow.resolve([{ ...snippet, fileId: 5 }])
+  await next
+  expect(state.snippets.size).toBe(0)
+})

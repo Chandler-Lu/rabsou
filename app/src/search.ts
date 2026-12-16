@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { computed, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
-import { backend, type Hit, type SortOrder, type Status } from './backend'
+import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, triggerRef, watch } from 'vue'
+import { backend, type Hit, type Snippet, type SortOrder, type Status } from './backend'
 
 export function useSearch() {
   const status = shallowRef<Status>()
@@ -14,8 +14,20 @@ export function useSearch() {
   const elapsed = ref<number>()
   const problem = ref('')
   const pending = ref(false)
-  const selected = ref(0)
-  let sequence = 0
+  const candidates = ref<number>()
+  const verified = ref(0)
+  const position = ref(0)
+  let chosen = false
+  const selected = computed({
+    get: () => position.value,
+    set: (i: number) => { position.value = i; chosen = true },
+  })
+  // 窗口重新加载时仍能区分后台尚未结束的旧请求。
+  let sequence = Date.now() * 1000
+  let issued: number | undefined
+  const snippets = shallowReactive(new Map<number, Snippet>())
+  let visible: number[] = []
+  let loading = false
   let timer: ReturnType<typeof setTimeout>
 
   // 仅给两个普通词用 .* 连接的表达式提供建议，避免改写转义、分组或已有的模式开关。
@@ -28,9 +40,35 @@ export function useSearch() {
     return { ordered, either: left === right ? '' : ordered + '|' + right + '.*' + left }
   })
 
+  // 只保留一组在途请求。快速滚动时直接跳到最后一屏。
+  async function loadVisible(ids: number[]) {
+    visible = ids
+    if (loading || issued == null) return
+    const missing = ids.filter(id => !snippets.has(id))
+    if (!missing.length) return
+    const queryId = issued
+    loading = true
+    try {
+      const batch = await backend.snippets(queryId, missing)
+      if (sequence !== queryId) return
+      for (const item of batch) snippets.set(item.fileId, item)
+      if (snippets.size > 160) {
+        const keep = new Set(visible)
+        for (const id of snippets.keys()) if (!keep.has(id)) snippets.delete(id)
+      }
+    } catch {
+      // 索引切换或旧查询被取消时，保留已收到的文件行。
+    } finally {
+      if (sequence === queryId) {
+        loading = false
+        if (visible !== ids) void loadVisible(visible)
+      }
+    }
+  }
+
   // 批次只追加。完成时按编号一次重排，分数与最终编号一一对应。
   function applyOrder(ids: number[], scores?: number[]) {
-    const current = hits.value[selected.value]?.fileId
+    const current = chosen || !scores ? hits.value[selected.value]?.fileId : undefined
     const byId = new Map(hits.value.map(hit => [hit.fileId, hit]))
     const rows = ids.map((id, i) => {
       const hit = byId.get(id)
@@ -39,7 +77,7 @@ export function useSearch() {
     })
     hits.value = rows
     if (scores) bestScore.value = scores.reduce((best, score) => Math.max(best, score), 0)
-    selected.value = current == null ? 0 : Math.max(0, ids.indexOf(current))
+    position.value = current == null ? 0 : Math.max(0, ids.indexOf(current))
   }
 
   async function reorder(next: SortOrder) {
@@ -62,6 +100,13 @@ export function useSearch() {
   function cancel() {
     clearTimeout(timer)
     sequence++
+    if (issued != null) void backend.cancel(issued).catch(() => {})
+    issued = undefined
+    visible = []
+    loading = false
+    snippets.clear()
+    candidates.value = undefined
+    verified.value = 0
     sorting.value = false
     pending.value = false
   }
@@ -70,7 +115,8 @@ export function useSearch() {
     cancel()
     if (composing.value) return
     const text = options.regex ? query.value : query.value.trim()
-    selected.value = 0
+    chosen = false
+    position.value = 0
     bestScore.value = 0
     hits.value = []
     elapsed.value = undefined
@@ -80,10 +126,22 @@ export function useSearch() {
     pending.value = true
     timer = setTimeout(async () => {
       try {
+        issued = queryId
         await backend.search({ ...options, ...order.value, text, queryId }, message => {
-          if (sequence !== queryId) return
-          if (message.event === 'batch') hits.value = [...hits.value, ...message.data.hits]
-          else {
+          if (sequence !== queryId || !pending.value) return
+          if (message.event === 'started') {
+            candidates.value = message.data.candidates
+          } else if (message.event === 'batch') {
+            verified.value = message.data.verified
+            if (message.data.hits.length) {
+              hits.value.push(...message.data.hits)
+              triggerRef(hits)
+            }
+          } else if (message.event === 'failed') {
+            cancel()
+            hits.value = []
+            problem.value = message.data.message
+          } else {
             applyOrder(message.data.order, message.data.scores)
             elapsed.value = message.data.elapsedMs
             pending.value = false
@@ -91,8 +149,8 @@ export function useSearch() {
         })
       } catch (error) {
         if (sequence !== queryId) return
+        cancel()
         hits.value = []
-        pending.value = false
         problem.value = typeof error === 'string' ? error : '搜索失败，请重试'
       }
     }, 150)
@@ -100,5 +158,8 @@ export function useSearch() {
 
   watch([query, options, status, composing], schedule, { flush: 'sync' })
   onScopeDispose(cancel)
-  return { status, query, composing, options, hits, elapsed, problem, pending, selected, order, sorting, reorder, bestScore, crossLine }
+  return {
+    status, query, composing, options, hits, elapsed, problem, pending, selected,
+    order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+  }
 }

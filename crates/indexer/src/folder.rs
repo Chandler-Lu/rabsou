@@ -77,6 +77,19 @@ pub struct FileFilter {
 }
 
 impl FileFilter {
+    pub fn select<'a>(&self, files: &'a [FileRecord]) -> Vec<search::FileRef<'a>> {
+        files
+            .iter()
+            .filter(|f| self.accepts(f))
+            .map(|f| search::FileRef {
+                id: f.id,
+                name: &f.name,
+                text_id: f.text_id,
+                mtime: f.mtime,
+            })
+            .collect()
+    }
+
     fn accepts(&self, f: &FileRecord) -> bool {
         (self.root_ids.is_empty() || self.root_ids.contains(&f.root))
             && (self.exts.is_empty() || self.exts.iter().any(|e| f.ext.eq_ignore_ascii_case(e)))
@@ -102,16 +115,7 @@ pub fn search_files<'a>(
     filter: &FileFilter,
     order: search::SortOrder,
 ) -> Result<Vec<(&'a FileRecord, search::Hit)>> {
-    let selected = files
-        .iter()
-        .filter(|f| filter.accepts(f))
-        .map(|f| search::FileRef {
-            id: f.id,
-            name: &f.name,
-            text_id: f.text_id,
-            mtime: f.mtime,
-        })
-        .collect::<Vec<_>>();
+    let selected = filter.select(files);
     let hits = engine.matching_files(query, &selected)?;
     sort_hits(files, &hits, order)
 }

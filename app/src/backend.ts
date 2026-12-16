@@ -37,9 +37,13 @@ export type Request = SortOrder & {
   nameOnly: boolean
 }
 
+export type Snippet = { fileId: number, text: string, marks: [number, number][] }
+
 export type SearchEvent =
+  | { event: 'started', data: { candidates: number } }
   | { event: 'batch', data: { hits: Hit[], verified: number } }
   | { event: 'done', data: { total: number, elapsedMs: number, order: number[], scores: number[] } }
+  | { event: 'failed', data: { code: string, message: string } }
 
 interface Channel<T> {
   onmessage: (event: T) => void
@@ -73,6 +77,9 @@ export const backend = {
     return core().invoke<void>('index_status', { onEvent })
   },
   open: (fileId: number, generation: number) => core().invoke<void>('open_file', { fileId, generation }),
+  cancel: async (queryId: number) => core().invoke<void>('cancel_search', { queryId }),
+  snippets: async (queryId: number, fileIds: number[]) =>
+    core().invoke<Snippet[]>('snippets', { queryId, fileIds }),
   reorder: (queryId: number, generation: number, order: SortOrder) =>
     core().invoke<number[]>('sort_results', { queryId, generation, order }),
   search(req: Request, receive: Channel<SearchEvent>['onmessage']) {

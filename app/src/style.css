@@ -55,8 +55,8 @@ progress { margin-bottom: 24px; accent-color: var(--green); }
 .ordering svg { width: 15px; }
 .ordering .ascending { transform: scaleY(-1); }
 .summary [role=alert] { color: #90450e; }
-.scroll { overflow-y: auto; }
-.result { width: 100%; display: grid; grid-template-columns: 29px minmax(0,1fr) 115px 88px; align-items: center; gap: 17px; padding: 15px 28px; border-bottom: 1px solid #e7efec; text-align: left; }
+.scroll { overflow-y: auto; overflow-anchor: none; }
+.result { height: var(--row-height); width: 100%; display: grid; grid-template-columns: 29px minmax(0,1fr) 115px 88px; align-items: center; gap: 17px; padding: 11px 28px; border-bottom: 1px solid #e7efec; text-align: left; }
 .result:hover { background: var(--mist); }
 .result.current { background: #eaf6f2; box-shadow: inset 3px 0 var(--green); }
 .result:focus-visible { outline-offset: -3px; }
@@ -72,6 +72,8 @@ progress { margin-bottom: 24px; accent-color: var(--green); }
 .details .filename span { flex: none; color: var(--green); font-size: 11px; padding: 0 5px; border-radius: 4px; background: #dcefe9; }
 .details strong { font-weight: 580; font-size: 15px; }
 .details span { color: var(--muted); font-size: 12px; }
+.details .snippet { color: #344f50; font-size: 13px; }
+mark { color: #704312; background: #ffedaf; border-radius: 2px; }
 .meta,.rank { text-align: right; }
 .rank strong { color: var(--green); }
 footer { border-top: 1px solid var(--line); color: var(--muted); background: var(--mist); padding: 10px 28px; gap: 19px; font-size: 12px; }

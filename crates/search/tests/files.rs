@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 手写文件级标准答案，同时核对正文次数和名称标记。
 use anyhow::Result;
-use search::{Engine, FileRef, Flags, Input, parse};
+use search::{Engine, FileRef, Flags, Input, Progress, parse};
+use std::sync::atomic::AtomicBool;
 
 fn file(id: i64, name: &str, text_id: Option<i64>) -> FileRef<'_> {
     FileRef {
@@ -22,6 +23,11 @@ fn check(
     let q = parse(text, flags).unwrap();
     let indexed = engine.search_files(&q, files)?;
     assert_eq!(indexed, engine.full_scan_files(&q, files)?);
+    let mut streamed = engine.stream_files(&q, files, &AtomicBool::new(false), |_| true)?;
+    let mut by_id = indexed.clone();
+    streamed.sort_by_key(|h| h.id);
+    by_id.sort_by_key(|h| h.id);
+    assert_eq!(streamed, by_id);
     let mut rows: Vec<_> = indexed
         .into_iter()
         .map(|h| (h.id, h.count, h.name_hit))
@@ -309,5 +315,120 @@ fn scores_use_the_filtered_file_population_including_copies_and_empty_records() 
     assert_eq!(names.len(), 1);
     assert!((names[0].score - 1.5 * (1.0_f64 + 0.5 / 1.5).ln()).abs() < 1e-12);
     assert!(engine.search_files(&q, &[])?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn streaming_counts_rejections_and_splits_copies_before_scoring() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let engine = Engine::build(
+        tmp.path(),
+        [Input::plain("资料 资料"), Input::plain("资料 草案")],
+    )?;
+    let files = (1..=124)
+        .map(|id| file(id, "报告", Some(if id == 1 { 2 } else { 1 })))
+        .collect::<Vec<_>>();
+    let q = parse("资料 -草案", Flags::default()).unwrap();
+    let mut started = false;
+    let mut verified = 0;
+    let mut ids = Vec::new();
+    let mut batches = Vec::new();
+    let mut rows = engine.stream_files(&q, &files, &AtomicBool::new(false), |event| {
+        match event {
+            Progress::Started { candidates } => {
+                assert_eq!(candidates, 124);
+                assert!(!started);
+                started = true;
+            }
+            Progress::Batch {
+                hits,
+                verified: count,
+            } => {
+                assert!(started && count >= verified && count <= 124);
+                verified = count;
+                batches.push(hits.len());
+                for hit in hits {
+                    assert!(hit.score == 0.0 && hit.count == 2 && !hit.name_hit);
+                    ids.push(hit.id);
+                }
+            }
+        }
+        true
+    })?;
+    assert_eq!(batches, [50, 50, 23]);
+    ids.sort_unstable();
+    assert_eq!(ids, (2..=124).collect::<Vec<_>>());
+    rows.sort_by_key(|h| h.id);
+    assert_eq!(rows, engine.full_scan_files(&q, &files)?);
+    let mut sent = 0;
+    let cancelled = AtomicBool::new(false);
+    let partial = engine.stream_files(&q, &files, &cancelled, |event| {
+        sent += 1;
+        matches!(event, Progress::Started { .. })
+    })?;
+    assert!(partial.is_empty() && sent == 2);
+    assert!(
+        engine
+            .stream_files(&q, &files, &cancelled, |_| panic!("已取消"))?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[test]
+fn snippets_use_utf16_after_clipping_and_match_the_full_document() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let long = format!("{}😀项目{}", "甲".repeat(100), "乙".repeat(120));
+    let engine = Engine::build(
+        tmp.path(),
+        [
+            "😀项目\n预算中😀",
+            "reset 使用set命令，set_x",
+            &long,
+            "😀项目预算",
+            "开头\n第二段",
+        ]
+        .into_iter()
+        .map(Input::plain),
+    )?;
+    let flags = Flags::default();
+    let regex = Flags {
+        regex: true,
+        ..flags
+    };
+    let marked = |id, text: &str, flags| engine.snippet(&parse(text, flags).unwrap(), id).unwrap();
+    let item = marked(1, "(?s)项目.*预算", regex);
+    assert_eq!(item.text, "😀项目 预算中😀");
+    assert_eq!(item.marks, [(2, 7)]);
+    assert_eq!(marked(1, "项目.*预算", regex).text, "");
+    assert_eq!(
+        marked(
+            2,
+            "set",
+            Flags {
+                word: true,
+                ..flags
+            }
+        )
+        .marks,
+        [(8, 11)]
+    );
+    let item = marked(3, "项目", flags);
+    assert!(item.text.starts_with('…') && item.text.ends_with('…'));
+    assert_eq!(item.text.chars().count(), 98);
+    assert_eq!(item.marks, [(18, 20)]);
+    assert_eq!(marked(3, "项目乙+", regex).marks, [(18, 98)]);
+    assert_eq!(marked(4, "项目 OR 目预", flags).marks, [(2, 5)]);
+    assert_eq!(marked(5, "^第二段$", regex).marks, [(3, 6)]);
+    let q = parse(
+        "*.txt",
+        Flags {
+            name_only: true,
+            ..flags
+        },
+    )
+    .unwrap();
+    assert_eq!(q.name_snippet("😀文件.txt").marks, [(0, 8)]);
+    assert!(engine.snippet(&q, 1).is_err());
     Ok(())
 }

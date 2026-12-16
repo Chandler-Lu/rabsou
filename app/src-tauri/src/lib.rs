@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
-use search::{Engine, Flags, SortOrder};
+use search::{Engine, SortOrder};
+mod stream;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use stream::Active;
+pub use stream::{SearchEvent, Snippet};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,13 +59,8 @@ pub struct Hit {
     pub score: f64,
 }
 
-struct RankedQuery {
-    query_id: u64,
-    hits: Arc<[search::Hit]>,
-}
-
 pub struct Session {
-    ranking: Mutex<Option<RankedQuery>>,
+    active: Mutex<Option<Arc<Active>>>,
     pub status: Status,
     engine: Engine,
     files: Vec<FileRecord>,
@@ -122,7 +120,7 @@ impl Session {
             failed,
         };
         Ok(Self {
-            ranking: Mutex::default(),
+            active: Mutex::default(),
             status,
             files,
             engine,
@@ -141,77 +139,10 @@ impl Session {
         }
     }
 
-    pub fn search(&self, request: &SearchRequest) -> Result<Vec<Hit>, &'static str> {
-        let flags = Flags {
-            regex: request.regex,
-            case: request.case_sensitive,
-            word: request.word,
-            name_only: request.name_only,
-        };
-        let query = search::parse(&request.text, flags).map_err(|reason| {
-            if flags.regex && reason.contains("匹配空内容") {
-                "表达式可以匹配空内容，请写得更具体"
-            } else if flags.regex {
-                "正则表达式有误，请检查括号和转义符"
-            } else {
-                "请至少输入一个不带排除符的关键词"
-            }
-        })?;
-        let matches = indexer::search_files(
-            &self.engine,
-            &query,
-            &self.files,
-            &request.filter,
-            request.order,
-        )
-        .map_err(|_| "读取原文失败，请重新建立索引")?;
-        // 仅保存当前快照下最近一次查询的数字结果。较慢的旧查询不得覆盖新查询。
-        let ranked = RankedQuery {
-            query_id: request.query_id,
-            hits: matches.iter().map(|(_, hit)| *hit).collect(),
-        };
-        {
-            let mut latest = self.ranking.lock().map_err(|_| "无法保存排序结果")?;
-            if latest
-                .as_ref()
-                .is_none_or(|prev| prev.query_id <= ranked.query_id)
-            {
-                *latest = Some(ranked);
-            }
-        }
-        let mut hits = Vec::with_capacity(matches.len());
-        for (file, found) in matches {
-            hits.push(Hit {
-                file_id: file.id,
-                name: file.name.clone(),
-                dir: file
-                    .path
-                    .parent()
-                    .unwrap_or_else(|| Path::new(""))
-                    .to_string_lossy()
-                    .into_owned(),
-                ext: file.ext.clone(),
-                size: file.size,
-                mtime: file.mtime,
-                count: found.count,
-                name_hit: found.name_hit,
-                offline: !file.path.is_file(),
-                score: found.score,
-            });
-        }
-        Ok(hits)
-    }
-
     pub fn reorder(&self, query_id: u64, order: SortOrder) -> Result<Vec<i64>, &'static str> {
-        let hits = self
-            .ranking
-            .lock()
-            .map_err(|_| "无法读取排序结果")?
-            .as_ref()
-            .filter(|q| q.query_id == query_id)
-            .map(|q| Arc::clone(&q.hits))
-            .ok_or("查询已更新，请重新搜索")?;
-        let rows = indexer::sort_hits(&self.files, &hits, order).map_err(|_| "文件清单已更新")?;
+        let current = self.current(query_id)?;
+        let hits = current.hits.get().ok_or("搜索尚未完成")?;
+        let rows = indexer::sort_hits(&self.files, hits, order).map_err(|_| "文件清单已更新")?;
         Ok(rows.into_iter().map(|(_, hit)| hit.id).collect())
     }
 }
@@ -244,7 +175,7 @@ mod tests {
             });
         }
         Session {
-            ranking: Mutex::default(),
+            active: Mutex::default(),
             status: Status {
                 generation: 1,
                 folder: String::new(),
@@ -354,5 +285,108 @@ mod tests {
         assert_eq!(session.reorder(8, req.order).unwrap(), [2, 1]);
         req.order.sort = search::SortKey::Score;
         assert_eq!(session.reorder(8, req.order).unwrap(), [1, 2]);
+    }
+
+    fn request(query_id: u64) -> SearchRequest {
+        SearchRequest {
+            query_id,
+            text: "兔搜".into(),
+            regex: false,
+            case_sensitive: false,
+            word: false,
+            name_only: false,
+            filter: Default::default(),
+            order: Default::default(),
+        }
+    }
+
+    #[test]
+    fn snippets_are_bound_to_emitted_ids_and_not_to_original_paths() {
+        let session = fixture();
+        let mut events = vec![];
+        session.stream(&request(1), |message| {
+            let json = serde_json::to_value(&message).unwrap();
+            events.push(json["event"].as_str().unwrap().to_owned());
+            match message {
+                SearchEvent::Started { candidates } => {
+                    assert_eq!(candidates, 2);
+                    assert!(session.snippets(1, &[1]).is_err());
+                }
+                SearchEvent::Batch { hits, verified } => {
+                    assert_eq!(verified, 2);
+                    assert!(hits.iter().all(|h| h.score == 0.0));
+                    let rows = session.snippets(1, &[2, 1]).unwrap();
+                    assert_eq!(rows[0].file_id, 2);
+                    assert_eq!(rows[0].text, "兔搜 兔搜");
+                    assert_eq!(rows[0].marks, [(0, 2), (3, 5)]);
+                    assert_eq!(serde_json::to_value(&rows[0]).unwrap()["fileId"], 2);
+                    assert!(session.snippets(1, &[3]).is_err());
+                }
+                SearchEvent::Done { order, scores, .. } => {
+                    assert_eq!(order, [2, 1]);
+                    assert!(scores.iter().all(|&s| s > 0.0));
+                    assert!(json["data"]["elapsedMs"].is_number());
+                }
+                _ => panic!("意外失败"),
+            }
+            true
+        });
+        assert_eq!(events, ["started", "batch", "done"]);
+        let mut req = request(2);
+        req.name_only = true;
+        req.text = "0.pdf".into();
+        assert_eq!(session.search(&req).unwrap().len(), 1);
+        assert!(session.snippets(1, &[1]).is_err());
+        assert!(session.snippets(2, &[2]).is_err());
+        assert_eq!(session.snippets(2, &[1]).unwrap()[0].marks, [(0, 5)]);
+    }
+
+    #[test]
+    fn cancelled_jobs_cannot_finish_or_supersede_a_newer_query() {
+        let session = fixture();
+        session.cancel(1);
+        session.stream(&request(1), |_| panic!("已提前取消"));
+        let mut delivered = false;
+        session.stream(&request(2), |message| {
+            match message {
+                SearchEvent::Started { .. } => {}
+                SearchEvent::Batch { .. } => {
+                    delivered = true;
+                    session.cancel(2);
+                }
+                _ => panic!("取消后不应再发送消息"),
+            }
+            true
+        });
+        assert!(delivered);
+        assert!(session.snippets(2, &[1]).is_err());
+        assert!(session.reorder(2, Default::default()).is_err());
+        session.stream(&request(3), |message| {
+            match message {
+                SearchEvent::Started { .. } => {
+                    assert_eq!(session.search(&request(4)).unwrap().len(), 2)
+                }
+                _ => panic!("已被新查询替代"),
+            }
+            true
+        });
+        session.cancel(3);
+        assert_eq!(session.snippets(4, &[2]).unwrap().len(), 1);
+        let mut req = request(5);
+        req.regex = true;
+        req.text = "[".into();
+        let mut failed = false;
+        session.stream(&req, |message| {
+            assert!(matches!(
+                message,
+                SearchEvent::Failed {
+                    code: "invalid_query",
+                    ..
+                }
+            ));
+            failed = true;
+            true
+        });
+        assert!(failed);
     }
 }

@@ -2,8 +2,12 @@
 //! 按文件合并名称与正文命中。相同原文只核对一次，不同副本分别判定。
 mod query;
 mod rank;
+mod stream;
+pub use query::Snippet;
 use rank::Corpus;
 pub use rank::{Rank, SortKey, SortOrder};
+use std::sync::atomic::{AtomicBool, Ordering};
+pub use stream::Progress;
 
 pub use query::{Flags, Query, parse};
 pub use store::Input;
@@ -151,17 +155,31 @@ impl Engine {
 
     /// 交给持有文件大小和类型的上层按指定顺序排列，避免二次排序。
     pub fn matching_files(&self, query: &Query, files: &[FileRef<'_>]) -> Result<Vec<Hit>> {
+        let work = self.jobs(query, files, &AtomicBool::new(false))?;
+        self.verify(query, work, self.corpus(query, files))
+    }
+
+    fn jobs(
+        &self,
+        query: &Query,
+        files: &[FileRef<'_>],
+        cancelled: &AtomicBool,
+    ) -> Result<Vec<Job>> {
         let groups = if query.name_only {
             Vec::new()
         } else {
             query
                 .groups()
+                .take_while(|_| !cancelled.load(Ordering::Relaxed))
                 .map(|plan| self.index.ids(&plan))
                 .collect::<Result<Vec<_>>>()?
         };
         let mut by_text = HashMap::new();
         let mut work = Vec::<Job>::new();
         for file in files {
+            if cancelled.load(Ordering::Relaxed) {
+                return Ok(Vec::new());
+            }
             let text_id = if query.name_only { None } else { file.text_id };
             let terms = query.name_hits(file.name);
             if !query.satisfied(&terms, |i, _| {
@@ -173,7 +191,16 @@ impl Engine {
             if query.excluded(file.name) {
                 continue;
             }
-            let slot = *by_text.entry(text_id).or_insert_with(|| {
+            let Some(id) = text_id else {
+                work.push(Job {
+                    text_id: None,
+                    name_hit: terms.contains(&true),
+                    mtime: file.mtime,
+                    files: vec![Name { id: file.id, terms }],
+                });
+                continue;
+            };
+            let slot = *by_text.entry(id).or_insert_with(|| {
                 work.push(Job {
                     text_id,
                     files: Vec::new(),
@@ -188,7 +215,7 @@ impl Engine {
             job.files.push(Name { id: file.id, terms });
         }
         work.sort_unstable_by(|a, b| b.name_hit.cmp(&a.name_hit).then(b.mtime.cmp(&a.mtime)));
-        self.verify(query, work, self.corpus(query, files))
+        Ok(work)
     }
 
     /// 跳过索引并独立逐文件核对。即使多个副本共用一段正文，也逐个读取。
@@ -217,18 +244,41 @@ impl Engine {
 
     fn read_body(&self, id: i64, local: &mut Option<Reader>) -> Result<String> {
         ensure!(self.lengths.contains_key(&id), "候选编号不在原文库内");
-        // 同一快照只在读库时持锁，正则核对可以并行。
+        // 同一快照只在读库时持锁，解压和正则核对可以并行。
         if let Some(snapshot) = &self.snapshot {
-            snapshot
+            let encoded = snapshot
                 .lock()
                 .map_err(|_| anyhow::anyhow!("原文读取中断"))?
-                .body(id)
+                .encoded_body(id)?;
+            encoded.decode()
         } else {
             if local.is_none() {
                 *local = Some(Reader::open(&self.path)?);
             }
             local.as_ref().unwrap().body(id)
         }
+    }
+
+    fn verify_job(
+        &self,
+        query: &Query,
+        job: &Job,
+        local: &mut Option<Reader>,
+        stop: Option<&AtomicBool>,
+    ) -> Result<Option<(u32, Vec<usize>)>> {
+        let Some(id) = job.text_id else {
+            return Ok(Some((0, vec![0; job.files[0].terms.len()])));
+        };
+        let body = self.read_body(id, local)?;
+        Ok(query
+            .counts(&body, stop)
+            .map(|counts| (self.lengths[&id], counts)))
+    }
+
+    /// 只在可见行请求时读取同一快照的原文。
+    pub fn snippet(&self, query: &Query, text_id: i64) -> Result<Snippet> {
+        ensure!(!query.name_only, "仅文件名查询无需正文");
+        Ok(query.snippet(&self.read_body(text_id, &mut None)?, false))
     }
 
     fn verify(&self, query: &Query, jobs: Vec<Job>, corpus: Corpus) -> Result<Vec<Hit>> {
@@ -239,15 +289,9 @@ impl Engine {
                 let mut local = None;
                 let mut matches = Vec::new();
                 for job in chunk {
-                    let (length, counts) = if let Some(id) = job.text_id {
-                        let body = self.read_body(id, &mut local)?;
-                        if query.excluded(&body) {
-                            continue;
-                        }
-                        (self.lengths[&id], query.counts(&body))
-                    } else {
-                        // 仅文件名查询和没有正文的记录都不读取原文。
-                        (0, vec![0; job.files[0].terms.len()])
+                    let Some((length, counts)) = self.verify_job(query, &job, &mut local, None)?
+                    else {
+                        continue;
                     };
                     for name in job.files {
                         if query

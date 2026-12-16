@@ -104,14 +104,15 @@ impl Reader {
         let mut rows = stmt.query([id])?;
         let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         let data = row.get_ref(0)?.as_blob()?;
-        // 本库使用单帧压缩，按帧头的实际长度分配，避免每篇都预留 64 MB。
-        let size = zstd::zstd_safe::get_frame_content_size(data)
-            .ok()
-            .flatten()
-            .ok_or_else(|| anyhow::anyhow!("无效的原文压缩帧"))?;
-        ensure!(size <= MAX_TEXT_BYTES as u64, "原文解压长度超限");
-        let bytes = zstd::bulk::decompress(data, size as usize)?;
-        Ok(String::from_utf8(bytes)?)
+        decode(data)
+    }
+
+    /// 多个核对线程共用同一快照时，复制压缩帧后即可释放读锁。
+    pub fn encoded_body(&self, id: i64) -> Result<EncodedBody> {
+        Ok(self
+            .0
+            .prepare_cached("SELECT body FROM texts WHERE id=?1")?
+            .query_row([id], |row| Ok(EncodedBody(row.get(0)?)))?)
     }
 
     pub fn document(&self, id: i64) -> Result<CanonicalText> {
@@ -128,6 +129,25 @@ impl Reader {
             partial: flags & 1 != 0,
         })
     }
+}
+
+pub struct EncodedBody(Vec<u8>);
+
+impl EncodedBody {
+    pub fn decode(self) -> Result<String> {
+        decode(&self.0)
+    }
+}
+
+fn decode(data: &[u8]) -> Result<String> {
+    // 本库使用单帧压缩，按帧头的实际长度分配，避免每篇都预留 64 MB。
+    let size = zstd::zstd_safe::get_frame_content_size(data)
+        .ok()
+        .flatten()
+        .ok_or_else(|| anyhow::anyhow!("无效的原文压缩帧"))?;
+    ensure!(size <= MAX_TEXT_BYTES as u64, "原文解压长度超限");
+    let bytes = zstd::bulk::decompress(data, size as usize)?;
+    Ok(String::from_utf8(bytes)?)
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use rabsou::{Hit, SearchRequest, Session, Status};
+use rabsou::{SearchEvent, SearchRequest, Session, Snippet, Status};
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicBool, Ordering},
@@ -82,7 +82,9 @@ fn publish(
     let session = Session::open(dir, generation, offline)?;
     let status = session.status.clone();
     let old = state.current.lock().unwrap().replace(Arc::new(session));
-    drop(old);
+    if let Some(old) = old {
+        old.cancel(u64::MAX);
+    }
     if let Some(channel) = state.updates.lock().unwrap().as_ref() {
         let _ = channel.send(Update::Ready(status));
     }
@@ -164,26 +166,6 @@ async fn remove_root(app: tauri::AppHandle, id: i64) -> Result<(), &'static str>
     .map_err(|_| "无法移除文件夹")?
 }
 
-#[derive(serde::Serialize)]
-#[serde(
-    tag = "event",
-    content = "data",
-    rename_all = "lowercase",
-    rename_all_fields = "camelCase"
-)]
-enum SearchEvent {
-    Batch {
-        hits: Vec<Hit>,
-        verified: usize,
-    },
-    Done {
-        total: usize,
-        elapsed_ms: u64,
-        order: Vec<i64>,
-        scores: Vec<f64>,
-    },
-}
-
 #[tauri::command]
 async fn search(
     state: State<'_, Desktop>,
@@ -192,38 +174,30 @@ async fn search(
 ) -> Result<(), &'static str> {
     let session = state.session()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let start = Instant::now();
-        let hits = session.search(&req)?;
-        let total = hits.len();
-        let order = hits.iter().map(|hit| hit.file_id).collect();
-        let scores = hits.iter().map(|hit| hit.score).collect();
-        let mut hits = hits.into_iter().map(|mut hit| {
-            hit.score = 0.0;
-            hit
-        });
-        loop {
-            let batch: Vec<_> = hits.by_ref().take(128).collect();
-            if batch.is_empty() {
-                break;
-            }
-            on_event
-                .send(SearchEvent::Batch {
-                    hits: batch,
-                    verified: total - hits.len(),
-                })
-                .map_err(|_| "搜索已中断")?;
-        }
-        on_event
-            .send(SearchEvent::Done {
-                total,
-                elapsed_ms: start.elapsed().as_millis() as u64,
-                order,
-                scores,
-            })
-            .map_err(|_| "搜索已中断")
+        session.stream(&req, |message| on_event.send(message).is_ok())
     })
     .await
-    .map_err(|_| "搜索任务异常退出")?
+    .map_err(|_| "搜索任务异常退出")?;
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_search(state: State<'_, Desktop>, query_id: u64) {
+    if let Ok(session) = state.session() {
+        session.cancel(query_id);
+    }
+}
+
+#[tauri::command]
+async fn snippets(
+    state: State<'_, Desktop>,
+    query_id: u64,
+    file_ids: Vec<i64>,
+) -> Result<Vec<Snippet>, &'static str> {
+    let session = state.session()?;
+    tauri::async_runtime::spawn_blocking(move || session.snippets(query_id, &file_ids))
+        .await
+        .map_err(|_| "读取摘要失败")?
 }
 
 #[tauri::command]
@@ -297,6 +271,8 @@ fn main() -> std::process::ExitCode {
             update_root,
             remove_root,
             search,
+            cancel_search,
+            snippets,
             sort_results,
             input_ready,
             open_file

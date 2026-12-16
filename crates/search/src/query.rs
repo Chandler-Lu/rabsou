@@ -4,6 +4,7 @@ use index::Plan;
 use regex::{Regex, RegexBuilder};
 use regex_syntax::hir::{Class, Hir, HirKind};
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use text::{fold, halfwidth, index_text, is_cjk, is_hspace};
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -314,25 +315,33 @@ impl Term {
         if !self.word {
             return self.re.is_match(t);
         }
-        self.whole_words(t).next().is_some()
+        self.ranges(t).next().is_some()
     }
 
     fn count(&self, t: &str) -> usize {
         if !self.word {
             return self.re.find_iter(t).count();
         }
-        self.whole_words(t).count()
+        self.ranges(t).count()
     }
 
-    fn whole_words<'a>(&'a self, t: &'a str) -> impl Iterator<Item = ()> + 'a {
+    fn ranges<'a>(&'a self, t: &'a str) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+        self.matches_until(t, None)
+    }
+
+    fn matches_until<'a>(
+        &'a self,
+        t: &'a str,
+        stop: Option<&'a AtomicBool>,
+    ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
         let mut at = 0;
         std::iter::from_fn(move || {
-            while at < t.len() {
+            while at < t.len() && !stop.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
                 let m = self.re.find_at(t, at)?;
-                if self.on_boundary(t, m.start(), m.end()) {
+                if !self.word || self.on_boundary(t, m.start(), m.end()) {
                     // 编译时已经拒绝所有可匹配空串的表达式。
                     at = m.end();
-                    return Some(());
+                    return Some(m.range());
                 }
                 at = next(t, m.start());
             }
@@ -353,7 +362,75 @@ fn next(t: &str, i: usize) -> usize {
         .map_or(t.len() + 1, |c| i + c.len_utf8())
 }
 
+#[derive(Debug, Default, PartialEq)]
+pub struct Snippet {
+    pub text: String,
+    /// 相对摘要的 UTF-16 码元，左闭右开。
+    pub marks: Vec<(usize, usize)>,
+}
+
 impl Query {
+    pub fn name_snippet(&self, name: &str) -> Snippet {
+        self.snippet(name, true)
+    }
+
+    pub(super) fn snippet(&self, source: &str, name: bool) -> Snippet {
+        let terms = || self.must.iter().flatten();
+        let Some(first) = terms()
+            .filter_map(|t| t.ranges(source).next())
+            .map(|r| r.start)
+            .min()
+        else {
+            return Snippet::default();
+        };
+        // 先在完整原文核对，再裁剪，保留全词边界、锚点和跨段正则的语义。
+        let (start, end) = if name {
+            (0, source.len())
+        } else {
+            let start = source[..first]
+                .char_indices()
+                .rev()
+                .nth(15)
+                .map_or(0, |(at, _)| at);
+            let end = source[start..]
+                .char_indices()
+                .nth(96)
+                .map_or(source.len(), |(at, _)| start + at);
+            (start, end)
+        };
+        let mut text = String::new();
+        if start > 0 {
+            text.push('…');
+        }
+
+        text.extend(
+            source[start..end]
+                .chars()
+                .map(|c| if c.is_whitespace() { ' ' } else { c }),
+        );
+        if end < source.len() {
+            text.push('…');
+        }
+        let mut ranges: Vec<_> = terms()
+            .flat_map(|t| t.ranges(source).take_while(|r| r.start < end))
+            .map(|r| (r.start, r.end.min(end)))
+            .collect();
+        ranges.sort_unstable();
+        let offset = |at| usize::from(start > 0) + source[start..at].encode_utf16().count();
+        let mut marks: Vec<(usize, usize)> = Vec::new();
+        for (a, b) in ranges {
+            let (a, b) = (offset(a), offset(b));
+            if let Some(last) = marks.last_mut()
+                && last.1 >= a
+            {
+                last.1 = last.1.max(b);
+            } else {
+                marks.push((a, b));
+            }
+        }
+        Snippet { text, marks }
+    }
+
     pub(crate) fn groups(&self) -> impl Iterator<Item = Plan> + '_ {
         self.must
             .iter()
@@ -376,12 +453,31 @@ impl Query {
             .collect()
     }
 
-    pub(crate) fn counts(&self, body: &str) -> Vec<usize> {
-        self.must
+    pub(crate) fn counts(&self, body: &str, stop: Option<&AtomicBool>) -> Option<Vec<usize>> {
+        // 单篇正文可能有大量命中，全词边界不合格时也要及时响应取消。
+        let Some(flag) = stop else {
+            return (!self.excluded(body)).then(|| {
+                self.must
+                    .iter()
+                    .flatten()
+                    .map(|term| term.count(body))
+                    .collect()
+            });
+        };
+        if self
+            .not
+            .iter()
+            .any(|term| term.matches_until(body, stop).next().is_some())
+        {
+            return None;
+        }
+        let counts = self
+            .must
             .iter()
             .flatten()
-            .map(|term| term.count(body))
-            .collect()
+            .map(|term| term.matches_until(body, stop).count())
+            .collect();
+        (!flag.load(Ordering::Relaxed)).then_some(counts)
     }
 
     /// 自测独立按组遍历两个字段，不走候选筛选、跨文件复用或扁平位置计算。

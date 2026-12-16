@@ -6,17 +6,21 @@ import folder from './folder.svg'
 import { appName, regexHelp } from './messages'
 import { backend, failureText, percent, sizeLabel, type Folder, type SortKey } from './backend'
 import { useSearch } from './search'
+import { useResultWindow } from './resultWindow'
+import SnippetText from './SnippetText.vue'
 import './style.css'
 
 const {
   status, query, composing, options, hits, elapsed, problem, pending, selected,
-  order, sorting, reorder, bestScore, crossLine,
+  order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
+const { viewport, windowRows, measure, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
+const progress = computed(() => candidates.value == null ? '正在搜索…' : `已核对 ${verified.value} / ${candidates.value}`)
 
 async function changeOrder(sort: SortKey, desc: boolean) {
   await reorder({ sort, desc })
   await nextTick()
-  document.querySelector('.result.current')?.scrollIntoView({ block: 'nearest' })
+  reveal()
 }
 
 function selectSort(event: Event) {
@@ -164,7 +168,7 @@ function keyboard(event: KeyboardEvent) {
     event.preventDefault()
     selected.value = Math.max(0, Math.min(hits.value.length - 1, selected.value + (event.key === 'ArrowDown' ? 1 : -1)))
     input.value?.focus()
-    void nextTick(() => document.querySelector('.current')?.scrollIntoView({ block: 'nearest' }))
+    reveal()
   }
 }
 
@@ -210,7 +214,8 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
     <aside v-if="status?.offline" role="status">{{ status.offline }} 个文件夹暂时无法读取，仍可检索上次保存的内容。</aside>
     <section v-if="hits.length" class="results" aria-label="搜索结果">
       <div class="summary" role="status">
-        找到 {{ hits.length }} 个文件 <span v-if="elapsed != null">用时 {{ elapsed }} 毫秒</span>
+        找到 {{ hits.length }} 个文件 <span v-if="pending">{{ progress }}</span>
+        <span v-else-if="elapsed != null">用时 {{ elapsed }} 毫秒</span>
         <span v-if="problem" role="alert">{{ problem }}</span>
         <div class="ordering">
           <select :value="order.sort" aria-label="排序方式" :disabled="pending || sorting || composing" @change="selectSort">
@@ -229,11 +234,20 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
           </button>
         </div>
       </div>
-      <div class="scroll">
-        <button v-for="(hit, i) of hits" :key="hit.fileId" class="result" :class="{ current: selected === i }"
-          :aria-current="selected === i" @click="open(i)" @focus="selected = i">
+      <div ref="viewport" class="scroll" :style="{ '--row-height': rowHeight + 'px' }" @scroll.passive="measure">
+        <div aria-hidden="true" :style="{ height: windowRows.before + 'px' }"></div>
+        <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
+          :class="{ current: selected === windowRows.start + i }" :aria-current="selected === windowRows.start + i"
+          @click="open(windowRows.start + i)" @focus="selected = windowRows.start + i">
           <svg class="file-icon" :class="hit.ext" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
-          <div class="details"><div class="filename"><strong>{{ hit.name }}</strong><span v-if="hit.nameHit">文件名命中</span></div><span :title="hit.dir">{{ hit.dir }}</span></div>
+          <div class="details">
+            <div class="filename">
+              <strong><SnippetText v-if="!hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /><template v-else>{{ hit.name }}</template></strong>
+              <span v-if="hit.nameHit">文件名命中</span>
+            </div>
+            <span class="snippet" v-if="hit.count && snippets.has(hit.fileId)"><SnippetText :item="snippets.get(hit.fileId)!" /></span>
+            <span :title="hit.dir">{{ hit.dir }}</span>
+          </div>
           <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
           <div class="details rank" title="本次得分除以最高得分，只能在本次搜索中比较">
             <strong v-if="!pending">{{ percent(hit.score, bestScore) }}%</strong>
@@ -241,6 +255,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
             <span>{{ hit.offline ? '文件已离线' : hit.count ? '正文 ' + hit.count + ' 次' : hit.ext.toUpperCase() }}</span>
           </div>
         </button>
+        <div aria-hidden="true" :style="{ height: windowRows.after + 'px' }"></div>
       </div>
     </section>
     <section v-else class="empty" role="status">
@@ -259,7 +274,7 @@ onUnmounted(() => window.removeEventListener('keydown', keyboard))
         <button class="primary" :disabled="busy" @click="choose">添加文件夹</button>
       </template>
       <template v-else-if="problem"><h2>请修改搜索条件</h2><p>{{ problem }}</p></template>
-      <template v-else-if="pending"><p>正在搜索…</p></template>
+      <template v-else-if="pending"><p>{{ progress }}</p></template>
       <template v-else-if="options.regex ? query : query.trim()">
         <h2>没有找到匹配的文件</h2>
         <template v-if="crossLine">
