@@ -199,6 +199,7 @@ fn write(path: &Path, bytes: &[u8]) -> Result<()> {
 pub(super) async fn export_settings(
     app: AppHandle,
     password: String,
+    include_keys: bool,
     include_projects: bool,
 ) -> Result<Option<usize>> {
     let password = Zeroizing::new(password);
@@ -230,7 +231,7 @@ pub(super) async fn export_settings(
                 .then(|| Paths::capture(&dir, home(&app).as_deref()))
                 .transpose()
                 .map_err(|_| "读取项目路径失败")?,
-            services: Services::capture(&dir)?,
+            services: Services::capture(&dir, include_keys)?,
         };
         write(&path, &backup.encode(&password)?)?;
         Ok(Some(backup.services.count()))
@@ -333,7 +334,7 @@ mod tests {
             platform: "macos".into(),
             desktop: Default::default(),
             ocr: Default::default(),
-            services: Services::capture(&source).unwrap(),
+            services: Services::capture(&source, false).unwrap(),
             projects: None,
         };
         assert!(saved.preview().projects.is_empty());

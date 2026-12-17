@@ -11,6 +11,8 @@ const preview = ref<BackupPreview>()
 const password = ref('')
 const repeat = ref('')
 const includeProjects = ref(false)
+const includeKeys = ref(true)
+const mac = navigator.platform.includes('Mac')
 const busy = ref(false)
 const error = ref('')
 const mismatch = computed(() => exporting.value && repeat.value !== password.value)
@@ -21,6 +23,7 @@ function reset() {
   password.value = repeat.value = error.value = ''
   preview.value = undefined
   includeProjects.value = false
+  includeKeys.value = true
 }
 
 async function show(save: boolean) {
@@ -45,7 +48,7 @@ async function submit() {
   error.value = ''
   try {
     if (exporting.value) {
-      const count = await backend.exportSettings(password.value, includeProjects.value)
+      const count = await backend.exportSettings(password.value, includeProjects.value, includeKeys.value)
       if (count === null) return
       emit('completed', t.exported(count), false)
     } else if (!preview.value) {
@@ -117,7 +120,10 @@ defineExpose({ show })
           <p v-if="repeat && mismatch" class="caution">{{ t.different }}</p>
         </div>
         <div v-if="exporting" class="stack divider">
-          <label class="line">{{ t.paths }}<input type="checkbox" v-model="includeProjects" :disabled="busy" /></label>
+          <label class="line">{{ t.keys }}<input class="include-keys" type="checkbox" v-model="includeKeys" :disabled="busy" /></label>
+          <p v-if="mac && includeKeys">{{ t.keychain }}</p>
+          <p v-else-if="!includeKeys">{{ t.withoutKeys }}</p>
+          <label class="line">{{ t.paths }}<input class="include-projects" type="checkbox" v-model="includeProjects" :disabled="busy" /></label>
           <p>{{ t.pathHint }}</p>
         </div>
       </template>

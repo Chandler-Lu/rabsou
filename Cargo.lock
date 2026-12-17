@@ -1310,10 +1310,13 @@ version = "0.1.0"
 dependencies = [
  "base64 0.21.7",
  "blake3",
+ "core-foundation",
  "flate2",
  "keyring",
  "keyring-core",
  "reqwest",
+ "security-framework",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "store",

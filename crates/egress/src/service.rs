@@ -113,13 +113,17 @@ pub(super) fn credential_account(policy: &Policy, whole: bool) -> Result<String>
     ))
 }
 
-fn entry(policy: &Policy, whole: bool) -> Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, &credential_account(policy, whole)?).map_err(|_| VAULT)
+#[cfg(target_os = "macos")]
+pub(crate) mod mac;
+
+#[cfg(target_os = "macos")]
+pub(super) fn contains(account: &str) -> Result<bool> {
+    Ok(mac::contains(account)? || legacy_contains(account)?)
 }
 
 // macOS 的 get_credential 和 get_password 都会读取密码。原生存储的 search 只请求条目属性。
 #[cfg(target_os = "macos")]
-pub(super) fn contains(account: &str) -> Result<bool> {
+fn legacy_contains(account: &str) -> Result<bool> {
     if keyring::Entry::store_status().is_err() {
         return Err(VAULT);
     }
@@ -162,35 +166,40 @@ impl Credential {
 
 pub fn set_credential(mut policy: Policy, whole: bool, value: Option<Credential>) -> Result<()> {
     policy.normalize()?;
-    let entry = entry(&policy, whole)?;
-    if let Some(value) = value {
+    let account = credential_account(&policy, whole)?;
+    let encoded = if let Some(value) = value {
         value.validate(&policy, whole)?;
-        entry
-            .set_password(&serde_json::to_string(&value).map_err(|_| VAULT)?)
-            .map_err(|_| VAULT)
+        serde_json::to_string(&value).map_err(|_| VAULT)?
     } else {
-        match entry.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            _ => Err(VAULT),
-        }
-    }
+        String::new()
+    };
+    vault(&account, Some(&zeroize::Zeroizing::new(encoded)))?;
+    Ok(())
 }
 
 pub(super) fn credential(policy: &Policy, whole: bool) -> Result<Credential> {
-    match entry(policy, whole)?.get_password() {
-        Ok(s) => serde_json::from_str(&s).map_err(|_| VAULT),
-        Err(keyring::Error::NoEntry)
-            if !whole && matches!(policy.image, Image::Http | Image::Vision) =>
-        {
+    match vault(&credential_account(policy, whole)?, None)? {
+        Some(s) => serde_json::from_str(&zeroize::Zeroizing::new(s)).map_err(|_| VAULT),
+        None if !whole && matches!(policy.image, Image::Http | Image::Vision) => {
             Ok(Credential::default())
         }
-        Err(keyring::Error::NoEntry) => Err(MISSING),
-        Err(_) => Err(VAULT),
+        None => Err(MISSING),
+    }
+}
+
+pub(super) fn vault(account: &str, value: Option<&str>) -> Result<Option<String>> {
+    #[cfg(target_os = "macos")]
+    {
+        mac::access(account, value)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        raw_vault(account, value)
     }
 }
 
 /// 只存入系统凭据库。传空串清除，传 None 读取。
-pub(super) fn vault(account: &str, value: Option<&str>) -> Result<Option<String>> {
+pub(super) fn raw_vault(account: &str, value: Option<&str>) -> Result<Option<String>> {
     let entry = keyring::Entry::new(SERVICE, account).map_err(|_| VAULT)?;
     match value {
         None => match entry.get_password() {

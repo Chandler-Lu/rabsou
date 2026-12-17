@@ -1366,7 +1366,7 @@ window.checkBackup = async (keep = '') => {
     if (cmd === 'get_settings' && imported) return { background: true, shortcut: 'Ctrl+K', trayStyle: 'monochrome', hideDock: false }
     if (cmd === 'export_settings') {
       if (args.password !== demo) throw Error('备份密码未提交')
-      calls.push(args.includeProjects)
+      calls.push([args.includeProjects, args.includeKeys])
       return 4
     }
     if (cmd === 'select_backup') return true
@@ -1396,19 +1396,23 @@ window.checkBackup = async (keep = '') => {
     await click('.show-settings')
     checkSize()
     if (keep === 'settings') return true
-    for (const include of [false, true]) {
+    for (const [include, keys] of [[false, true], [true, false], [true, true]]) {
       await click('.settings .export')
       checkSize()
-      if (el('.backup input[type=checkbox]').checked) throw Error('默认包含路径')
+      if (el('.backup .include-projects').checked || !el('.backup .include-keys').checked) throw Error('备份默认选项错误')
       if (keep === 'export') return true
       await fill('.backup input[type=password]', demo)
       if (!el('.backup .primary').disabled) throw Error('未确认密码')
       await fill('.backup label:nth-child(2) input[type=password]', demo)
-      if (include) await click('.backup input[type=checkbox]')
+      if (include) await click('.backup .include-projects')
+      if (!keys) {
+        await click('.backup .include-keys')
+        if (!el('.backup').innerText.includes('不会读取系统凭据')) throw Error('缺少密钥导出范围说明')
+      }
       await click('.backup .primary')
       await nextFrame()
     }
-    if (String(calls) !== 'false,true' || el('.backup input[type=password]').value) throw Error('未清理导出状态')
+    if (JSON.stringify(calls) !== '[[false,true],[true,false],[true,true]]' || el('.backup input[type=password]').value) throw Error('未清理导出状态')
     await click('.settings .import')
     await fill('.backup input[type=password]', '错误密码')
     await click('.backup .primary')
@@ -1431,6 +1435,6 @@ window.checkBackup = async (keep = '') => {
     await fill('#replacement', '/sample/已修正')
     await click('.projects .primary')
     if (el('.project-entry.unavailable') || repaired !== 1) throw Error('修正失败')
-    return { exportedWithPaths: calls, failed, imported, repaired }
+    return { pathsAndKeys: calls, failed, imported, repaired }
   } finally { core.invoke = original }
 }

@@ -184,8 +184,8 @@ export const backend = {
     onEvent.onmessage = receive
     return core().invoke<void>('watch_egress', { onEvent })
   },
-  exportSettings: (password: string, includeProjects: boolean) =>
-    core().invoke<number | null>('export_settings', { password, includeProjects }),
+  exportSettings: (password: string, includeProjects: boolean, includeKeys: boolean) =>
+    core().invoke<number | null>('export_settings', { password, includeProjects, includeKeys }),
   selectBackup: () => core().invoke<boolean>('select_backup'),
   previewBackup: (password: string) => core().invoke<BackupPreview>('preview_backup', { password }),
   importSettings: (includeProjects: boolean) =>

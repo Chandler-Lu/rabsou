@@ -26,11 +26,28 @@ pub struct Services {
 }
 
 impl Services {
-    pub fn capture(dir: &Path) -> Result<Self> {
-        Self::collect(load(dir)?.policy, |account| service::vault(account, None))
+    pub fn capture(dir: &Path, include_keys: bool) -> Result<Self> {
+        let policy = load(dir)?.policy;
+        if !include_keys {
+            return Ok(Self {
+                policy,
+                keys: [const { None }; 4],
+            });
+        }
+        #[cfg(target_os = "macos")]
+        {
+            service::mac::export(|read| Self::collect(policy, read))
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            Self::collect(policy, |account| service::vault(account, None))
+        }
     }
 
-    fn collect(mut policy: Policy, read: impl Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+    fn collect(
+        mut policy: Policy,
+        mut read: impl FnMut(&str) -> Result<Option<String>>,
+    ) -> Result<Self> {
         policy.normalize()?;
         let mut keys = [const { None }; 4];
         for (slot, key) in SLOTS.into_iter().zip(&mut keys) {
@@ -76,9 +93,34 @@ impl Services {
         dir: &Path,
         projects: Option<store::projects::Restore>,
     ) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        {
+            self.validate()?;
+            let config = serde_json::to_string(&self.policy).map_err(|_| INVALID)?;
+            let updates = self.updates()?;
+            service::mac::restore(&updates, || {
+                db::save_with_projects(dir, &config, &[], projects)
+                    .map_err(|_| "无法保存导入的服务配置")
+            })
+        }
+        #[cfg(not(target_os = "macos"))]
         self.restore_with(dir, projects, service::vault)
     }
 
+    fn updates(&self) -> Result<Vec<(String, &str)>> {
+        let mut updates = Vec::new();
+        for (slot, key) in SLOTS.into_iter().zip(&self.keys) {
+            if let Some(value) = key {
+                updates.push((
+                    key_account(slot, self.policy.clone())?.ok_or(INVALID)?,
+                    value.as_str(),
+                ));
+            }
+        }
+        Ok(updates)
+    }
+
+    #[cfg(any(test, not(target_os = "macos")))]
     fn restore_with(
         &mut self,
         dir: &Path,
@@ -89,11 +131,9 @@ impl Services {
         let config = serde_json::to_string(&self.policy).map_err(|_| INVALID)?;
         // 先完整读取需要覆盖的旧值。缺省项不会删除本机凭据。
         let mut changes = Vec::new();
-        for (slot, key) in SLOTS.into_iter().zip(&self.keys) {
-            let Some(value) = key else { continue };
-            let account = key_account(slot, self.policy.clone())?.ok_or(INVALID)?;
+        for (account, value) in self.updates()? {
             let previous = vault(&account, None)?.map(Secret::new);
-            if previous.as_ref() != Some(value) {
+            if previous.as_ref().map(|s| s.as_str()) != Some(value) {
                 changes.push((account, previous, value));
             }
         }
@@ -148,6 +188,20 @@ mod tests {
             }))
         })
         .unwrap()
+    }
+
+    #[test]
+    fn settings_only_backup_retains_configured_services_without_credentials() {
+        let temp = tempfile::tempdir().unwrap();
+        drop(store::Writer::create(temp.path()).unwrap());
+        let config = serde_json::to_string(fixture().policy()).unwrap();
+        db::save(temp.path(), &config, &[]).unwrap();
+        let saved = Services::capture(temp.path(), false).unwrap();
+        assert_eq!(saved.count(), 0);
+        assert!(saved.policy().image == Image::Baidu && saved.policy().pdf == Pdf::Mineru);
+        assert!(saved.policy().chat.endpoint.ends_with("/responses"));
+        assert!(saved.policy().embedding.endpoint.ends_with("/embeddings"));
+        assert!(saved.updates().unwrap().is_empty());
     }
 
     #[test]
