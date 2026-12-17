@@ -1,10 +1,58 @@
+# 系统和本机工作区
 .DS_Store
-/target/
-/app/node_modules/
-/app/dist/
-/app/src-tauri/gen/
-/app/src-tauri/target/
+._*
+Thumbs.db
+Desktop.ini
+/.rabsou-git/
+.idea/
+*.swp
 *.log
+
+# Rust、Tauri 和前端构建
+target/
+node_modules/
+/app/dist/
+/app/coverage/
+/app/src-tauri/gen/
+*.tsbuildinfo
+/RabSou.app/
+/RabSou/
+
+# Python 缓存和参考程序生成的语料
+.venv/
+__pycache__/
+*.py[cod]
+/reference/k8s/
+/reference/mdn/
+/reference/corpus/
+/reference/pdf_reflow/out/
+
+# 本地配置、签名凭据和可能包含密钥或路径的设置备份
 .env
 .env.*
-/.rabsou-git/
+!.env.example
+*.p12
+*.pfx
+*.p8
+*.key
+*.rabsou
+
+# 本地索引、数据库及重建临时目录。保留 crates/index 源码。
+io.github.chandler-lu.rabsou/
+/.rabsou-data/
+/index/
+/.writer.lock
+/settings.json
+/local-ocr.json
+main.db
+main.db-*
+vectors.db
+vectors.db-*
+.rebuild-*/
+
+# 本地 OCR 模型、字典和未完成的下载
+**/models/pp-ocrv6/
+pp-ocrv6_*.onnx
+pp-ocrv6_*.onnx.part
+ppocrv6_dict.txt
+ppocrv6_dict.txt.part
