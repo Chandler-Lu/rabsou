@@ -640,6 +640,8 @@ fn main() -> std::process::ExitCode {
             models::install_model,
             models::stop_model,
             privacy::set_api_key,
+            privacy::credential_saved,
+            privacy::list_models,
             privacy::test_endpoint,
             privacy::interpret_query,
             answers::ask,

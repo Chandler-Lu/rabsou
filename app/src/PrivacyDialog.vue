@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { detectProtocol, protocolEndpoint, type Protocol } from './protocol'
+import { useKeyStatus } from './keyStatus'
+import ModelName from './ModelName.vue'
 import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { backend, type ApiKind, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
+import { backend, type ApiKind, type KeySlot, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
 import { folderText as f, privacyText as t } from './messages'
 
 const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
@@ -13,7 +15,8 @@ const consent = ref<HTMLDialogElement>()
 const rules = ref<Privacy>()
 const chatProtocol = ref<Protocol>('chat')
 const visionProtocol = ref<Protocol>('chat')
-let editVisionAddress = false
+const editVisionAddress = ref(false)
+const opened = ref(false)
 const trusted = ref('')
 const savedRules = ref('')
 function signature(data: Privacy) {
@@ -39,6 +42,33 @@ const whole = computed(() => ['mineru', 'uniparser'].includes(rules.value?.polic
 const enabled = computed(() => rules.value && (hasApi(rules.value.policy) || whole.value || rules.value.policy.image === 'baidu'
   || (custom.value && !!rules.value.policy.endpoint.trim())))
 const history = ref<Log[] | null>(null)
+const draftPolicy = computed(() => {
+  const p = rules.value!.policy
+  return {
+    ...p,
+    chat: { ...p.chat, endpoint: protocolEndpoint(p.chat.endpoint, chatProtocol.value) },
+    // 旧版允许自定义视觉请求路径，未编辑时保留原地址。
+    endpoint: p.image === 'vision' && editVisionAddress.value ? protocolEndpoint(p.endpoint, visionProtocol.value) : p.endpoint,
+  }
+})
+const { states, stored } = useKeyStatus(slot => {
+  if (!opened.value || history.value || !rules.value) return ''
+  const policy = draftPolicy.value
+  if (slot === 'chat' || slot === 'embedding') return tab.value === slot ? policy[slot].endpoint.trim() : ''
+  if (tab.value !== 'ocr') return ''
+  if (slot === 'pdf') return whole.value ? policy.pdf : ''
+  if (policy.image === 'baidu') return policy.image
+  return custom.value && policy.endpoint.trim() ? policy.image + ' ' + policy.endpoint.trim() : ''
+}, () => draftPolicy.value)
+
+function keyHint(slot: KeySlot) {
+  const state = states[slot]
+  if (keys.value[slot].remove) return t.keyRemoving
+  if (state === 'saved') return t.keySaved
+  if (state === 'checking') return t.keyLoading
+  if (state === 'unknown') return t.keyUnavailable
+  return slot === 'pdf' || (slot === 'image' && !custom.value) ? t.keyMissing : t.keyAbsent
+}
 const busy = ref(false)
 const more = ref(false)
 const queue = ref<Outbound[]>([])
@@ -95,10 +125,11 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
     rules.value = data
     chatProtocol.value = detectProtocol(data.policy.chat.endpoint) ?? 'chat'
     visionProtocol.value = detectProtocol(data.policy.endpoint) ?? 'chat'
-    editVisionAddress = false
+    editVisionAddress.value = false
     trusted.value = data.policy.trusted.join('\n')
     message.value = ''
     history.value = null
+    opened.value = true
     await nextTick()
     sheet.value?.showModal()
   } catch { emit('warning', t.error) }
@@ -115,7 +146,7 @@ function changed(service: 'image' | 'pdf') {
       policy.model = ''
       visionProtocol.value = 'chat'
     } else {
-      editVisionAddress = true
+      editVisionAddress.value = true
       visionProtocol.value = detectProtocol(policy.endpoint) ?? visionProtocol.value
     }
   }
@@ -152,6 +183,7 @@ async function credentials(draft: Privacy) {
     const { key, remove } = keys.value[kind]
     if (!spec.endpoint.trim() || (!remove && !key)) continue
     await backend.setApiKey(kind, spec, remove ? null : key.trim())
+    stored(kind, !remove)
     keys.value[kind] = empty()
   }
   for (const kind of ['image', 'pdf'] as const) {
@@ -160,6 +192,7 @@ async function credentials(draft: Privacy) {
     if (!remove && !key && !secret) continue
     if (!remove && (!key.trim() || (kind === 'image' && draft.policy.image === 'baidu' && !secret.trim()))) throw t.incomplete
     await backend.credential(draft.policy, kind === 'pdf', remove ? null : { key: key.trim(), secret: secret.trim() })
+    stored(kind, !remove)
     keys.value[kind] = empty()
   }
 }
@@ -170,15 +203,9 @@ async function save(test?: ApiKind) {
   probing.value = !!test
   result.value = ''
   message.value = ''
-  const draft = rules.value
+  const draft = { ...rules.value, policy: draftPolicy.value }
   draft.policy.trusted = trusted.value.split('\n').map(line => line.trim()).filter(Boolean)
   try {
-    const policy = draft.policy
-    policy.chat.endpoint = protocolEndpoint(policy.chat.endpoint, chatProtocol.value)
-    // 旧版视觉服务允许自定义完整路径。仅编辑地址或协议后才补上标准后缀。
-    if (policy.image === 'vision' && editVisionAddress) {
-      policy.endpoint = protocolEndpoint(policy.endpoint, visionProtocol.value)
-    }
     await credentials(draft)
     const saved = await backend.savePrivacy({ ...draft, roots: folders.value.map(row => row.rule) })
     summary(saved)
@@ -210,7 +237,7 @@ defineExpose({ show })
 <template>
   <button class="local" :class="{ automatic: label === t.summary.auto }" :title="t.title" @click="show()"><i></i>{{ label }}</button>
   <Teleport to="body">
-    <dialog class="privacy sheet" ref="sheet" @close="keys = emptyKeys()" aria-labelledby="privacy-heading">
+    <dialog class="privacy sheet" ref="sheet" @close="opened = false; keys = emptyKeys()" aria-labelledby="privacy-heading">
       <div class="line heading">
         <h2 id="privacy-heading">{{ history ? t.logs : t.title }}</h2>
         <button v-if="history" @click="history = null; message = ''">{{ t.settings }}</button>
@@ -226,7 +253,7 @@ defineExpose({ show })
         </article>
         <button v-if="more" :disabled="busy" @click="logs">{{ t.more }}</button>
       </div>
-      <div v-else-if="rules" class="scroll" @input="result = ''; message = ''">
+      <div v-else-if="rules && opened" class="scroll" @input="result = ''; message = ''">
         <div class="segmented api-tabs" role="group" :aria-label="t.title">
           <label v-for="(text, code) in t.tabs" :key="code">
             <input v-model="tab" type="radio" name="api-tab" :value="code" :disabled="busy" />{{ text }}
@@ -245,18 +272,28 @@ defineExpose({ show })
                 <option v-for="(name, code) in t.protocols" :key="code" :value="code">{{ name }}</option>
               </select>
             </label>
-            <input id="ocr-address" type="url" v-model="rules.policy.endpoint" :aria-label="t.endpoint"
-              :placeholder="rules.policy.image === 'vision' ? t.vision : t.placeholder" spellcheck="false" autocomplete="off" @input="changed('image')" />
+            <label class="line">{{ t.apiAddress }}
+              <input id="ocr-address" type="url" v-model="rules.policy.endpoint" :aria-label="t.endpoint"
+                :placeholder="rules.policy.image === 'vision' ? t.vision : t.placeholder" spellcheck="false" autocomplete="off" @input="changed('image')" />
+            </label>
             <p v-if="/^http:/i.test(rules.policy.endpoint.trim())" class="caution">{{ t.insecure }}</p>
-            <input v-if="rules.policy.image === 'vision'" type="text" v-model="rules.policy.model" :placeholder="t.model"
-              :aria-label="t.model" autocomplete="off" @input="rules.policy.global = 'manual'" />
           </template>
-          <div v-if="rules.policy.image !== 'local'" class="keys">
-            <input type="password" autocomplete="new-password" v-model="keys.image.key" :disabled="keys.image.remove"
-              :aria-label="t.api" :placeholder="custom ? t.optional : t.api" />
-            <input v-if="rules.policy.image === 'baidu'" type="password" autocomplete="new-password"
-              v-model="keys.image.secret" :disabled="keys.image.remove" :aria-label="t.secret" :placeholder="t.secret" />
-            <label><input type="checkbox" v-model="keys.image.remove" />{{ t.remove }}</label>
+          <div v-if="rules.policy.image !== 'local'" class="keys stack">
+            <label class="line">{{ t.api }}
+              <input type="password" autocomplete="new-password" v-model="keys.image.key" :disabled="keys.image.remove"
+                :placeholder="keyHint('image')" />
+            </label>
+            <label v-if="rules.policy.image === 'baidu'" class="line">{{ t.secret }}
+              <input type="password" autocomplete="new-password" v-model="keys.image.secret" :disabled="keys.image.remove"
+                :placeholder="keyHint('image')" />
+            </label>
+            <ModelName v-if="rules.policy.image === 'vision'" kind="vision" :endpoint="draftPolicy.endpoint"
+              v-model="rules.policy.model" :mode="rules.policy.global" :token="keys.image.key" :removing="keys.image.remove"
+              @update:model-value="rules.policy.global = 'manual'" />
+            <div class="key-note">
+              <p>{{ t.keep }}</p>
+              <label class="remove"><input type="checkbox" v-model="keys.image.remove" />{{ t.remove }}</label>
+            </div>
           </div>
           <label class="line divider pdf-select">{{ t.pdf }}
             <select id="pdf-service" v-model="rules.policy.pdf" @change="changed('pdf')">
@@ -267,13 +304,17 @@ defineExpose({ show })
           <p v-if="rules.policy.pdf === 'pages'">{{ t.page }}</p>
           <template v-if="whole">
             <p class="caution">{{ t.entire }}{{ rules.policy.pdf === 'mineru' ? t.mineru : t.uni }}</p>
-            <div class="keys">
-              <input type="password" autocomplete="new-password" v-model="keys.pdf.key" :disabled="keys.pdf.remove"
-                :aria-label="t.pdf" :placeholder="rules.policy.pdf === 'mineru' ? t.token : t.api" />
-              <label><input type="checkbox" v-model="keys.pdf.remove" />{{ t.remove }}</label>
+            <div class="keys stack">
+              <label class="line">{{ rules.policy.pdf === 'mineru' ? t.token : t.api }}
+                <input type="password" autocomplete="new-password" v-model="keys.pdf.key" :disabled="keys.pdf.remove"
+                  :placeholder="keyHint('pdf')" />
+              </label>
+              <div class="key-note">
+                <p>{{ t.keep }}</p>
+                <label class="remove"><input type="checkbox" v-model="keys.pdf.remove" />{{ t.remove }}</label>
+              </div>
             </div>
           </template>
-          <p v-if="whole || rules.policy.image !== 'local'">{{ t.keep }}</p>
         </fieldset>
         <fieldset v-else :key="tab" :disabled="busy" class="api-fields stack">
           <p>{{ tab === 'chat' ? t.chatHint : t.embeddingHint }}</p>
@@ -287,22 +328,23 @@ defineExpose({ show })
               autocomplete="off" spellcheck="false" @input="changeApi(tab, true)" />
           </label>
           <p v-if="/^http:/i.test(rules.policy[tab].endpoint.trim())" class="caution">{{ t.insecure }}</p>
-          <label class="line">{{ t.apiModel }}
-            <input id="api-model" v-model="rules.policy[tab].model" maxlength="256" autocomplete="off" spellcheck="false" @input="changeApi(tab, false)" />
-          </label>
           <label class="line">{{ t.api }}
             <input id="api-key" type="password" v-model="keys[tab].key" :disabled="keys[tab].remove"
-              autocomplete="new-password" :placeholder="t.optional" />
+              autocomplete="new-password" :placeholder="keyHint(tab)" />
           </label>
-          <label class="remove"><input type="checkbox" v-model="keys[tab].remove" />{{ t.remove }}</label>
-          <p>{{ t.keep }}</p>
+          <ModelName :kind="tab" :endpoint="draftPolicy[tab].endpoint" :mode="rules.policy.global" v-model="rules.policy[tab].model"
+            :token="keys[tab].key" :removing="keys[tab].remove" @update:model-value="changeApi(tab, false)" />
+          <div class="key-note">
+            <p>{{ t.keep }}</p>
+            <label class="remove"><input type="checkbox" v-model="keys[tab].remove" />{{ t.remove }}</label>
+          </div>
         </fieldset>
         <div v-if="probeKind" class="stack">
           <div class="line">
             <button class="probe link" :disabled="busy" @click="save(probeKind)">{{ probing ? t.probing : t.probe }}</button>
             <small v-if="result" class="connected" role="status">{{ result }}</small>
           </div>
-          <p>{{ t.probeNote }}</p>
+          <p>{{ probeKind === 'vision' ? t.visionProbe : t.probeNote }}</p>
         </div>
         <div class="stack divider">
           <div class="modes segmented" role="group" :aria-label="t.global">
@@ -364,16 +406,15 @@ defineExpose({ show })
 .local.automatic, .caution { color: var(--warning); }
 .local.automatic i { background: currentColor; }
 .scroll button { color: var(--green); }
-.providers select { width: 66%; text-overflow: ellipsis; }
-.keys { display: flex; flex-wrap: wrap; gap: 8px; }
-.keys input[type=password] { flex: 1 1 128px; }
-.api-fields .line { white-space: nowrap; }
-.api-fields .line :is(input, select) { width: min(76%, calc(100% - 76px)); }
-.api-fields .remove { align-self: flex-end; }
+.providers .line, .api-fields .line { white-space: nowrap; }
+:is(.providers, .api-fields) label.line > :is(input, select) { width: var(--field-width); text-overflow: ellipsis; }
+.key-note { display: flex; flex-wrap: wrap; gap: var(--row-gap); align-items: flex-start; }
+.key-note p { flex: 1 1 220px; }
+.remove { flex: none; }
 .probe { background: var(--mist); padding-inline: 14px; font-weight: 550; }
 .connected { color: var(--green); }
-.keys label, .api-fields .remove { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
-.keys label:has(:checked), .api-fields .remove:has(:checked) { color: var(--warning); }
+.remove { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.remove:has(:checked) { color: var(--warning); }
 .rule span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rule select { flex: none; }
 details textarea { margin-top: 8px; }

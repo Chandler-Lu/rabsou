@@ -99,7 +99,14 @@ impl Transport for Mock {
             "chat" => {
                 assert_eq!(request.url().path(), "/v1/chat/completions");
                 assert_eq!(body["stream"], true);
-                assert_eq!(body["messages"][0]["content"], PING);
+                let messages = body["messages"].as_array().unwrap();
+                assert_eq!(
+                    messages.last().unwrap(),
+                    &json!({"role":"user","content":PING})
+                );
+                if messages.len() > 1 {
+                    assert_eq!(messages[0], json!({"role":"system","content":"合成指令"}));
+                }
                 STREAM
             }
             "vision" => {
@@ -191,6 +198,9 @@ fn off_denial_manual_confirmation_and_stale_policy_gate_actual_post() {
     let mut cfg = load(p).unwrap();
     cfg.policy.global = Mode::Manual;
     save(p, cfg).unwrap();
+    // “每次确认”下测试不需要二次确认，实际提问仍须等待用户许可。
+    probe_with(p, &prompts, Kind::Chat, &mock).unwrap();
+    assert_eq!(mock.calls.get(), 1);
     for (allow, changed) in [(false, false), (true, false), (true, true)] {
         let weak = Arc::downgrade(&prompts);
         let path = p.to_path_buf();
@@ -198,7 +208,7 @@ fn off_denial_manual_confirmation_and_stale_policy_gate_actual_post() {
             if notice.closed {
                 return true;
             }
-            assert!(notice.probe);
+            assert!(!notice.probe);
             assert_eq!(notice.files[0].text.as_deref(), Some(PING));
             if changed {
                 let mut cfg = load(&path).unwrap();
@@ -208,11 +218,11 @@ fn off_denial_manual_confirmation_and_stale_policy_gate_actual_post() {
             weak.upgrade().unwrap().answer(notice.request_id, allow)
         });
         assert_eq!(
-            probe_with(p, &prompts, Kind::Chat, &mock).is_ok(),
+            call(p, &prompts, Task::Rewrite("合成指令", PING), &mock).is_ok(),
             allow && !changed
         );
     }
-    assert_eq!(mock.calls.get(), 1);
+    assert_eq!(mock.calls.get(), 2);
     assert_eq!(db::list(p, None).unwrap()[0].mode, "manual");
 }
 
@@ -471,4 +481,35 @@ fn responses_probes_and_rewrite_use_the_selected_route_once_per_request() {
     assert_eq!(result.text, "合成响应");
     assert_eq!(mock.0.get(), 3);
     assert_eq!(db::list(p, None).unwrap().len(), 3);
+}
+
+#[test]
+fn explicit_probe_skips_only_the_application_prompt_for_all_models() {
+    let dir = setup(Mode::Manual, "https://api.example.test/v1");
+    let p = dir.path();
+    let mut cfg = load(p).unwrap();
+    cfg.policy.image = Image::Vision;
+    cfg.policy.model = "vision".into();
+    cfg.policy.endpoint = "https://vision.example.test/v1/chat/completions".into();
+    save(p, cfg).unwrap();
+    let prompts = Confirmations::default();
+    prompts.subscribe(|_| panic!("连通测试不应弹出外发确认"));
+    let mock = Mock::default();
+    for kind in [Kind::Chat, Kind::Embedding, Kind::Vision] {
+        probe_with(p, &prompts, kind, &mock).unwrap();
+    }
+    assert_eq!(mock.calls.get(), 3);
+    assert!(
+        db::list(p, None)
+            .unwrap()
+            .iter()
+            .all(|r| r.ok && r.mode == "manual")
+    );
+    let mut cfg = load(p).unwrap();
+    cfg.policy.global = Mode::Off;
+    save(p, cfg).unwrap();
+    for kind in [Kind::Chat, Kind::Embedding, Kind::Vision] {
+        assert!(probe_with(p, &prompts, kind, &mock).is_err());
+    }
+    assert_eq!(mock.calls.get(), 3);
 }

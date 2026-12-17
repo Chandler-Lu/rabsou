@@ -138,3 +138,24 @@ pub async fn set_embedding(
     )?;
     Ok(saved)
 }
+
+#[tauri::command]
+pub async fn credential_saved(
+    slot: egress::api::KeySlot,
+    policy: egress::Policy,
+) -> egress::Result<bool> {
+    tauri::async_runtime::spawn_blocking(move || egress::api::credential_saved(slot, policy))
+        .await
+        .map_err(|_| "无法读取密钥状态")?
+}
+
+#[tauri::command]
+pub async fn list_models(
+    app: AppHandle,
+    request: egress::api::ModelRequest,
+) -> egress::Result<Vec<String>> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || egress::api::list_models(&dir, request))
+        .await
+        .map_err(|_| "无法获取模型列表")?
+}

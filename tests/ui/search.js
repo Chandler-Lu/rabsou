@@ -26,6 +26,7 @@ let privacy = { policy: { chat: { model: '', endpoint: '' }, embedding: { model:
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   if (command === 'get_egress') return structuredClone(privacy)
+  if (command === 'credential_saved') return false
   if (command === 'set_egress') return privacy = JSON.parse(JSON.stringify(args.edit))
   if (command === 'list_egress_log') return [{ id: 1, at: 100000, purpose: 'ocr', mode: 'manual',
     endpoint: 'https://mock.external.test', files: [{ path: '#2/#1', pages: 2, chars: 0 }], chars: 0, ok: true }]
@@ -827,7 +828,7 @@ window.checkProviders = async () => {
     await click('footer .local')
     await set('#image-service', 'baidu')
     await set('.keys input[type=password]', crypto.randomUUID())
-    await set('.keys input[type=password]:nth-child(2)', crypto.randomUUID())
+    await set('.keys label:nth-child(2) input[type=password]', crypto.randomUUID())
     await click('.modes [value=auto]')
     await set('#pdf-service', 'mineru')
     if (!el('.privacy').textContent.includes('整份 PDF') || !el('.modes [value=manual]').checked) throw Error('未重置授权档位')
@@ -1121,5 +1122,111 @@ window.checkAnswers = async (keep = false) => {
     await nextFrame()
     if (stopped !== 1 || el('.answers').open || el('.answers .reply') || opened !== 2) throw Error('取消或打开文件出错')
     return { calls, opened, stopped, cited: 1, unsupported: 2, blocked: 2 }
+  } finally { core.invoke = original }
+}
+
+window.checkModelList = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const marker = crypto.randomUUID()
+  const calls = []
+  const base = 'https://models.example.test/relay/v1'
+  const endpoint = base + '/responses'
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const set = async (s, value) => {
+    const input = el(s)
+    input.value = value
+    input.dispatchEvent(new Event(input.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await nextFrame()
+  }
+  let saved = true, saves = 0, resolveList
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'credential_saved') {
+      if (JSON.stringify(args).includes(marker)) throw Error('查询凭据状态不应提交新密钥')
+      if (args.slot === 'chat') return saved && args.policy.chat.endpoint === endpoint
+      return args.slot === 'image' || args.slot === 'pdf'
+    }
+    if (cmd === 'list_models') {
+      const req = args.request
+      if (Object.keys(req).sort().join() !== 'endpoint,global,key,kind') throw Error('模型列表请求参数错误')
+      calls.push(req.kind)
+      if (calls.length === 1 && (req.key || req.endpoint !== endpoint)) throw Error('没有使用当前接口保留的密钥')
+      if (calls.length === 2) return new Promise(resolve => { resolveList = resolve })
+      if (req.kind === 'embedding') throw '接口不支持模型列表'
+      if (req.kind === 'vision' && req.key !== marker) throw Error('没有使用新输入的视觉密钥')
+      return ['model-a', 'model-b', 'x'.repeat(230)]
+    }
+    if (cmd === 'set_api_key') {
+      if (args.key !== marker && args.key !== null) throw Error('提交了占位符')
+      saved = args.key !== null
+      return
+    }
+    if (cmd === 'set_egress') {
+      saves++
+      if (JSON.stringify(args).includes(marker)) throw Error('普通配置记录了密钥')
+    }
+    if (cmd === 'test_endpoint') return { elapsedMs: 12, dimensions: null }
+    return original(cmd, args)
+  }
+  function checkKey(s, text) {
+    const input = el(s)
+    if (input.value || !input.placeholder.includes(text)) throw Error('密钥状态错误 ' + s + ' ' + text)
+  }
+  try {
+    await click('.show-settings')
+    await click('.open-api')
+    await set('#api-endpoint', endpoint)
+    await pause(230)
+    checkKey('#api-key', '已保存')
+    const fields = [...document.querySelectorAll('.api-fields > .line')].map(node => node.getBoundingClientRect())
+    const steps = fields.slice(1).map((field, i) => Math.round(field.y - fields[i].bottom))
+    if (fields.length !== 4 || new Set(steps).size !== 1) throw Error('模型设置行间距不一致')
+    if (calls.length) throw Error('输入地址自动联网')
+    await click('.fetch-models')
+    if (saves || el('#api-model').tagName !== 'SELECT' || el('#api-model').value) throw Error('获取列表误选或保存了模型')
+    await set('#api-model', 'model-b')
+    checkInsets('.privacy')
+    await click('.manual-model')
+    if (el('#api-model').value !== 'model-b') throw Error('手动填写丢失所选模型')
+    await click('.fetch-models')
+    await set('#chat-protocol', 'chat')
+    resolveList(['stale'])
+    await pause(230)
+    if (el('#api-model').tagName !== 'INPUT') throw Error('旧接口列表覆盖新接口')
+    checkKey('#api-key', '未设置')
+    await set('#chat-protocol', 'responses')
+    await pause(230)
+    checkKey('#api-key', '已保存')
+    await click('.api-fields .remove input')
+    await click('.probe')
+    checkKey('#api-key', '未设置')
+    await set('#api-key', marker)
+    await click('.probe')
+    checkKey('#api-key', '已保存')
+    if (el('.consent').open || !el('.connected')) throw Error('测试不应弹出应用内确认')
+    await click('.api-tabs [value=embedding]')
+    await set('#api-endpoint', base)
+    await click('.fetch-models')
+    if (!el('.api-fields [role=alert]')) throw Error('列表错误应提示用户')
+    await set('#api-model', 'manual')
+    await click('.api-tabs [value=ocr]')
+    await set('#image-service', 'vision')
+    await set('#ocr-address', endpoint)
+    await set('#pdf-service', 'mineru')
+    await pause(230)
+    checkKey('.keys input[type=password]', '已保存')
+    checkKey('.pdf-select ~ .keys input[type=password]', '已保存')
+    await set('.keys input[type=password]', marker)
+    await click('.fetch-models')
+    await set('#api-model', 'model-a')
+    if (el('#api-model').tagName !== 'SELECT' || el('#api-model').value !== 'model-a') throw Error('视觉模型列表错误')
+    checkInsets('.privacy')
+    await click('.privacy .actions button')
+    await click('.open-api')
+    await pause(230)
+    checkKey('#api-key', '已保存')
+    if (el('#api-model').value !== 'model-b' || calls.join() !== 'chat,chat,embedding,vision' || saves !== 2) throw Error('切换接口影响了已保存配置')
+    return { calls, saves, manual: true, masked: true, staleIgnored: true, gaps: steps }
   } finally { core.invoke = original }
 }

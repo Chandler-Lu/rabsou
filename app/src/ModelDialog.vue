@@ -129,7 +129,7 @@ defineExpose({ show, need })
 
 <style scoped>
 .option { padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; }
-.option:has(:checked) { background: var(--active); border-color: var(--green); }
+.option:has(:checked) { background: var(--active); }
 .option span, .transfer div { flex: 1; min-width: 0; }
 .option > small { flex-shrink: 0; }
 small, code { display: block; }

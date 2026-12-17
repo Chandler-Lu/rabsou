@@ -23,6 +23,7 @@ export type NaturalPlan = {
   text: string, exts: string[], mtimeFrom: string | null, mtimeTo: string | null, nameOnly: boolean
 }
 export type ApiKind = 'chat' | 'embedding' | 'vision'
+export type KeySlot = 'chat' | 'embedding' | 'image' | 'pdf'
 export type ApiSpec = { model: string, endpoint: string }
 export type ApiCheck = { elapsedMs: number, dimensions: number | null }
 export type VectorProgress = { root: number, done: number, total: number, parts: number, stopped: boolean }
@@ -162,6 +163,10 @@ export const backend = {
   },
   stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),
   interpret: (question: string, today: string) => core().invoke<NaturalPlan>('interpret_query', { question, today }),
+  credentialSaved: (slot: KeySlot, policy: Privacy['policy']) =>
+    core().invoke<boolean>('credential_saved', { slot, policy }),
+  listModels: (kind: ApiKind, endpoint: string, global: Mode, key: string | null) =>
+    core().invoke<string[]>('list_models', { request: { kind, endpoint, global, key } }),
   testApi: (kind: ApiKind) => core().invoke<ApiCheck>('test_endpoint', { kind }),
   privacy: () => core().invoke<Privacy>('get_egress'),
   credential: (policy: Privacy['policy'], whole: boolean, value: { key: string, secret: string } | null) =>

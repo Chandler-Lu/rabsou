@@ -56,24 +56,29 @@ impl Spec {
         {
             return Err(INVALID);
         }
-        let mut url = parse(&self.endpoint)?;
-        let path = url.path().trim_end_matches('/');
-        let embedding = kind == Kind::Embedding;
-        let full = path.ends_with("/chat/completions") || path.ends_with("/responses");
-        if (embedding && full) || (!embedding && path.ends_with("/embeddings")) {
-            return Err("接口地址与模型类型不符");
-        }
-        let suffix = if full || path.ends_with("/embeddings") {
-            ""
-        } else if embedding {
-            "/embeddings"
-        } else {
-            "/chat/completions"
-        };
-        url.set_path(&format!("{path}{suffix}"));
+        let url = api_url(&self.endpoint, kind)?;
         self.endpoint = url.to_string();
         Ok(Some(url))
     }
+}
+
+fn api_url(endpoint: &str, kind: Kind) -> Result<Url> {
+    let mut url = parse(endpoint.trim())?;
+    let path = url.path().trim_end_matches('/');
+    let embedding = kind == Kind::Embedding;
+    let full = path.ends_with("/chat/completions") || path.ends_with("/responses");
+    if (embedding && full) || (!embedding && path.ends_with("/embeddings")) {
+        return Err("接口地址与模型类型不符");
+    }
+    let suffix = if full || path.ends_with("/embeddings") {
+        ""
+    } else if embedding {
+        "/embeddings"
+    } else {
+        "/chat/completions"
+    };
+    url.set_path(&format!("{path}{suffix}"));
+    Ok(url)
 }
 
 fn account(kind: Kind, url: &Url) -> String {
@@ -297,20 +302,17 @@ fn call(
         kind.purpose()
     };
     let vision = kind == Kind::Vision;
+    // 用户已点击“保存并测试”。只有固定测试短句和合成图片无需再次确认。
     if manual
+        && !matches!(task, Task::Probe(_))
         && !prompts.ask(Notice {
             request_id: 0,
             endpoint: url.to_string(),
             purpose,
             closed: false,
-            probe: matches!(task, Task::Probe(_)),
+            probe: false,
             files: vec![Preview {
-                name: if vision {
-                    "连通测试 · 合成白色图片"
-                } else {
-                    label
-                }
-                .into(),
+                name: label.into(),
                 pages: vec![],
                 text: Some(question.into()),
             }],
@@ -388,3 +390,6 @@ pub use embedding::{VectorAction, embed, set_embedding};
 
 mod answer;
 pub use answer::{Answer, Evidence, Reference, answer};
+
+mod models;
+pub use models::{KeySlot, ModelRequest, credential_saved, list_models};

@@ -129,7 +129,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
 </template>
 
 <style scoped>
-.switch { min-height: 30px; }
+.settings .stack > .line { min-height: var(--control); }
 .switch input { appearance: none; width: 33px; height: 19px; border-radius: 12px; background: var(--edge); padding: 3px; }
 .switch input::after { content: ""; display: block; border-radius: 50%; background: white; width: 13px; height: 13px; box-shadow: 0 1px 2px #0002; }
 .switch input:checked { background: var(--accent); }
@@ -139,10 +139,10 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
 .choice svg { stroke-width: 9; width: 19px; color: var(--ink); }
 .capture input { flex: 1; }
 .capture button { color: var(--green); padding-inline: 10px; }
-.links { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 10px; }
-.links button { display: flex; gap: 8px; align-items: center; padding: 7px 12px; background: var(--mist); font-size: 13px; }
+.links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--row-gap); }
+.links button { display: flex; gap: 8px; align-items: center; min-height: var(--control); padding: 7px 10px; background: var(--mist); font-size: 13px; }
 .links svg { width: 18px; color: var(--green); }
 .links span { margin-left: auto; color: var(--muted); font-size: 20px; line-height: 1; }
-@media (max-height: 540px) { .switch { min-height: 24px; } }
+@media (max-width: 475px) { .links { grid-template-columns: 1fr; } }
 @media (max-width: 360px) { .tray-style { flex-wrap: wrap; } }
 </style>
