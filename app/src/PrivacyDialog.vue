@@ -267,7 +267,7 @@ defineExpose({ show, refresh })
               <option v-for="(text, code) in t.images" :key="code" :value="code">{{ text }}</option>
             </select>
           </label>
-          <p v-if="rules.policy.image === 'baidu'">{{ t.baidu }}</p>
+          <!-- <p v-if="rules.policy.image === 'baidu'">{{ t.baidu }}</p> -->
           <template v-if="custom">
             <label v-if="rules.policy.image === 'vision'" class="line">{{ t.protocol }}
               <select id="vision-protocol" v-model="visionProtocol" @change="switchProtocol('vision')">

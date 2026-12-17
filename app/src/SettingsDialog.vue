@@ -109,7 +109,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
             </label>
           </div>
         </div>
-        <p>{{ mac ? t.menu : t.tray }}</p>
+        <!-- <p>{{ mac ? t.menu : t.tray }}</p> -->
       </div>
       <div class="stack divider">
         <label for="hotkey">{{ t.shortcut }}</label>
@@ -117,11 +117,11 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
           <input id="hotkey" readonly :placeholder="t.prompt" :value="display(draft.shortcut)" @keydown="record" />
           <button :disabled="!draft.shortcut" @click="draft.shortcut = ''; message = ''">{{ t.clear }}</button>
         </div>
-        <p>{{ t.hint }}</p>
+        <!-- <p>{{ t.hint }}</p> -->
       </div>
       <div class="stack divider">
         <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" aria-describedby="proxy-hint" /></label>
-        <p id="proxy-hint">{{ t.proxyHint }}</p>
+        <!-- <p id="proxy-hint">{{ t.proxyHint }}</p> -->
       </div>
       <div class="links divider">
         <button type="button" class="open-models" @click="models?.show()">

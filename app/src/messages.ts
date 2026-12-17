@@ -207,7 +207,7 @@ export const settingsText = {
 export const privacyText = {
   title: '内容外发', logs: '外发记录', close: '关闭', settings: '返回设置',
   image: '图片 OCR', pdf: 'PDF 解析', vision: '基础地址或完整的视觉接口地址',
-  images: { local: '本地识别', baidu: '百度 · 通用文字识别（标准版）', http: '通用 HTTP', vision: '视觉大模型' },
+  images: { local: '本地识别', baidu: '百度通用文字识别', http: '通用 HTTP', vision: '视觉大模型' },
   pdfs: { local: '本地解析', pages: '扫描页使用图片 OCR', mineru: 'MinerU', uniparser: 'UniParser' },
   baidu: '仅发送图片，百度标准版的结果定位到页。', page: '先在本机提取文字，仅发送需要识别的页面。',
   entire: '将上传整份 PDF，包括已有文字的页面。服务商可能按页计费。', whole: (n: number) => '整份 PDF · ' + n + ' 页',

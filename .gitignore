@@ -5,8 +5,11 @@ Thumbs.db
 Desktop.ini
 /.rabsou-git/
 .idea/
+/.history/
 *.swp
 *.log
+/docs/
+AGENTS.md
 
 # Rust、Tauri 和前端构建
 target/
