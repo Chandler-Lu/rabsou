@@ -736,7 +736,7 @@ window.checkModels = async () => {
   const old = commands.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
-  const data = { preferences: { model: 'medium', download: false }, ready: [false, false],
+  const data = { preferences: { model: 'medium' }, ready: [false, false],
     assets: ['medium', 'small'].map(model => ['det', 'rec'].map(role =>
       ({ name: 'pp-ocrv6_' + model + '_' + role + '.onnx', size: model === 'medium' ? 69000000 : 15500000 }))
       .concat({ name: 'ppocrv6_dict.txt', size: 74947 })) }
@@ -770,14 +770,15 @@ window.checkModels = async () => {
     await click('.open-models')
     await click('.models summary')
     await click('.open-download')
-    if (manual !== 1 || downloads || imports || data.preferences.download || document.querySelectorAll('.models code').length !== 3)
+    if (manual !== 1 || downloads || imports || document.querySelectorAll('.models code').length !== 3)
       throw Error('手动下载错误')
     checkInsets('.models')
-    if (!el('.models input[value=medium]').checked || !el('.models .primary').disabled) throw Error('默认档位或下载开关错误')
+    if (!el('.models input[value=medium]').checked || el('.models .primary').disabled || el('.models input[type=checkbox]'))
+      throw Error('应可直接下载默认档位，无需额外开关')
     await click('.models .buttons button')
     if (downloads || imports !== 1 || !el('.models .ready')) throw Error('离线导入异常')
     await click('.models input[value=small]')
-    await click('.models .permit input')
+    if (data.preferences.model !== 'small' || 'download' in data.preferences || downloads) throw Error('切换档位应只保存模型')
     await click('.models .primary')
     checkInsets('.models')
     if (el('.models progress').position !== 0.2) throw Error('没有显示进度')
@@ -798,9 +799,15 @@ window.checkPicture = async () => {
   const el = selector => document.querySelector(selector)
   const field = el('.searchbox input')
   let automatic = 0
+  const models = { preferences: { model: 'medium' }, ready: [false, false] }
   core.invoke = async (cmd, args) => {
-    if (cmd === 'ocr_models') return { preferences: { download: true, model: 'medium' }, ready: [false, false] }
-    if (cmd === 'install_model') { automatic++; return { preferences: { model: 'medium' }, ready: [true, false] } }
+    if (cmd === 'ocr_models') return structuredClone(models)
+    if (cmd === 'install_model') {
+      if (args.model !== 'medium' || args.source !== null) throw Error('默认应下载高精度模型')
+      automatic++
+      models.ready[0] = true
+      return structuredClone(models)
+    }
     if (cmd === 'preview') return { ...mockPreview(1), lowConfidence: [0] }
     if (cmd === 'page_image') {
       args.onCount.onmessage(1)
@@ -813,6 +820,11 @@ window.checkPicture = async () => {
     sendIndex('model', true)
     await nextFrame()
     if (automatic !== 1) throw Error('缺少首次识别模型请求')
+    sendIndex('model', true)
+    sendIndex('model', false)
+    sendIndex('model', true)
+    await nextFrame()
+    if (automatic !== 1) throw Error('已就绪的模型不应重复下载')
     sendIndex('model', false)
     rows[0].ext = 'png'
     field.value = '扫描'

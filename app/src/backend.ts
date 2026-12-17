@@ -20,7 +20,7 @@ export type BackupPreview = {
   trusted: string[], endpoints: string[], image: Privacy['policy']['image'], pdf: Privacy['policy']['pdf'], projects: [string, string[]][]
 }
 export type Model = 'medium' | 'small'
-export type ModelPreferences = { model: Model, download: boolean }
+export type ModelPreferences = { model: Model }
 export type Models = { preferences: ModelPreferences, ready: boolean[], assets: { name: string, size: number }[][] }
 export type ModelProgress = { name: string, done: number, total: number }
 export type Mode = 'off' | 'manual' | 'auto'

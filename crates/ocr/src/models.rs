@@ -27,7 +27,6 @@ pub enum Model {
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
 pub struct Preferences {
     pub model: Model,
-    pub download: bool,
 }
 
 impl Preferences {
@@ -110,9 +109,6 @@ impl Model {
         mut fetch: impl FnMut(Asset, u64) -> Result<Stream>,
         mut progress: impl FnMut(Progress) -> bool,
     ) -> Result<()> {
-        if source.is_none() && !Preferences::load(data).download {
-            return Err("请先允许下载模型");
-        }
         let dir = directory(data);
         fs::create_dir_all(&dir).map_err(|_| IO)?;
         let lock = File::options()
@@ -304,32 +300,42 @@ mod tests {
     }
 
     #[test]
-    fn no_implicit_download_and_no_network_during_import() {
+    fn downloads_need_no_opt_in_and_import_stays_offline() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path();
         let prefs = Preferences::load(data);
         assert_eq!(prefs.model, Model::Medium);
-        assert!(!prefs.download);
-        assert!(
-            prefs
-                .model
-                .install(data, None, |_, _| panic!(), |_| true)
-                .is_err()
-        );
+        let check_download = |model: Model| {
+            let mut requested = None;
+            let result = model.install(
+                data,
+                None,
+                |asset, offset| {
+                    requested = Some((asset.name, offset));
+                    Err("模拟离线")
+                },
+                |_| true,
+            );
+            assert_eq!(result, Err("模拟离线"));
+            assert_eq!(requested, Some((model.assets()[0].name, 0)));
+        };
+        check_download(prefs.model);
         assert_eq!(
             prefs
                 .model
                 .install(data, Some(data), |_, _| panic!(), |_| true),
             Err(SOURCE)
         );
-        Preferences {
-            model: Model::Small,
-            download: true,
-        }
-        .save(data)
-        .unwrap();
+        fs::write(data.join(CONFIG), r#"{"model":"small","download":false}"#).unwrap();
+        let old = Preferences::load(data);
+        assert_eq!(old.model, Model::Small);
+        check_download(old.model);
+        old.save(data).unwrap();
+        assert_eq!(
+            fs::read_to_string(data.join(CONFIG)).unwrap(),
+            r#"{"model":"small"}"#
+        );
         assert_eq!(Preferences::load(data).model, Model::Small);
-        assert!(Preferences::load(data).download);
         assert!(Model::Small.verified(data).is_none());
     }
 

@@ -23,13 +23,13 @@ async function show() {
   try { status.value = await backend.models() } catch (e) { failed(e) }
 }
 
-async function select(model: Model, download: boolean) {
+async function select(model: Model) {
   if (!status.value || changing.value || active.value) return
   changing.value = true
   error.value = ''
   try {
-    await backend.setModel({ model, download })
-    status.value.preferences = { model, download }
+    await backend.setModel({ model })
+    status.value.preferences = { model }
   } catch (e) { failed(e) }
   finally { changing.value = false }
 }
@@ -61,8 +61,9 @@ async function need() {
   if (active.value || changing.value || dialog.value?.open) return
   try {
     const data = await backend.models()
-    if (!data.preferences.download || data.ready[data.preferences.model === 'medium' ? 0 : 1]) return
+    if (active.value || changing.value || dialog.value?.open) return
     status.value = data
+    if (data.ready[index.value]) return
     await install(false)
     return error.value
   } catch { return t.error }
@@ -81,18 +82,11 @@ defineExpose({ show, need })
       <template v-if="status">
         <fieldset :disabled="active || changing" class="stack">
           <label v-for="(model, i) in names" :key="model" class="line option">
-            <input type="radio" name="model" :value="model" :checked="i === index" @change="select(model, status.preferences.download)" />
+            <input type="radio" name="model" :value="model" :checked="i === index" @change="select(model)" />
             <span>{{ i ? t.light : t.high }} · PP-OCRv6 {{ model }}<small>{{ status.ready[i] ? t.installed : t.missing }}</small></span>
             <small>{{ t.size(status.assets[i]!.reduce((n, file) => n + file.size, 0)) }}</small>
           </label>
         </fieldset>
-        <div class="stack">
-          <label class="permit">
-            <input type="checkbox" :disabled="active || changing" :checked="status.preferences.download"
-              @change="select(status.preferences.model, !status.preferences.download)" />{{ t.download }}
-          </label>
-          <p>{{ t.explain }}{{ t.note }}</p>
-        </div>
         <div class="stack divider">
           <div class="line">
             <span>{{ t.manual }}</span>
@@ -120,7 +114,7 @@ defineExpose({ show, need })
       </div>
       <div v-else-if="!status.ready[index]" class="actions buttons">
         <button :disabled="changing" @click="install(true)">{{ t.import }}</button>
-        <button class="primary" :disabled="changing || !status.preferences.download" @click="install(false)">{{ error ? t.retry : t.get }}</button>
+        <button class="primary" :disabled="changing" @click="install(false)">{{ error ? t.retry : t.get }}</button>
       </div>
       <div v-else class="actions ready" role="status">{{ t.done }}</div>
     </template>
@@ -133,7 +127,7 @@ defineExpose({ show, need })
 .option span, .transfer div { flex: 1; min-width: 0; }
 .option > small { flex-shrink: 0; }
 small, code { display: block; }
-.permit, .open-download { display: flex; align-items: center; gap: 8px; }
+.open-download { display: flex; align-items: center; gap: 8px; }
 .open-download svg { width: 16px; }
 .ready { color: var(--green); }
 progress { width: 100%; margin: 0; }

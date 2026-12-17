@@ -32,11 +32,7 @@ fn verify() -> Result<(), &'static str> {
     assert!(missing.needs_model && missing.indexed == 0 && missing.failed == 2);
     let mut query_id = 0;
     for model in [Model::Medium, Model::Small, Model::Medium] {
-        Preferences {
-            model,
-            download: false,
-        }
-        .save(data)?;
+        Preferences { model }.save(data)?;
         model.install(data, Some(&models), |_, _| panic!(), |_| true)?;
         let report = indexer::index(data).unwrap();
         println!(

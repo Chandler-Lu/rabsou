@@ -383,6 +383,10 @@ mod tests {
         write(&file, &backup.encode(password).unwrap()).unwrap();
         let bytes = std::fs::read(file).unwrap();
         let restored = Backup::decode(&bytes, password).unwrap();
+        assert_eq!(
+            serde_json::to_value(restored.ocr).unwrap(),
+            serde_json::json!({"model":"small"})
+        );
         let preview = restored.preview();
         assert_eq!(preview.platform, "windows");
         assert_eq!(preview.same_platform, cfg!(windows));

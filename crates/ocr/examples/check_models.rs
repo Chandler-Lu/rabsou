@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 用公开模型文件验证断点续传和离线导入。只打印档位和字节数。
-use ocr::models::{Model, Preferences, Stream};
+use ocr::models::{Model, Stream};
 use std::{
     fs::File,
     io::{Seek, SeekFrom},
@@ -20,11 +20,6 @@ fn main() -> Result<(), &'static str> {
     let tmp = tempfile::tempdir().map_err(|_| "无法建立临时目录")?;
     let dir = tmp.path();
     let model = Model::Small;
-    Preferences {
-        model,
-        download: true,
-    }
-    .save(dir)?;
     let mut resumed = 0;
     let mut fetch = |asset: ocr::models::Asset, offset| {
         resumed += offset;
