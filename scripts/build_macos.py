@@ -5,11 +5,54 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
 
 from release import BUNDLE, copy_licenses, prepare_build, run
+
+
+def signing_identity():
+    """本机可固定签名证书。未配置的机器继续使用临时签名。"""
+    identity = os.environ.get("RABSOU_MACOS_SIGN_IDENTITY")
+    if identity is None:
+        path = Path.home() / "Library/Application Support/RabSouBuild/macos-signing-identity"
+        try:
+            identity = path.read_text(encoding="ascii")
+        except FileNotFoundError:
+            return "-"
+    identity = identity.strip().upper()
+    if identity == "-":
+        return identity
+    if not re.fullmatch(r"[0-9A-F]{40}", identity):
+        raise ValueError("macOS 签名身份应为 40 位证书指纹")
+    identities = subprocess.check_output(
+        ["security", "find-identity", "-v", "-p", "codesigning"], text=True
+    )
+    if not re.search(rf"^\s*\d+\)\s+{identity}\s", identities, re.MULTILINE | re.IGNORECASE):
+        raise ValueError("找不到指定的有效签名身份，请检查证书及对应私钥")
+    return identity
+
+
+def sign_bundle(package, identity):
+    """先签内嵌动态库，再签应用。只用于本机构建，不联系时间戳服务器。"""
+    resources = package / "Contents/Resources"
+    for item in (resources / "libpdfium.dylib", resources / "libonnxruntime.dylib", package):
+        signed = subprocess.run(
+            ["codesign", "--force", "--timestamp=none", "--sign", identity, item],
+            capture_output=True,
+        )
+        if signed.returncode:
+            raise RuntimeError(f"{item.name} 签名失败，请检查钥匙串是否已解锁并允许 codesign 使用私钥")
+        verify = ["codesign", "--verify", "--strict"]
+        if item == package:
+            verify.append("--deep")
+        if identity != "-":
+            verify.extend(["-R", f'=certificate leaf = H"{identity}"'])
+        if subprocess.run([*verify, item], capture_output=True).returncode:
+            raise RuntimeError(f"{item.name} 未通过签名和证书校验")
+    print("已验证临时签名" if identity == "-" else "已验证应用及两份动态库的指定证书签名")
 
 
 def compact_library(source, resources):
@@ -24,7 +67,6 @@ def compact_library(source, resources):
     run("xcrun", "strip", "-x", "-S", target)
     if exports(source) != exports(target):
         raise ValueError(f"{source.name} 精简前后的导出符号不一致")
-    run("codesign", "--force", "--sign", "-", target)
 
 
 def main():
@@ -33,6 +75,7 @@ def main():
     parser.add_argument("licenses", type=Path, help="该 PDFium 构建所附的许可目录")
     parser.add_argument("--onnxruntime", type=Path, required=True, help="解压后的 ONNX Runtime 1.31.0 Apple 芯片目录")
     args = parser.parse_args()
+    identity = signing_identity()
     runtime = args.onnxruntime.resolve()
     ort = runtime / "lib/libonnxruntime.dylib"
     if not ort.is_file() or (runtime / "VERSION_NUMBER").read_text().strip() != "1.31.0":
@@ -87,8 +130,7 @@ def main():
             "NSHighResolutionCapable": True,
         }
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-        run("codesign", "--force", "--sign", "-", package)
-        run("codesign", "--verify", "--deep", "--strict", package)
+        sign_bundle(package, identity)
         # 构建与校验均成功后再替换上一份本地产物。
         if destination.exists():
             destination.rename(Path(stage) / "previous.app")
