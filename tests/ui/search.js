@@ -859,6 +859,7 @@ window.checkDepth = async () => {
   const ready = { ...statusFixture, generation: 11, roots: folders }
   core.invoke = async (cmd, args) => {
     if (cmd === 'deep_parse') return requests.push(args.rootIds.join(','))
+    if (cmd === 'rebuild_project') return requests.push('rebuild-' + args.generation)
     return invoke(cmd, args)
   }
   try {
@@ -874,15 +875,18 @@ window.checkDepth = async () => {
     if (el('.deep-prompt') || requests.length) throw Error('稍后不应发起任务')
     el('.folder').click()
     await nextFrame()
-    document.querySelectorAll('.retry-folder')[1].click()
+    if (el('.retry-folder') || el('.project-roots').innerText.includes('重试')) throw Error('文件夹仍有重试入口')
+    el('.project-actions .rebuild').click()
     await nextFrame()
-    if (requests[0] !== '2') throw Error('文件夹重试范围错误')
+    updateStatus({ ...ready, generation: 12 })
+    await nextFrame()
+    if (requests[0] !== 'rebuild-11' || !el('.deep-prompt')) throw Error('重建项目错误')
     updateStatus({ ...ready, roots: [{ ...folders[0], images: 5 }, { ...folders[1], scans: 3 }, { ...folders[2], offline: true, scans: 1 }] })
     await nextFrame()
     el('.deep-prompt .primary').click()
     await nextFrame()
     if (requests[1] !== '1,2' || el('.deep-prompt')) throw Error('深度解析范围错误')
-    return { skipped: true, retry: requests[0], confirmed: requests[1] }
+    return { skipped: true, rebuild: requests[0], confirmed: requests[1] }
   } finally { core.invoke = invoke }
 }
 
@@ -1289,5 +1293,47 @@ window.checkKeyTabs = async () => {
     await click('.privacy .actions button')
     await click('.settings .actions button')
     return { opened, additional, switches: 6, refreshed: true }
+  } finally { core.invoke = original }
+}
+
+window.checkCatalogRetry = async (keep = false) => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = selector => document.querySelector('.catalog ' + selector)
+  const entries = Array.from({ length: 54 }, (_, i) => ({
+    id: i + 1, name: '实验记录 ' + (i + 1) + '.png', root: i % 3 + 1, offline: i === 2,
+    relative: '资料汇总/本月归档/项目进度与记录/附件/原始数据/图片/实验记录 ' + (i + 1) + '.png',
+    failure: ['empty', 'corrupt', 'deferred'][i % 3],
+  }))
+  let calls = 0
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'list_files') return entries.slice(args.start, args.start + 50)
+    if (cmd === 'retry_unindexed') {
+      if (args.generation !== 14 || Object.keys(args).length !== 1) throw Error('批量重试传参错误')
+      calls++
+      return
+    }
+    return original(cmd, args)
+  }
+  try {
+    updateStatus({ ...statusFixture, generation: 14, failed: entries.map(e => [e.id, e.failure]) })
+    await nextFrame()
+    document.querySelector('.failed-count').click()
+    await nextFrame()
+    const list = el('.catalog-list')
+    if (!el('article:nth-child(3) > button').disabled || list.scrollWidth > list.clientWidth || list.scrollHeight <= list.clientHeight) throw Error('滚动或离线状态错误')
+    if (keep) return { width: getComputedStyle(list, '::-webkit-scrollbar').width, page: list.children.length }
+    el('.pages button:last-child').click()
+    await nextFrame()
+    if (list.children.length !== 4) throw Error('分页错误')
+    el('.retry-all').click()
+    el('.retry-all').click()
+    await nextFrame()
+    if (calls !== 1 || !el('article > button').disabled) throw Error('存在重复任务')
+    entries.splice(0, entries.length, entries[2])
+    updateStatus({ ...statusFixture, generation: 15, failed: [[3, 'deferred']] })
+    await nextFrame()
+    if (list.children.length !== 1 || !el('article > button').disabled) throw Error('更新后的页码或离线状态错误')
+    return { pages: 2, calls, offline: 1 }
   } finally { core.invoke = original }
 }

@@ -116,6 +116,10 @@ const pendingFolders = computed(() => (status.value?.roots ?? []).filter(root =>
 const waiting = computed(() => pendingFolders.value.filter(root => !dismissed.value.has([root.id, root.images, root.scans].join('/'))))
 const waitingText = computed(() => f.deepCount(waiting.value.reduce((n, r) => n + (r.images || 0), 0),
   waiting.value.reduce((n, r) => n + (r.scans || 0), 0)))
+let rebuilding: number | null = null
+function showPending() {
+  for (const r of pendingFolders.value) dismissed.value.delete([r.id, r.images, r.scans].join('/'))
+}
 async function deep(allow: boolean) {
   if (!status.value || deepBusy.value) return
   const folders = waiting.value
@@ -170,6 +174,10 @@ async function monitor() {
       counts.value = []
       if (message.event === 'failed') { paused.value = false; return fail(message.data) }
       status.value = message.data
+      if (rebuilding !== null) {
+        if (rebuilding === status.value.projectId) showPending()
+        rebuilding = null
+      }
     })
   } catch {
     fail(f.startFailed)
@@ -291,7 +299,8 @@ onUnmounted(() => {
         <button class="reset" @click="applyFilters(emptyFilters())">{{ filterText.clear }}</button>
       </div>
     </header>
-    <ProjectDialog v-if="status" ref="projects" :status="status" @closed="input?.focus()" />
+    <ProjectDialog v-if="status" ref="projects" :status="status" :blocked="paused || indexing.running"
+      @rebuilding="rebuilding = status.projectId" @closed="input?.focus()" />
     <FilterDialog v-if="status && active" ref="filterDialog" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
     <aside v-if="notice" role="alert">{{ notice }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
@@ -415,7 +424,9 @@ onUnmounted(() => {
     <footer>
       <button :disabled="!status?.indexed" @click="catalog?.show(false)">{{ f.indexed(status?.indexed ?? 0) }}</button>
       <button class="failed-count" :disabled="!status?.failed.length" @click="catalog?.show(true)">{{ f.failedCount(status?.failed.length ?? 0) }}</button>
-      <span v-if="status?.partial">{{ f.partial(status.partial) }}</span>
+      <button v-if="status?.partial && pendingFolders.length && !waiting.length" @click="showPending"
+        :title="f.deep">{{ f.partial(status.partial) }}</button>
+      <span v-else-if="status?.partial">{{ f.partial(status.partial) }}</span>
       <div v-if="indexing.running || paused" class="index-progress">
         <progress v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="indexing.label" />
         <span>{{ indexing.label }}<template v-if="indexing.total"> {{ indexing.done }}/{{ indexing.total }}</template></span>
@@ -432,7 +443,7 @@ onUnmounted(() => {
       </button>
     </footer>
   </main>
-  <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused" />
+  <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />
   <AnswerDialog v-if="status" ref="answers" :status="status" @settings="privacy?.show('chat')" />
   <SettingsDialog ref="settings" @privacy="privacy?.show($event)" @warning="notice = $event" />
 </template>

@@ -62,6 +62,69 @@ fn first_run() {
     println!("首次启动、监听批量添加、空项目与复用通过，文件=2 解析=1");
 }
 
+fn maintenance() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("index");
+    drop(store::Writer::create(&data).unwrap());
+    let dirs = ["a", "b", "c"].map(|name| {
+        let dir = tmp.path().join(name);
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("note.txt"), format!("资料{name}")).unwrap();
+        for i in 0..26 {
+            fs::write(dir.join(format!("{i}.txt")), "").unwrap();
+        }
+        dir
+    });
+    indexer::save_project(&data, None, "其他".into(), &dirs[2..]).unwrap();
+    indexer::save_project(&data, None, "测试".into(), &dirs[..2]).unwrap();
+    let mut monitor = indexer::Monitor::start(&data).unwrap();
+    let mut sender = monitor.take_sender().unwrap();
+    let initial = monitor.next_report().unwrap();
+    assert_eq!((initial.indexed, initial.failed), (3, 78));
+    let mut session = open(&data);
+    assert!(session.maintenance(0, false).is_err());
+    assert_eq!(session.catalog(true, 50).len(), 2);
+    sender.send(session.maintenance(1, false).unwrap()).unwrap();
+    let mut folders = Vec::new();
+    loop {
+        match monitor.next_event().unwrap() {
+            indexer::MonitorEvent::Progress(counts) => folders = counts,
+            indexer::MonitorEvent::Snapshot(report, _) => {
+                assert_eq!((report.parsed, report.failed), (1, 78));
+                assert_eq!(folders.len(), 2);
+                assert!(folders.iter().all(|&(_, n, total)| (n, total) == (26, 26)));
+                break;
+            }
+            _ => {}
+        }
+    }
+    let versions = || {
+        let db = store::Reader::open(&data).unwrap();
+        db.roots()
+            .unwrap()
+            .iter()
+            .map(|r| db.sources(r.id).unwrap()[0].seq)
+            .collect::<Vec<_>>()
+    };
+    let before = versions();
+    sender.send(session.maintenance(1, true).unwrap()).unwrap();
+    let report = monitor.next_report().unwrap();
+    assert_eq!((report.parsed, report.reused), (3, 0));
+    let after = versions();
+    assert_eq!(before[0], after[0]);
+    assert!(after[1] > before[1] && after[2] > before[2]);
+    assert_eq!(query(&open(&data), 1, &[]).len(), 2);
+    session.status.offline = 1;
+    session.status.roots[0].offline = true;
+    assert!(
+        matches!(session.maintenance(1,false),Ok(indexer::Control::RetryFiles {ids,..}) if ids.len()==26)
+    );
+    assert!(
+        matches!(session.maintenance(1,true),Ok(indexer::Control::Rebuild {roots,..}) if roots.len()==1)
+    );
+    println!("未索引分页=50+2 批量重试=52 离线过滤后=26 重建目录=2 其他项目版本未变");
+}
+
 fn progress_and_retry() {
     use indexer::MonitorEvent;
     let temp = tempfile::tempdir().unwrap();
@@ -250,6 +313,7 @@ fn main() -> ExitCode {
         return code;
     }
     first_run();
+    maintenance();
     progress_and_retry();
     external();
     embeddings();
@@ -313,6 +377,26 @@ fn external() {
             }
         }
         assert_eq!(query(&open(&data), 1, &[id]).len(), 1);
+    }
+    control
+        .send(open(&data).maintenance(1, true).unwrap())
+        .unwrap();
+    let report = monitor.next_report().unwrap();
+    assert_eq!((report.indexed, report.ocr_pages), (0, 0));
+    assert_eq!(open(&data).status.roots[0].images, 1);
+    control
+        .send(open(&data).maintenance(1, false).unwrap())
+        .unwrap();
+    loop {
+        match monitor.next_event().unwrap() {
+            MonitorEvent::Recognize(_) => control.send(Control::Recognized(None)).unwrap(),
+            MonitorEvent::Snapshot(report, _) => {
+                assert_eq!(report.ocr_reused, 0);
+                assert_eq!(report.indexed, 0);
+                break;
+            }
+            _ => {}
+        }
     }
     println!("外部识别模拟应答，真实索引和重扫命中=2，识别请求={requests}");
 }

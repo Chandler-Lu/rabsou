@@ -219,6 +219,41 @@ impl Session {
                     .any(|r| r.id == file.root && r.offline))
     }
 
+    pub fn maintenance(
+        &self,
+        generation: u64,
+        rebuild: bool,
+    ) -> Result<indexer::Control, &'static str> {
+        if generation != self.status.generation {
+            return Err("文件清单已更新，请重试");
+        }
+        let project = self.status.project_id.ok_or("请先选择项目")?;
+        if rebuild {
+            let roots: Vec<_> = self
+                .status
+                .roots
+                .iter()
+                .filter(|r| !r.offline)
+                .map(|r| r.id)
+                .collect();
+            if roots.is_empty() {
+                return Err("当前项目没有在线的文件夹");
+            }
+            return Ok(indexer::Control::Rebuild { project, roots });
+        }
+        // 从快照取全部分页，保留嵌套目录去重和离线判定。
+        let ids: Vec<_> = self
+            .files
+            .iter()
+            .filter(|f| f.failure.is_some() && !self.offline(f))
+            .map(|f| f.id)
+            .collect();
+        if ids.is_empty() {
+            return Err("目前没有可重试的在线文件");
+        }
+        Ok(indexer::Control::RetryFiles { project, ids })
+    }
+
     pub fn file(&self, id: i64) -> Option<PathBuf> {
         let record = indexer::find_file(&self.files, id)?;
         if self.offline(record) || !record.available() {

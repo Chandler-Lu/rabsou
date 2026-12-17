@@ -44,6 +44,8 @@ pub enum Control {
     Plan(store::egress::Plan),
     Recognized(Option<Vec<Vec<text::OcrLine>>>),
     Retry(i64),
+    RetryFiles { project: i64, ids: Vec<i64> },
+    Rebuild { project: i64, roots: Vec<i64> },
     Deep(Vec<i64>),
     Rescan(i64),
     Pause(bool),

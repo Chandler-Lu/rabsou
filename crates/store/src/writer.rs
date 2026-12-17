@@ -167,6 +167,39 @@ impl Batch<'_> {
             .query_row(params![input.hash.as_slice(), input.parser], |r| r.get(0))?)
     }
 
+    /// 只刷新本次重建独占的正文。即使新旧正文相同也要让检索索引重新收录。
+    pub fn reset_content(
+        &mut self,
+        hash: &[u8; 32],
+        roots: &std::collections::BTreeSet<i64>,
+    ) -> Result<()> {
+        let mut stmt = self.db.prepare_cached(
+            "SELECT DISTINCT f.root_id FROM texts t JOIN files f ON f.text_id=t.id WHERE t.content_hash=?1")?;
+        for id in stmt.query_map([hash.as_slice()], |r| r.get::<_, i64>(0))? {
+            if !roots.contains(&id?) {
+                return Ok(());
+            }
+        }
+        self.db
+            .prepare_cached("DELETE FROM ocr_pages WHERE content_hash=?1")?
+            .execute([hash.as_slice()])?;
+        let ids = self
+            .db
+            .prepare_cached("SELECT id FROM texts WHERE content_hash=?1")?
+            .query_map([hash.as_slice()], |r| r.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        for id in ids {
+            self.seq = self
+                .seq
+                .checked_add(1)
+                .ok_or_else(|| anyhow::anyhow!("序号溢出"))?;
+            self.db
+                .prepare_cached("UPDATE texts SET seq=?1 WHERE id=?2")?
+                .execute(params![self.seq, id])?;
+        }
+        Ok(())
+    }
+
     pub fn delete(&mut self, id: i64) -> Result<bool> {
         let next = self
             .seq

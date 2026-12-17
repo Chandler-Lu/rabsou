@@ -183,6 +183,8 @@ export const backend = {
   saveSettings: (patch: Settings) => core().invoke<Settings>('set_settings', { patch }),
   catalog: (generation: number, failed: boolean, start: number) =>
     core().invoke<CatalogItem[]>('list_files', { generation, failed, start }),
+  retryUnindexed: (generation: number) => core().invoke<void>('retry_unindexed', { generation }),
+  rebuild: (generation: number) => core().invoke<void>('rebuild_project', { generation }),
   retry: (generation: number, fileId: number) => core().invoke<void>('retry_file', { generation, fileId }),
   pause: (value: boolean) => core().invoke<void>(value ? 'pause_index' : 'resume_index'),
   deep: (generation: number, rootIds: number[]) => core().invoke<void>('deep_parse', { generation, rootIds }),

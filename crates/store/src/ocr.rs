@@ -20,6 +20,13 @@ fn lines(blob: &[u8]) -> Result<Vec<OcrLine>> {
 }
 
 impl Batch<'_> {
+    pub fn clear_empty_pages(&self, hash: &[u8; 32]) -> Result<()> {
+        self.db
+            .prepare_cached("DELETE FROM ocr_pages WHERE content_hash=?1 AND confidence IS NULL")?
+            .execute([hash.as_slice()])?;
+        Ok(())
+    }
+
     pub fn cached_page(
         &self,
         hash: &[u8; 32],

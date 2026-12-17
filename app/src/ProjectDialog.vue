@@ -6,8 +6,8 @@ import { folderText as t } from './messages'
 import { folderPaths } from './projects'
 
 type Page = 'list' | 'new' | 'add' | 'rename' | 'delete' | 'folder' | 'detach'
-const props = defineProps<{ status: Status }>()
-const emit = defineEmits<{ closed: [] }>()
+const props = defineProps<{ status: Status, blocked: boolean }>()
+const emit = defineEmits<{ closed: [], rebuilding: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const page = ref<Page>('list')
 const active = computed(() => props.status.projects.find(item => item.id === props.status.projectId))
@@ -123,11 +123,12 @@ async function save() {
   }
 }
 
-async function retry(root: Folder) {
-  if (busy.value || root.offline) return
+async function rebuild() {
+  if (busy.value || props.blocked) return
   busy.value = true
   try {
-    await backend.deep(props.status.generation, [root.id])
+    await backend.rebuild(props.status.generation)
+    emit('rebuilding')
     dialog.value?.close()
   } catch (error) { message.value = typeof error === 'string' ? error : t.controlFailed }
   finally { busy.value = false }
@@ -181,22 +182,25 @@ defineExpose({ show })
           </div>
           <div class="project-roots">
             <p v-if="!status.roots.length">{{ t.noFolders }}</p>
-            <div v-for="root in status.roots" :key="root.id" class="folder-row">
-            <button class="project-entry" :disabled="busy" @click="go('folder', root)">
+            <button v-for="root in status.roots" :key="root.id" class="project-entry" :disabled="busy" @click="go('folder', root)">
               <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
               <span><strong>{{ root.label }}</strong><small v-if="root.offline">{{ t.offlineLabel }}</small>
                 <small v-if="root.kind && root.kind !== 'internal'">{{ t[root.kind] }}</small>
                 <small v-if="root.shared">{{ t.shared }}</small><span>{{ root.path }}</span><span v-if="root.images || root.scans" class="pending-docs">{{ t.deepCount(root.images || 0, root.scans || 0) }}</span></span>
               <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
             </button>
-            <button class="retry-folder" :disabled="busy || root.offline || status.indexing" :title="t.retryHint + t.deepHint"
-              :aria-label="t.retryFolder + ' · ' + root.label" @click="retry(root)">{{ t.retryFolder }}</button>
-            </div>
           </div>
         </div>
       </div>
       <p v-if="message" role="alert">{{ message }}</p>
-      <div class="project-actions"><button class="primary" :disabled="busy" @click="dialog?.close()">{{ t.done }}</button></div>
+      <div class="project-actions">
+        <button class="rebuild" :disabled="busy || blocked || !status.roots.some(root => !root.offline)"
+          :title="t.rebuildHint" @click="rebuild">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
+          {{ t.rebuild }}
+        </button>
+        <button class="primary" :disabled="busy" @click="dialog?.close()">{{ t.done }}</button>
+      </div>
     </template>
     <form v-else @submit.prevent="save">
       <div class="project-fields">
@@ -222,7 +226,7 @@ defineExpose({ show })
           <p v-if="folder?.shared">{{ t.sharedHint }}</p>
           <div class="project-row">
             <label for="rules">{{ t.rules }}</label>
-            <button type="button" :disabled="busy" @click="rescan">{{ t.rescan }}</button>
+            <button v-if="folder?.kind && folder.kind !== 'internal'" type="button" :disabled="busy || blocked" @click="rescan">{{ t.rescan }}</button>
           </div>
           <textarea id="rules" v-model="rules" rows="4" :placeholder="t.rulesExample" spellcheck="false" />
           <p>{{ t.rulesHint }}</p>

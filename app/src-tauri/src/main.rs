@@ -330,6 +330,16 @@ async fn retry_file(
     control(&state, indexer::Control::Retry(file_id))
 }
 
+#[tauri::command]
+async fn retry_unindexed(state: State<'_, Desktop>, generation: u64) -> Result<(), &'static str> {
+    control(&state, state.session()?.maintenance(generation, false)?)
+}
+
+#[tauri::command]
+async fn rebuild_project(state: State<'_, Desktop>, generation: u64) -> Result<(), &'static str> {
+    control(&state, state.session()?.maintenance(generation, true)?)
+}
+
 fn control(state: &Desktop, command: indexer::Control) -> Result<(), &'static str> {
     state
         .controller
@@ -660,6 +670,8 @@ fn main() -> std::process::ExitCode {
             index_status,
             list_files,
             retry_file,
+            retry_unindexed,
+            rebuild_project,
             pause_index,
             resume_index,
             rescan,

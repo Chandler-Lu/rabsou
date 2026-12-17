@@ -181,6 +181,7 @@ fn fingerprint(path: &Path) -> Result<Hash> {
 
 struct Pending {
     defer: bool,
+    retry: bool,
     engine: Option<String>,
     meta: FileMeta,
     path: PathBuf,
@@ -246,10 +247,29 @@ impl Scanner {
         let mut needs_model = false;
         let mut retries = BTreeSet::new();
         let mut rescan = BTreeSet::new();
+        let mut rebuild = BTreeSet::new();
+        let mut db = Reader::open(data)?;
+        let mut roots = db.roots()?;
+        if crate::volumes::refresh(writer, &roots)? {
+            db = Reader::open(data)?;
+            roots = db.roots()?;
+        }
+        let projects = db.projects()?;
         let mut deep = BTreeSet::new();
         for job in jobs {
             match job {
                 Control::Deep(roots) => deep.extend(roots.iter().copied()),
+                Control::Rebuild { project, roots } => {
+                    if let Some(active) = projects.current().filter(|p| p.id == *project) {
+                        rebuild
+                            .extend(roots.iter().copied().filter(|id| active.roots.contains(id)));
+                    }
+                }
+                Control::RetryFiles { project, ids } => {
+                    if projects.active == Some(*project) {
+                        retries.extend(ids.iter().copied());
+                    }
+                }
                 Control::Retry(id) => {
                     retries.insert(*id);
                 }
@@ -263,14 +283,8 @@ impl Scanner {
                 | Control::RefreshVectors => {}
             }
         }
-        let mut db = Reader::open(data)?;
-        let mut roots = db.roots()?;
-        if crate::volumes::refresh(writer, &roots)? {
-            db = Reader::open(data)?;
-            roots = db.roots()?;
-        }
+        rescan.extend(rebuild.iter().copied());
         // 仅当每个包含父目录的项目都单列了该子目录时，才可跳过父目录下的这棵子树。
-        let projects = db.projects()?;
         let paths: BTreeMap<_, _> = roots
             .iter()
             .filter_map(|r| Some((r.path()?, r.id)))
@@ -353,7 +367,11 @@ impl Scanner {
                         .and_then(|r| r.engine.as_ref())
                         .is_some_and(|s| s.starts_with("ppocrv6-") && s != local.engine());
                 let requested = previous.as_ref().is_some_and(|row| {
-                    retries.contains(&row.id)
+                    (row.failed
+                        && retries.contains(&row.id)
+                        && projects
+                            .current()
+                            .is_some_and(|p| p.roots.contains(&root.id)))
                         || (deep.contains(&root.id)
                             && (row.failed || row.partial || row.pending_ocr))
                 });
@@ -368,7 +386,8 @@ impl Scanner {
                 let defer = self.defer_new
                     && visual
                     && !requested
-                    && !(unchanged && (pending_model || change_model));
+                    && (rebuild.contains(&root.id)
+                        || !(unchanged && (pending_model || change_model)));
                 if !retry
                     && previous.is_some_and(|row| {
                         (row.size, row.mtime, row.ctime) == (meta.size, meta.mtime, meta.ctime)
@@ -383,8 +402,11 @@ impl Scanner {
                         kind,
                         Pending {
                             defer,
+                            retry: requested,
                             // 切换服务、首次安装本地模型均不回传存量文档。
-                            engine: if unchanged && !explicit {
+                            engine: if (unchanged && !explicit)
+                                || (rebuild.contains(&root.id) && !requested)
+                            {
                                 None
                             } else {
                                 match kind {
@@ -474,14 +496,23 @@ impl Scanner {
         let mut deferred_images = Vec::new();
         let mut cached = Vec::new();
         let mut fresh = Vec::new();
+        rebuild.retain(|root| !offline.contains(root));
+        let mut reset = BTreeSet::new();
+        let mut retry_pages = BTreeSet::new();
         for ((kind, hash, engine, defer), files) in groups {
             let whole = kind == Kind::Pdf && engine.is_some() && self.plan.whole;
-            let mut found = if whole {
+            let rebuilding = files.iter().any(|f| rebuild.contains(&f.meta.root));
+            if rebuilding {
+                reset.insert(hash);
+            } else if files.iter().any(|f| f.retry) && matches!(kind, Kind::Image | Kind::Pdf) {
+                retry_pages.insert(hash);
+            }
+            let mut found = if whole || rebuilding {
                 None
             } else {
                 db.cached(&hash, kind.parser(), kind.version())?
             };
-            if found.is_none() && matches!(kind, Kind::Image | Kind::Pdf) {
+            if !rebuilding && found.is_none() && matches!(kind, Kind::Image | Kind::Pdf) {
                 let parser = engine.as_ref().map_or_else(
                     || local.parser(kind),
                     |e| format!("{}@{}", kind.parser(), e),
@@ -501,6 +532,12 @@ impl Scanner {
         drop(db);
         let mut scans = Vec::new();
         writer.transaction(|batch| {
+            for hash in reset {
+                batch.reset_content(&hash, &rebuild)?;
+            }
+            for hash in retry_pages {
+                batch.clear_empty_pages(&hash)?;
+            }
             for item in deferred_images {
                 item.save(batch, Err(Failure::Deferred), 0)?;
                 advance(item.meta.root)?;
