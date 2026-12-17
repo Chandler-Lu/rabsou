@@ -4,7 +4,12 @@ use global_hotkey::{
     hotkey::{HotKey, Modifiers},
 };
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path, sync::Mutex};
+use std::{
+    cell::RefCell,
+    fs,
+    path::Path,
+    sync::{Mutex, mpsc},
+};
 use tauri::{AppHandle, Manager, State, image::Image, menu::MenuBuilder, tray::TrayIconBuilder};
 
 const TRAY: &str = "rabsou";
@@ -186,27 +191,33 @@ pub(super) fn show(app: &AppHandle) {
 #[derive(Default)]
 pub(super) struct Background {
     settings: Settings,
-    manager: Option<GlobalHotKeyManager>,
     key: Option<HotKey>,
 }
 
-impl Background {
-    fn register(&mut self, key: HotKey) -> Result<(), &'static str> {
-        if self.manager.is_none() {
-            self.manager = Some(GlobalHotKeyManager::new().map_err(|_| CONFLICT)?);
+// Windows 快捷键管理器持有窗口句柄。只在创建窗口的主线程上注册、注销和销毁。
+thread_local! {
+    static HOTKEYS: RefCell<Option<GlobalHotKeyManager>> = const { RefCell::new(None) };
+}
+
+fn register(key: HotKey) -> Result<(), &'static str> {
+    HOTKEYS.with_borrow_mut(|manager| {
+        if manager.is_none() {
+            *manager = Some(GlobalHotKeyManager::new().map_err(|_| CONFLICT)?);
         }
-        self.manager
+        manager
             .as_ref()
             .unwrap()
             .register(key)
             .map_err(|_| CONFLICT)
-    }
+    })
+}
 
-    fn unregister(&self, key: Option<HotKey>) {
-        if let (Some(manager), Some(key)) = (&self.manager, key) {
+fn unregister(key: Option<HotKey>) {
+    HOTKEYS.with_borrow(|manager| {
+        if let (Some(manager), Some(key)) = (manager, key) {
             let _ = manager.unregister(key);
         }
-    }
+    });
 }
 
 pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -233,7 +244,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         }
     }));
     match shortcut(&state.settings.shortcut) {
-        Ok(Some(key)) if state.register(key).is_ok() => state.key = Some(key),
+        Ok(Some(key)) if register(key).is_ok() => state.key = Some(key),
         Ok(None) => {}
         _ => {
             state.settings.shortcut.clear();
@@ -264,8 +275,8 @@ pub(super) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 pub(super) fn shutdown(app: &AppHandle) {
     let mut state = app.state::<Mutex<Background>>().inner().lock().unwrap();
     let key = state.key.take();
-    state.unregister(key);
-    state.manager.take();
+    unregister(key);
+    HOTKEYS.take();
 }
 
 #[tauri::command]
@@ -274,30 +285,37 @@ pub(super) fn get_settings(state: State<'_, Mutex<Background>>) -> Settings {
 }
 
 #[tauri::command]
-pub(super) fn set_settings(
-    app: AppHandle,
-    state: State<'_, Mutex<Background>>,
-    patch: Patch,
-) -> Result<Settings, &'static str> {
+pub(super) fn set_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str> {
+    let (tx, rx) = mpsc::sync_channel(1);
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(apply_settings(handle, patch));
+    })
+    .map_err(|_| SAVE)?;
+    rx.recv().map_err(|_| SAVE)?
+}
+
+fn apply_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str> {
     let dir = super::data_dir(&app)?;
+    let state = app.state::<Mutex<Background>>();
     let mut state = state.lock().unwrap();
     let settings = state.settings.patched(patch);
     let key = shortcut(&settings.shortcut)?;
     let changed = key != state.key;
     // 新组合注册成功并落盘后才释放旧键。发生冲突时旧组合仍可唤出。
     if changed && let Some(k) = key {
-        state.register(k)?;
+        register(k)?;
     }
     let result = apply_icons(&app, &state.settings, &settings).and_then(|()| save(&dir, &settings));
     if let Err(error) = result {
         if changed {
-            state.unregister(key);
+            unregister(key);
         }
         let _ = apply_icons(&app, &settings, &state.settings);
         return Err(error);
     }
     if changed {
-        state.unregister(state.key);
+        unregister(state.key);
     }
     state.key = key;
     state.settings = settings.clone();

@@ -28,3 +28,13 @@ search = { path = "crates/search" }
 extract = { path = "crates/extract" }
 ipc = { path = "crates/ipc" }
 indexer = { path = "crates/indexer" }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# 保留构建期过程宏的动态导出，避免 macOS 无法加载它们。
+[profile.release.build-override]
+strip = "none"

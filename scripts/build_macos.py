@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""从本地依赖构建供本机验证的 Apple 芯片应用与命令行工具。"""
+"""构建 Apple 芯片应用和命令行工具。"""
 import argparse
 import json
 import os
@@ -9,9 +9,22 @@ import shutil
 import subprocess
 import tempfile
 
+from release import BUNDLE, copy_licenses, prepare_build, run
 
-def run(*args, cwd=None):
-    subprocess.run(args, cwd=cwd, check=True)
+
+def compact_library(source, resources):
+    def exports(path):
+        return sorted(subprocess.check_output(["nm", "-gUj", path]).splitlines())
+
+    target = resources / source.name
+    shutil.copyfile(source, target)
+    target.chmod(0o755)
+    if subprocess.run(["codesign", "-d", target], stderr=subprocess.DEVNULL).returncode == 0:
+        run("codesign", "--remove-signature", target)
+    run("xcrun", "strip", "-x", "-S", target)
+    if exports(source) != exports(target):
+        raise ValueError(f"{source.name} 精简前后的导出符号不一致")
+    run("codesign", "--force", "--sign", "-", target)
 
 
 def main():
@@ -27,7 +40,7 @@ def main():
     run("lipo", "-verify_arch", "arm64", ort)
     library = args.pdfium.resolve()
     licenses = args.licenses.resolve()
-    if not library.is_file() or not licenses.is_dir():
+    if library.name != "libpdfium.dylib" or not library.is_file() or not licenses.is_dir():
         parser.error("缺少 PDFium 动态库或许可目录")
 
     os.chdir(Path(__file__).resolve().parents[1])
@@ -35,15 +48,16 @@ def main():
     version = json.loads(Path("app/package.json").read_text())["version"]
     minimum = config["bundle"]["macOS"]["minimumSystemVersion"]
     target = "aarch64-apple-darwin"
-    os.environ.update(MACOSX_DEPLOYMENT_TARGET=minimum, CARGO_PROFILE_RELEASE_STRIP="none")
+    prepare_build(target)
+    os.environ["MACOSX_DEPLOYMENT_TARGET"] = minimum
     run("lipo", "-verify_arch", "arm64", library)
     run("npm", "run", "build", cwd="app")
     run("cargo", "build", "--release", "--locked", "--workspace", "--target", target,
         "--features", "tauri/custom-protocol")
 
-    source = Path("target") / target / "release"
+    source = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / target / "release"
     release = Path("target/release")
-    output = release / "bundle/macos"
+    output = BUNDLE / "macos"
     output.mkdir(exist_ok=True, parents=True)
     destination = output / "RabSou.app"
     with tempfile.TemporaryDirectory(dir=output) as stage:
@@ -55,16 +69,9 @@ def main():
         resources.mkdir()
         shutil.copy(source / binary, contents / "MacOS" / binary)
         shutil.copy("app/src-tauri/icons/icon.icns", resources)
-        shutil.copy("LICENSE", resources)
-        shutil.copy("crates/text/UNICODE-LICENSE.txt", resources)
-        shutil.copytree(licenses, resources / "PDFium-LICENSES")
-        dylib = resources / "libpdfium.dylib"
-        shutil.copy(library, dylib)
-        engine = resources / ort.name
-        shutil.copy(ort, engine)
-        for name in ("LICENSE", "ThirdPartyNotices.txt", "Privacy.md"):
-            shutil.copy(runtime / name, resources / ("ONNXRuntime-" + name))
-        run("codesign", "--force", "--sign", "-", engine)
+        copy_licenses(resources, licenses, runtime)
+        compact_library(library, resources)
+        compact_library(ort, resources)
         info = {
             "CFBundleIdentifier": config["identifier"],
             "CFBundleExecutable": binary,
@@ -80,7 +87,6 @@ def main():
             "NSHighResolutionCapable": True,
         }
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
-        run("codesign", "--force", "--sign", "-", dylib)
         run("codesign", "--force", "--sign", "-", package)
         run("codesign", "--verify", "--deep", "--strict", package)
         # 构建与校验均成功后再替换上一份本地产物。

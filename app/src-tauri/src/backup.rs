@@ -157,18 +157,16 @@ impl Backup {
         let old = background::get_settings(app.state());
         let original = Preferences::load(&dir);
         let patch = self.desktop.import_patch(self.platform == OS)?;
-        on_main(app, move |app| {
-            background::set_settings(app.clone(), app.state(), patch)
-        })?;
+        background::set_settings(app.clone(), patch)?;
         // 凭据保存失败时回滚桌面和 OCR。项目路径与外发策略最后在同一个事务中提交。
         let result = self
             .ocr
             .save(&dir)
             .and_then(|()| self.services.restore(&dir, projects));
         if let Err(err) = result {
-            let desktop = on_main(app, move |app| {
-                background::set_settings(app.clone(), app.state(), old.import_patch(true)?)
-            });
+            let desktop = old
+                .import_patch(true)
+                .and_then(|patch| background::set_settings(app.clone(), patch));
             if original.save(&dir).is_err() || desktop.is_err() {
                 return Err("导入失败，部分设置未能还原，请检查本机设置");
             }
