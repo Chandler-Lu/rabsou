@@ -94,6 +94,10 @@ onBeforeUnmount(() => { serial++; clear() })
 .pdf-tools { display: flex; align-items: center; font-size: 12px; padding: 4px 9px; color: var(--muted); }
 .pdf-tools span { margin-inline: 3px; }
 .pdf-tools button:nth-of-type(3) { margin-left: auto; }
+@container preview (max-width: 245px) {
+  .pdf-tools { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; justify-items: center; }
+  .pdf-tools span { white-space: nowrap; }
+}
 .pdf-viewport { flex: 1; overflow: auto; background: var(--mist); padding: 12px; outline-offset: -2px; }
 .pdf-viewport p { text-align: center; color: var(--muted); font-size: 13px; }
 .pdf-paper { position: relative; margin: auto; box-shadow: 0 1px 5px #142e3526; }

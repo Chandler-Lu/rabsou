@@ -28,13 +28,15 @@ const {
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
 const preview = ref<InstanceType<typeof TextPreview>>()
 const previewShown = ref(true)
-const share = ref(48)
+const defaultShare = 60
+const share = ref(defaultShare)
+const dividerWidth = 9
 const workspace = ref<HTMLElement>()
 function resize(value: number) {
-  const width = workspace.value?.clientWidth
-  if (!width) return
+  const width = (workspace.value?.clientWidth ?? 0) - dividerWidth
+  if (width <= 0) return
   const min = Math.max(23000 / width, 25)
-  const max = Math.min(100 - 27000 / width, 75)
+  const max = Math.min(100 - 15000 / width, 75)
   share.value = Math.max(min, Math.min(max, value))
 }
 function drag(event: PointerEvent) {
@@ -42,7 +44,7 @@ function drag(event: PointerEvent) {
   if (event.type === 'pointerdown') bar.setPointerCapture(event.pointerId)
   if (!bar.hasPointerCapture(event.pointerId)) return
   const box = workspace.value!.getBoundingClientRect()
-  resize((event.clientX - box.left) * 100 / box.width)
+  resize((event.clientX - box.left - dividerWidth / 2) * 100 / (box.width - dividerWidth))
 }
 
 const progress = computed(() => candidates.value == null ? t.searching : t.verified + ' ' + verified.value + ' / ' + candidates.value)
@@ -343,7 +345,7 @@ onUnmounted(() => {
         </div>
       </div>
       <div ref="workspace" class="workspace" :class="{ split: previewShown && issued }"
-        :style="{ '--share': share + '%' }">
+        :style="{ '--results': share + 'fr', '--preview': (100 - share) + 'fr', '--divider': dividerWidth + 'px' }">
         <div ref="viewport" class="scroll" :style="{ '--row-height': rowHeight + 'px' }">
           <div aria-hidden="true" :style="{ height: windowRows.before + 'px' }"></div>
           <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
@@ -374,7 +376,7 @@ onUnmounted(() => {
         <template v-if="previewShown && issued && hits[selected]">
           <div role="separator" tabindex="0" aria-orientation="vertical" class="splitter"
             :aria-label="pt.resize" :aria-valuenow="Math.round(share)" aria-valuemin="25" aria-valuemax="75"
-            @pointerdown.prevent="drag" @pointermove="drag" @dblclick="share = 48"
+            @pointerdown.prevent="drag" @pointermove="drag" @dblclick="share = defaultShare"
             @keydown.left.prevent="resize(share - 3)" @keydown.right.prevent="resize(share + 3)" />
           <TextPreview ref="preview" :key="issued + '-' + hits[selected].fileId"
             :query-id="issued" :generation="status!.generation" :hit="hits[selected]"

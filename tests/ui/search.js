@@ -300,6 +300,19 @@ function mockPreview(id) {
     offset: 0, more: false, partial: false }
 }
 
+function checkPreviewWidth() {
+  const width = selector => document.querySelector(selector).getBoundingClientRect().width
+  const results = width('.workspace > .scroll')
+  const preview = width('.workspace > .preview')
+  const available = width('.workspace') - width('.splitter')
+  if (Math.abs(results - available * .6) > 1 || Math.abs(preview - available * .4) > 1 ||
+      document.querySelector('.splitter').getAttribute('aria-valuenow') !== '60') throw Error('默认分栏比例错误')
+  for (const tools of document.querySelectorAll('.preview-head, .preview-tools, .pdf-tools')) {
+    if (tools.scrollWidth > tools.clientWidth + 1) throw Error('预览工具栏溢出')
+  }
+  return [results, preview]
+}
+
 // 先运行 checkComposition，并等首轮查询完成。
 window.checkPreview = async () => {
   const el = selector => document.querySelector(selector)
@@ -327,6 +340,7 @@ window.checkPreview = async () => {
     return invoke(command, args)
   }
   try {
+    const widths = checkPreviewWidth()
     assertFocus(1)
     await press('F3')
     assertFocus(2)
@@ -361,12 +375,15 @@ window.checkPreview = async () => {
     await frames()
     assertFocus(1)
     const bar = el('.splitter')
+    checkPreviewWidth()
     const width = el('.scroll').clientWidth
     bar.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
     await frames()
     if (el('.scroll').clientWidth >= width) throw Error('分隔条未调整')
     bar.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-    return { opened, revealed, jump: true, staleIgnored: true, table: true, heading: true, resize: true }
+    await frames()
+    checkPreviewWidth()
+    return { opened, revealed, jump: true, staleIgnored: true, table: true, heading: true, resize: true, widths }
   } finally {
     core.invoke = invoke
   }
@@ -443,6 +460,7 @@ window.checkPdfView = async (keep = false) => {
   }
   const results = []
   const verify = async (page, focus) => {
+    checkPreviewWidth()
     const img = el('.pdf-paper img')
     await img.decode()
     const rect = img.getBoundingClientRect()
