@@ -667,6 +667,7 @@ fn main() -> std::process::ExitCode {
             privacy::list_models,
             privacy::test_endpoint,
             privacy::interpret_query,
+            privacy::expand_term,
             answers::ask,
             answers::stop_answer,
             privacy::set_embedding,

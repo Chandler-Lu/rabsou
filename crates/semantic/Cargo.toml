@@ -16,6 +16,7 @@ serde_json.workspace = true
 time = "0.3"
 
 search.workspace = true
+regex.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

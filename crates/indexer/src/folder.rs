@@ -90,7 +90,7 @@ pub fn build_folder(root: &Path, data: &Path) -> Result<Vec<FileRecord>> {
 }
 
 /// 命令行和桌面端在同一份文件清单上应用过滤条件。空集合表示不限。
-#[derive(Default, serde::Deserialize)]
+#[derive(Clone, Default, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FileFilter {
     pub root_ids: Vec<i64>,

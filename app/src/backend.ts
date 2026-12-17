@@ -25,6 +25,7 @@ export type Models = { preferences: ModelPreferences, ready: boolean[], assets: 
 export type ModelProgress = { name: string, done: number, total: number }
 export type Mode = 'off' | 'manual' | 'auto'
 export type NaturalPlan = {
+  probe?: string
   text: string, exts: string[], mtimeFrom: string | null, mtimeTo: string | null, nameOnly: boolean
 }
 export type ApiKind = 'chat' | 'embedding' | 'vision'
@@ -167,7 +168,9 @@ export const backend = {
     return core().invoke<Answer>('ask', { req, onEvent })
   },
   stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),
-  interpret: (question: string, today: string) => core().invoke<NaturalPlan>('interpret_query', { question, today }),
+  interpret: (question: string, today: string, smart = false) =>
+    core().invoke<NaturalPlan>('interpret_query', smart ? { question, today, smart } : { question, today }),
+  expandTerm: (queryId: number) => core().invoke<string[]>('expand_term', { queryId }),
   credentialSaved: (slot: KeySlot, policy: Privacy['policy']) =>
     core().invoke<boolean>('credential_saved', { slot, policy }),
   listModels: (kind: ApiKind, endpoint: string, global: Mode, key: string | null) =>

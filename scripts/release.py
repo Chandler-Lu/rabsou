@@ -31,6 +31,7 @@ def run(*args, cwd=None):
 def copy_licenses(destination, pdfium_licenses, runtime):
     shutil.copy("LICENSE", destination)
     shutil.copy("crates/text/UNICODE-LICENSE.txt", destination)
+    shutil.copy("crates/index/PINYIN-LICENSE.txt", destination)
     shutil.copytree(pdfium_licenses, destination / "PDFium-LICENSES")
     for name in ("LICENSE", "ThirdPartyNotices.txt", "Privacy.md"):
         shutil.copy(runtime / name, destination / ("ONNXRuntime-" + name))

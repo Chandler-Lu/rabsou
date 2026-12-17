@@ -356,7 +356,7 @@ test('智能找文件只在主动选择时发问题，保留目录和大小，�
   expect(remote).not.toHaveBeenCalled()
   await state.interpret()
   await vi.advanceTimersByTimeAsync(160)
-  expect(remote).toHaveBeenCalledWith(original, '2026-12-01')
+  expect(remote).toHaveBeenCalledWith(original, '2026-12-01', true)
   expect(local.mock.lastCall![0]).toMatchObject({
     text: '水务 方案 OR 规划 -初稿', regex: false, nameOnly: true, rootIds: [1], sizeMin: 2097152,
     exts: ['pptx', 'ppt'], mtimeFrom: +new Date(2026, 10, 1), mtimeTo: +new Date(2026, 11, 1) - 1,
@@ -427,4 +427,99 @@ test('同项目刷新不清除回退提示，主动修改筛选条件仍让旧�
   await pending
   expect(state.query.value).toBe('找预算')
   expect(state.options.regex).toBe(true)
+})
+
+function abbreviationSearch(text = 'dsth', count = 1) {
+  const state = setup()
+  const local = vi.spyOn(backend, 'search').mockImplementation(async (_, send) => {
+    const hit = { fileId: 1, name: '示例.txt', dir: '', ext: 'txt', size: 10, mtime: 0, count, nameHit: true, offline: false, score: 0 }
+    send({ event: 'batch', data: { hits: [hit], verified: 1 } })
+    send({ event: 'done', data: { total: 1, order: [1], scores: [1], elapsedMs: 2 } })
+  })
+  vi.spyOn(backend, 'cancel').mockResolvedValue()
+  vi.spyOn(backend, 'interpret').mockResolvedValue({
+    text, probe: 'dsth', nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null,
+  })
+  const expand = vi.spyOn(backend, 'expandTerm').mockResolvedValue(['动态试验台', '"Dynamic System Test Hub"'])
+  state.filters.value = { ...emptyFilters(), roots: [1], types: 'txt', min: '2' }
+  state.query.value = 'dsth'
+  return { state, local, expand }
+}
+
+test('复用已完成的首轮检索，只传查询编号，补搜保留原词和筛选，撤销不再核对', async () => {
+  const { state, local, expand } = abbreviationSearch()
+  await vi.advanceTimersByTimeAsync(160)
+  expect(expand).not.toHaveBeenCalled()
+  await state.interpret()
+  expect(expand).toHaveBeenCalledExactlyOnceWith(local.mock.calls[0][0].queryId)
+  await vi.advanceTimersByTimeAsync(160)
+  expect(local).toHaveBeenCalledTimes(2)
+  expect(local.mock.lastCall![0]).toMatchObject({
+    text: 'dsth OR 动态试验台 OR "Dynamic System Test Hub"', exts: ['txt'], rootIds: [1], sizeMin: 2097152,
+  })
+  expect(state.interpreting.value).toBe(false)
+  state.undoInterpret()
+  await vi.advanceTimersByTimeAsync(160)
+  expect(state.query.value).toBe('dsth')
+  expect(expand).toHaveBeenCalledTimes(1)
+})
+
+test('复杂问题先查原词再补搜，保留其余关键词和排除词，可一次撤销', async () => {
+  const { state, local, expand } = abbreviationSearch('dsth 电池 OR battery -初稿')
+  state.query.value = '找 dsth 的电池资料，排除初稿'
+  await state.interpret()
+  await vi.advanceTimersByTimeAsync(350)
+  expect(local.mock.calls.map(([q]) => q.text)).toEqual([
+    'dsth 电池 OR battery -初稿', 'dsth OR 动态试验台 OR "Dynamic System Test Hub" 电池 OR battery -初稿',
+  ])
+  expect(expand).toHaveBeenCalledTimes(1)
+  state.undoInterpret()
+  expect(state.query.value).toBe('找 dsth 的电池资料，排除初稿')
+})
+
+test.each(['撤销', '切换项目', '修改输入', '刷新索引'])('核对时%s，忽略晚到的别名且不重新外发', async action => {
+  const { state, expand } = abbreviationSearch()
+  let finish!: (terms: string[]) => void
+  expand.mockReturnValue(new Promise<string[]>(resolve => { finish = resolve }))
+  await vi.advanceTimersByTimeAsync(160)
+  const request = state.interpret()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(state.hits.value).toHaveLength(1)
+  expect(state.interpreting.value).toBe(true)
+  if (action === '撤销') state.undoInterpret()
+  if (action === '切换项目') state.status.value = { ...state.status.value!, projectId: 2 }
+  if (action === '修改输入') state.query.value = '新词'
+  if (action === '刷新索引') state.status.value = { ...state.status.value!, generation: 2 }
+  finish(['旧别名'])
+  await request
+  await vi.advanceTimersByTimeAsync(160)
+  expect(state.query.value).toBe(action === '修改输入' ? '新词' : 'dsth')
+  expect(state.interpreting.value).toBe(false)
+  expect(expand).toHaveBeenCalledTimes(1)
+})
+
+test.each(['仅文件名', '文件名命中', '未获许可'])('%s时保留首轮搜索', async action => {
+  const { state, local, expand } = abbreviationSearch('dsth', action === '文件名命中' ? 0 : 1)
+  state.options.nameOnly = action === '仅文件名'
+  expand.mockRejectedValueOnce('未同意发送资料')
+  await state.interpret()
+  await vi.advanceTimersByTimeAsync(350)
+  expect(expand).toHaveBeenCalledTimes(1)
+  expect(state.options.nameOnly).toBe(action === '仅文件名')
+  expect(state.query.value).toBe('dsth')
+  expect(state.hits.value).toHaveLength(1)
+  expect(state.interpreting.value).toBe(false)
+  expect(local).toHaveBeenCalledTimes(1)
+})
+
+test('再次点击智能找文件不会把本机提取的别名作为新问题发送', async () => {
+  const { state } = abbreviationSearch()
+  await state.interpret()
+  await vi.advanceTimersByTimeAsync(350)
+  expect(state.query.value).toContain('动态试验台')
+  await state.interpret()
+  await vi.advanceTimersByTimeAsync(350)
+  expect(vi.mocked(backend.interpret).mock.calls.map(([question]) => question)).toEqual(['dsth', 'dsth'])
+  state.undoInterpret()
+  expect(state.query.value).toBe('dsth')
 })

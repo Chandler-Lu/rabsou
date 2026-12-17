@@ -13,3 +13,5 @@ regex.workspace = true
 tantivy = "0.27"
 tempfile.workspace = true
 text.workspace = true
+pinyin = { version = "0.11", default-features = false, features = ["plain"] }
+tantivy-fst = "0.5"

@@ -313,6 +313,7 @@ fn main() -> ExitCode {
         return code;
     }
     first_run();
+    smart_expansion();
     maintenance();
     progress_and_retry();
     external();
@@ -608,4 +609,150 @@ fn embeddings() {
     assert!(empty.passages.is_empty());
     println!("仅语义命中=20 向量失败回退关键词命中=20 目录过滤后命中=0");
     println!("真实索引进程分块=20 暂停前=16 恢复后=4 模拟接口调用=2");
+}
+
+fn smart_expansion() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("db");
+    drop(store::Writer::create(&data).unwrap());
+    let folders = ["a", "b", "c"].map(|name| temp.path().join(name));
+    for dir in &folders {
+        fs::create_dir(dir).unwrap();
+    }
+    indexer::save_project(&data, None, "合成项目".into(), &folders).unwrap();
+    for (i, body) in [
+        "动态试验台（DSTH）",
+        "动态试验台记录",
+        "dsth 周报",
+        "battery",
+        "电池",
+    ]
+    .iter()
+    .enumerate()
+    {
+        fs::write(folders[0].join(format!("{i}.txt")), body).unwrap();
+    }
+    fs::write(folders[1].join("other.txt"), "电子图书馆（DSTH）").unwrap();
+    // 这一组里没有任何拉丁字母缩写。相隔的两个三字片段不能被拼成一个新词。
+    fs::write(folders[2].join("plain.txt"), "供应商为道生天合股份有限公司").unwrap();
+    fs::write(folders[2].join("note.txt"), "东山天蓝，远山天河").unwrap();
+    fs::write(folders[2].join("星河材料.txt"), "合成记录").unwrap();
+    indexer::index(&data).unwrap();
+    let session = open(&data);
+    let id = session
+        .status
+        .roots
+        .iter()
+        .find(|r| Path::new(&r.path) == folders[0].canonicalize().unwrap())
+        .unwrap()
+        .id;
+    let prompts = egress::Confirmations::default();
+    prompts.subscribe(|_| panic!("未配置模型不能请求发送"));
+    let search = |query_id, text: &str, roots: Vec<i64>, name_only| {
+        session
+            .search(&SearchRequest {
+                query_id,
+                text: text.into(),
+                regex: false,
+                word: false,
+                case_sensitive: false,
+                name_only,
+                order: Default::default(),
+                filter: indexer::FileFilter {
+                    root_ids: roots,
+                    ..Default::default()
+                },
+            })
+            .unwrap()
+            .len()
+    };
+    let smart = |word| semantic::smart_query(word, "2026-12-01", |_, _| panic!()).unwrap();
+    assert_eq!(search(1, &smart("battery").text, vec![id], false), 2);
+    let term = smart("dsth").text;
+    assert_eq!(search(2, &term, vec![id], false), 2);
+    assert!(session.expand_term(&data, &prompts, 2, || false).is_err());
+    let aliases = session.expand_term(&data, &prompts, 2, || true).unwrap();
+    assert_eq!(aliases, ["动态试验台"]);
+    assert_eq!(
+        search(3, &format!("{term} OR {}", aliases[0]), vec![id], false),
+        3
+    );
+    assert!(session.expand_term(&data, &prompts, 2, || true).is_err());
+    let second = session
+        .status
+        .roots
+        .iter()
+        .find(|r| Path::new(&r.path) == folders[1].canonicalize().unwrap())
+        .unwrap()
+        .id;
+    assert_eq!(search(4, &term, vec![id, second], false), 3);
+    assert!(
+        session
+            .expand_term(&data, &prompts, 4, || true)
+            .unwrap()
+            .is_empty()
+    );
+    search(5, &term, vec![id], true);
+    assert!(
+        session
+            .expand_term(&data, &prompts, 5, || true)
+            .unwrap()
+            .is_empty()
+    );
+    let third = session
+        .status
+        .roots
+        .iter()
+        .find(|r| Path::new(&r.path) == folders[2].canonicalize().unwrap())
+        .unwrap()
+        .id;
+    let scope = vec![third];
+    assert_eq!(search(6, &term, scope.clone(), false), 0);
+    let aliases = session.expand_term(&data, &prompts, 6, || true).unwrap();
+    assert_eq!(aliases, ["道生天合"]);
+    assert_eq!(
+        search(
+            7,
+            &format!("{term} OR {}", aliases[0]),
+            scope.clone(),
+            false
+        ),
+        1
+    );
+    assert_eq!(search(8, "xhcl", scope.clone(), false), 0);
+    assert_eq!(
+        session.expand_term(&data, &prompts, 8, || true).unwrap(),
+        ["星河材料"]
+    );
+    assert_eq!(search(9, "dsth -供应商", scope.clone(), false), 0);
+    assert!(
+        session
+            .expand_term(&data, &prompts, 9, || true)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(search(10, "DSTH", vec![id, third], false), 2);
+    assert_eq!(
+        session.expand_term(&data, &prompts, 10, || true).unwrap(),
+        ["动态试验台", "道生天合"]
+    );
+    search(11, "dsth", scope.clone(), true);
+    assert!(
+        session
+            .expand_term(&data, &prompts, 11, || true)
+            .unwrap()
+            .is_empty()
+    );
+    search(12, "xhcl", scope, true);
+    assert_eq!(
+        session.expand_term(&data, &prompts, 12, || true).unwrap(),
+        ["星河材料"]
+    );
+    search(13, "dsth", vec![], false);
+    assert_eq!(
+        session.expand_term(&data, &prompts, 13, || true).unwrap(),
+        ["道生天合"]
+    );
+    println!("合成项目：dsth 字面命中=0 拼音补搜道生天合=1 文件名 xhcl 补搜星河材料=1 排除后=0");
+    println!("合成项目：中英文命中=2 缩写命中=2 补搜全称后=3 跨目录释义冲突补词=0");
 }

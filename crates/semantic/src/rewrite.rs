@@ -28,6 +28,8 @@ pub struct Plan {
     pub mtime_from: Option<String>,
     pub mtime_to: Option<String>,
     pub name_only: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub probe: Option<String>,
 }
 
 fn date(s: &str) -> Option<time::Date> {
@@ -41,7 +43,7 @@ fn date(s: &str) -> Option<time::Date> {
     (year >= 1000 && value.to_string() == s).then_some(value)
 }
 
-fn literal(text: &str) -> Option<String> {
+pub(crate) fn literal(text: &str) -> Option<String> {
     let text = text.trim();
     if text.is_empty()
         || text.len() > 384
@@ -59,8 +61,8 @@ fn literal(text: &str) -> Option<String> {
     )
 }
 
-fn decode(raw: &str) -> Option<Plan> {
-    if raw.len() > 16384 {
+pub(crate) fn json_reply<T: serde::de::DeserializeOwned>(raw: &str, limit: usize) -> Option<T> {
+    if raw.len() > limit {
         return None;
     }
     let input = raw.trim();
@@ -72,7 +74,18 @@ fn decode(raw: &str) -> Option<Plan> {
     } else {
         input
     };
-    let c: Conditions = serde_json::from_str(input).ok()?;
+    serde_json::from_str(input).ok()
+}
+
+fn conditions(raw: &str) -> Option<Conditions> {
+    json_reply(raw, 16384)
+}
+
+fn decode(raw: &str) -> Option<Plan> {
+    plan(conditions(raw)?, None)
+}
+
+fn plan(c: Conditions, probe: Option<String>) -> Option<Plan> {
     if c.must.is_empty()
         || c.must.iter().any(Vec::is_empty)
         || c.must.iter().map(Vec::len).sum::<usize>() + c.not.len() > 64
@@ -121,7 +134,101 @@ fn decode(raw: &str) -> Option<Plan> {
         mtime_from: c.mtime_from,
         mtime_to: c.mtime_to,
         name_only: c.name_only,
+        probe,
     })
+}
+
+// 高频、歧义较小的对译可以离线使用。其余词由模型结合整句补充。
+const PAIRS: &[(&str, &str)] = &[
+    ("battery", "电池"),
+    ("electrolyte", "电解液"),
+    ("lithium", "锂"),
+    ("patent", "专利"),
+    ("budget", "预算"),
+    ("contract", "合同"),
+];
+
+fn translation(word: &str) -> Option<&'static str> {
+    PAIRS.iter().find_map(|&(en, zh)| {
+        if word.eq_ignore_ascii_case(en) {
+            Some(zh)
+        } else if word == zh {
+            Some(en)
+        } else {
+            None
+        }
+    })
+}
+
+const EXPAND: &str = r#"智能找文件时，保留用户原词，为概念补充可靠的中英文对译和同义词，放在同一 must 内层数组，用“或”匹配。例如 battery 对应 [["battery","电池"]]。不要扩展为上下位词或相关领域词。遇到缩写、代号和专名保留原样，不能猜全称，后续会在项目里查证。不可扩展排除词。"#;
+
+pub fn smart_query(
+    question: &str,
+    today: &str,
+    complete: impl FnOnce(&str, &str) -> Result<String, &'static str>,
+) -> Result<Plan, &'static str> {
+    let word = question.trim();
+    let day = date(today).ok_or("本机日期无效")?;
+    if word.is_empty() || word.chars().count() > 2000 {
+        return Err("请输入不超过 2000 字的问题");
+    }
+    let mut c = if translation(word).is_some() || crate::expansion::abbreviation(word) {
+        Conditions {
+            must: vec![vec![word.into()]],
+            not: vec![],
+            exts: vec![],
+            mtime_from: None,
+            mtime_to: None,
+            name_only: false,
+        }
+    } else {
+        let instructions = format!(
+            "{INSTRUCTIONS}{day}，星期{}。{EXPAND}",
+            day.weekday().number_from_monday()
+        );
+        let mut parsed = conditions(&complete(&instructions, word)?).ok_or(BAD)?;
+        // 单个英文词即使模型只返回译名，也应保留原词。
+        if word.bytes().all(|b| b.is_ascii_alphabetic())
+            && parsed.must.len() == 1
+            && !parsed.must[0].is_empty()
+            && !parsed.must[0].iter().any(|s| s.eq_ignore_ascii_case(word))
+        {
+            parsed.must[0].insert(0, word.to_owned());
+        }
+        parsed
+    };
+    let mut probe = None;
+    let original_code = |s: &str| {
+        translation(s).is_none()
+            && crate::expansion::abbreviation(s)
+            && word
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|w| w.eq_ignore_ascii_case(s))
+    };
+    for group in &mut c.must {
+        // 首轮模型没有看到项目原文，不能擅自为缩写添加未经核对的全称。
+        if group.iter().any(|s| original_code(s)) {
+            group.retain(|s| original_code(s) || word.contains(s));
+        }
+        for i in 0..group.len() {
+            if let Some(other) = translation(&group[i])
+                && !group.iter().any(|s| s.eq_ignore_ascii_case(other))
+                && !c.not.iter().any(|s| s.eq_ignore_ascii_case(other))
+            {
+                group.push(other.to_owned());
+            }
+        }
+    }
+    // 将待查证的单独一组放到最前面，补充别名时不改变其余组和排除条件。
+    if let Some(i) = c
+        .must
+        .iter()
+        .position(|g| g.len() == 1 && original_code(&g[0]))
+    {
+        c.must.swap(0, i);
+        probe = Some(c.must[0][0].clone());
+    }
+    plan(c, probe).ok_or(BAD)
 }
 
 pub fn interpret(

@@ -20,9 +20,14 @@ export function useSearch() {
   const interpreting = ref(false)
   const fallback = ref('')
   const previous = shallowRef<{ question: string, filters: typeof filters.value, options: typeof options }>()
+  const expansion = ref<'checking' | 'updated' | 'unchanged'>()
+  const expansionNote = computed(() => expansion.value ? naturalText[expansion.value] : '')
+  let probe: string | undefined
   let turn = 0
   function resetInterpretation() {
     turn++
+    probe = undefined
+    expansion.value = undefined
     interpreting.value = false
     previous.value = undefined
     fallback.value = ''
@@ -32,22 +37,37 @@ export function useSearch() {
   watch(() => status.value?.projectId, resetInterpretation, { flush: 'sync' })
 
   async function interpret() {
-    const question = query.value.trim()
+    // 重新点击时仍从用户的问题开始，避免把本机提取的别名当成新问题发送。
+    const saved = previous.value ?? { question: query.value, filters: filters.value, options: { ...options } }
+    const question = saved.question.trim()
     if (interpreting.value || composing.value || !question || !status.value) return
-    const saved = { question: query.value, filters: filters.value, options: { ...options } }
     const current = ++turn
     const today = localDay()
     interpreting.value = true
     fallback.value = ''
     try {
-      const plan = await backend.interpret(question, today)
+      const plan = await backend.interpret(question, today, true)
       if (turn !== current) return
       const next = applyPlan(filters.value, plan)
+      // 输入缩写后已经在查同一组条件，直接复用这次结果，避免重复查库。
+      const reuse = plan.probe && plan.text === query.value.trim() && !options.regex && !options.word
+        && !options.caseSensitive && (!plan.nameOnly || options.nameOnly)
+        && !plan.exts.length && !plan.mtimeFrom && !plan.mtimeTo
+        && (pending.value || elapsed.value != null)
       interpreting.value = false
-      Object.assign(options, { regex: false, word: false, caseSensitive: false, nameOnly: plan.nameOnly })
-      filters.value = next
-      query.value = plan.text
+      Object.assign(options, { regex: false, word: false, caseSensitive: false, nameOnly: saved.options.nameOnly || plan.nameOnly })
+      if (!reuse) {
+        filters.value = next
+        query.value = plan.text
+      }
       previous.value = saved
+      // 只接续本次主动转换触发的检索，编辑、撤销或切换项目都会取消。
+      if ((reuse || pending.value) && plan.probe && plan.text.split(' ', 1)[0] === plan.probe) {
+        probe = plan.probe
+        interpreting.value = true
+        expansion.value = 'checking'
+        if (!pending.value) await expandCurrent(sequence)
+      }
     } catch (e) {
       if (turn !== current) return
       interpreting.value = false
@@ -56,13 +76,36 @@ export function useSearch() {
       schedule()
     }
   }
+  async function expandCurrent(queryId: number) {
+    const term = probe
+    if (!term) return
+    probe = undefined
+    const current = turn
+    const saved = previous.value
+    const text = query.value.trim()
+    // 零命中也要在本机核对拼音首字母，原词正文片段的外发由后端单独判断。
+    const aliases = await backend.expandTerm(queryId).catch(() => [])
+    if (current !== turn || sequence !== queryId) return
+    interpreting.value = false
+    if (!aliases.length) {
+      expansion.value = 'unchanged'
+      return
+    }
+    query.value = [term, ...aliases].join(' OR ') + text.slice(term.length)
+    previous.value = saved
+    expansion.value = 'updated'
+  }
+
   function undoInterpret() {
     const saved = previous.value
     if (!saved) return
-    previous.value = undefined
+    // 复用首轮命中时原词和筛选尚未变化，撤销也必须让在途的核对作废。
+    const checking = expansion.value === 'checking'
+    resetInterpretation()
     Object.assign(options, saved.options)
     filters.value = saved.filters
     query.value = saved.question
+    if (checking) schedule()
   }
 
   const hits = shallowRef<Hit[]>([])
@@ -156,6 +199,12 @@ export function useSearch() {
   }
 
   function cancel() {
+    // 索引刷新时禁止自动重发片段，也不能让按钮一直停在等待状态。
+    if (expansion.value === 'checking') {
+      probe = undefined
+      interpreting.value = false
+      expansion.value = 'unchanged'
+    }
     clearTimeout(timer)
     sequence++
     if (issued.value != null) void backend.cancel(issued.value).catch(() => {})
@@ -208,6 +257,7 @@ export function useSearch() {
             applyOrder(message.data.order, message.data.scores)
             elapsed.value = message.data.elapsedMs
             pending.value = false
+            if (probe) void expandCurrent(queryId)
           }
         })
       } catch (error) {
@@ -222,7 +272,7 @@ export function useSearch() {
   watch([query, options, status, composing, filters], schedule, { flush: 'sync' })
   onScopeDispose(() => { turn++; cancel() })
   return {
-    interpret, undoInterpret, previous, fallback, interpreting,
+    interpret, undoInterpret, previous, fallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
     issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }

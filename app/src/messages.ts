@@ -19,7 +19,8 @@ export const answerText = {
 }
 
 export const naturalText = {
-  run: '智能找文件', hint: '只向对话模型发送问题和日期。普通搜索在本机完成。',
+  run: '智能找文件', hint: '扩展中英文同义词和拼音首字母。按外发设置向对话模型发送问题和日期，核对缩写时可发送缩写和最多 4 段命中原文。普通搜索在本机完成。',
+  checking: '正在核对缩写和拼音首字母', updated: '已补搜项目中的相关名称', unchanged: '未确认全称，已保留原词',
   pending: '转换中…', undo: '撤销转换', applied: '已转换为可编辑的检索条件',
   fallback: '已按原句进行关键词检索', failed: '无法连接对话模型', settings: '模型设置', dismiss: '收起提示',
 }

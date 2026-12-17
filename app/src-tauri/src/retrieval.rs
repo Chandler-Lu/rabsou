@@ -3,6 +3,7 @@ use crate::Session;
 use semantic::recall::{Passage, Semantic, recall};
 use std::{collections::BTreeSet, path::Path};
 
+mod expansion;
 mod summary;
 
 pub struct RetrievalQuery<'a> {

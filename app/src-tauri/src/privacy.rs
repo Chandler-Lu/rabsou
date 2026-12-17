@@ -108,15 +108,37 @@ pub async fn interpret_query(
     app: AppHandle,
     question: String,
     today: String,
+    smart: Option<bool>,
 ) -> egress::Result<semantic::Plan> {
     let dir = data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        semantic::interpret(&question, &today, |instructions, text| {
+        let complete = |instructions: &str, text: &str| {
             egress::api::rewrite(&dir, &app.state::<Confirmations>(), instructions, text)
-        })
+        };
+        if smart.unwrap_or_default() {
+            semantic::smart_query(&question, &today, complete)
+        } else {
+            semantic::interpret(&question, &today, complete)
+        }
     })
     .await
     .map_err(|_| "无法转换检索条件")?
+}
+
+#[tauri::command]
+pub async fn expand_term(app: AppHandle, query_id: u64) -> egress::Result<Vec<String>> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let desktop = app.state::<crate::Desktop>();
+        let session = desktop.session()?;
+        session.expand_term(&dir, &app.state::<Confirmations>(), query_id, || {
+            desktop
+                .session()
+                .is_ok_and(|s| std::sync::Arc::ptr_eq(&s, &session))
+        })
+    })
+    .await
+    .map_err(|_| "无法核对缩写")?
 }
 
 #[tauri::command]

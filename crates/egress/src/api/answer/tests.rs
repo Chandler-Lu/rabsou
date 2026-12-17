@@ -33,7 +33,6 @@ impl Transport for Fake {
         }
         let user = if responses {
             assert_eq!(body["store"], false);
-            assert_eq!(body["instructions"], SYSTEM);
             assert!(body.get("messages").is_none());
             &body["input"][0]
         } else {
@@ -42,7 +41,14 @@ impl Transport for Fake {
         };
         let content: Value = serde_json::from_str(user["content"].as_str().unwrap()).unwrap();
         let docs = content["materials"].as_array().unwrap();
-        assert_eq!(docs.len(), 8);
+        let expansion = content["question"] == "dsth";
+        let instructions = if responses {
+            &body["instructions"]
+        } else {
+            &body["messages"][0]["content"]
+        };
+        assert_eq!(instructions, if expansion { EXPANSION } else { SYSTEM });
+        assert_eq!(docs.len(), if expansion { 4 } else { 8 });
         for (i, doc) in docs.iter().enumerate() {
             assert_eq!(doc["id"], i + 1);
             assert_eq!(doc["document"], 1);
@@ -136,7 +142,12 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
         if n.closed {
             return true;
         }
-        assert_eq!(n.files.len(), 9);
+        if n.files[0].name == "智能找文件 · 核对缩写" {
+            assert_eq!(n.files.len(), 5);
+            assert_eq!(n.files[0].text.as_deref(), Some("dsth"));
+        } else {
+            assert_eq!(n.files.len(), 9);
+        }
         assert!(!serde_json::to_string(&n).unwrap().contains("不得外发"));
         weak.upgrade().unwrap().answer(n.request_id, true)
     });
@@ -178,4 +189,33 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
     assert_eq!((summary.sources.len(), summary.blocked), (8, 10));
     assert_eq!(summary.text, answer.text);
     assert_eq!(transport.0.get(), 3);
+    let expand = |valid: bool| {
+        answer_with(
+            p,
+            &prompts,
+            AnswerTask::Expansion("dsth"),
+            &items,
+            || valid,
+            |_| Ok(()),
+            &transport,
+        )
+    };
+    assert!(expand(false).is_err());
+    assert_eq!(transport.0.get(), 3);
+    let result = expand(true).unwrap();
+    assert_eq!((result.sources.len(), result.blocked), (4, 10));
+    let mut cfg = load(p).unwrap();
+    cfg.policy.chat.endpoint = "https://api.example.test/v1".into();
+    cfg.policy.chat.model = "合成".into();
+    save(p, cfg).unwrap();
+    assert_eq!(expand(true).unwrap().sources.len(), 4);
+    let weak = Arc::downgrade(&prompts);
+    prompts.subscribe(move |n| n.closed || weak.upgrade().unwrap().answer(n.request_id, false));
+    assert!(expand(true).is_err());
+    assert_eq!(transport.0.get(), 5);
+    let mut cfg = load(p).unwrap();
+    cfg.policy.global = Mode::Off;
+    save(p, cfg).unwrap();
+    assert!(expand(true).unwrap().sources.is_empty());
+    assert_eq!(transport.0.get(), 5);
 }

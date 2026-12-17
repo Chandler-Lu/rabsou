@@ -21,7 +21,7 @@ import './settings.css'
 import './preview.css'
 
 const {
-  interpret, undoInterpret, previous, fallback, interpreting,
+  interpret, undoInterpret, previous, fallback, interpreting, expansionNote,
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
   issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
@@ -284,7 +284,7 @@ onUnmounted(() => {
       </nav>
       <div v-if="previous || fallback" class="applied interpreted" role="status">
         <template v-if="previous">
-          <span :title="previous.question">{{ naturalText.applied }} · {{ previous.question }}</span>
+          <span :title="previous.question">{{ expansionNote || naturalText.applied }} · {{ previous.question }}</span>
           <button @click="undoInterpret(); input?.focus()">{{ naturalText.undo }}</button>
         </template>
         <template v-else>

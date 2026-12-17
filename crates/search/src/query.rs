@@ -371,6 +371,25 @@ pub struct Snippet {
 }
 
 impl Query {
+    pub fn name_only(&self) -> bool {
+        self.name_only
+    }
+
+    pub(crate) fn has_other_terms(&self) -> bool {
+        self.must.len() > 1 || !self.not.is_empty()
+    }
+
+    pub(crate) fn matches_other_terms(&self, name: &str, body: Option<&str>) -> bool {
+        let matches =
+            |term: &Term| term.matches(name) || body.is_some_and(|text| term.matches(text));
+        !self.not.iter().any(matches)
+            && self
+                .must
+                .iter()
+                .skip(1)
+                .all(|group| group.iter().any(matches))
+    }
+
     // 每个词的命中已按位置排列。用小顶堆合并，保留重叠和相邻命中各自的序号。
     pub(crate) fn preview_ranges<'a>(
         &'a self,

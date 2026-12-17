@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 三字索引只返回候选编号。排除词、全词和大小写留给原文核对。
+mod initials;
 use anyhow::{Result, ensure};
+pub use initials::initial;
 use std::{collections::BTreeSet, fs, path::Path};
 use tantivy::{
     Index, IndexWriter, Searcher, TantivyDocument, Term,
@@ -218,7 +220,11 @@ impl Candidates {
 
     pub fn ids(&self, plan: &Plan) -> Result<Vec<i64>> {
         let query = self.compile(plan)?;
-        let docs = self.searcher.search(&*query, &DocSetCollector)?;
+        self.collect(&*query)
+    }
+
+    fn collect(&self, query: &dyn Query) -> Result<Vec<i64>> {
+        let docs = self.searcher.search(query, &DocSetCollector)?;
         let ids = self
             .searcher
             .segment_readers()

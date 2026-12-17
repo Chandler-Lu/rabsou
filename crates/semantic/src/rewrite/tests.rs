@@ -92,3 +92,60 @@ fn fifty_simulated_replies_compile_as_local_searches() {
     }
     assert_eq!(n, 50);
 }
+
+#[test]
+fn smart_keeps_originals_and_queries_the_project_before_guessing() {
+    let local = |text| {
+        smart_query(text, "2026-12-01", |_, _| {
+            panic!("常用词和缩写无需提前调用模型")
+        })
+        .unwrap()
+    };
+    for (text, expected) in [
+        ("battery", "battery OR 电池"),
+        ("BATTERY", "BATTERY OR 电池"),
+        ("电池", "电池 OR battery"),
+    ] {
+        let plan = local(text);
+        assert_eq!(plan.text, expected);
+        assert!(plan.probe.is_none());
+    }
+    let plan = local(" dsth ");
+    assert_eq!(plan.text, "dsth");
+    assert_eq!(plan.probe.as_deref(), Some("dsth"));
+
+    let other = smart_query("cathode", "2026-12-01", |instructions, q| {
+        assert!(instructions.contains("中英文对译"));
+        assert_eq!(q, "cathode");
+        Ok(json!({"must":[["正极"]],"not":[],"exts":[],"nameOnly":false}).to_string())
+    })
+    .unwrap();
+    assert_eq!(other.text, "cathode OR 正极");
+    let reply =
+        json!({"must":[["battery"],["DSTH"]],"not":["初稿"],"exts":["pdf"],"nameOnly":false});
+    let scoped = smart_query(
+        "找 dsth 项目的 battery PDF，排除初稿",
+        "2026-12-01",
+        |_, _| Ok(reply.to_string()),
+    )
+    .unwrap();
+    assert_eq!(scoped.text, "DSTH battery OR 电池 -初稿");
+    assert_eq!(scoped.probe.as_deref(), Some("DSTH"));
+    assert_eq!(scoped.exts, ["pdf"]);
+    let unsupported = smart_query("找 dsth 的文档", "2026-12-01", |_, _| {
+        Ok(
+            json!({"must":[["dsth","未经核对的全称"]],"not":[],"exts":[],"nameOnly":false})
+                .to_string(),
+        )
+    })
+    .unwrap();
+    assert_eq!(unsupported.text, "dsth");
+    assert_eq!(unsupported.probe.as_deref(), Some("dsth"));
+    let unrelated = smart_query("其他资料", "2026-12-01", |_, _| Ok(reply.to_string())).unwrap();
+    assert_eq!(unrelated.probe, None);
+    let normal = interpret("dsth", "2026-12-01", |_, _| Ok(reply.to_string())).unwrap();
+    assert_eq!(
+        (normal.text.as_str(), normal.probe),
+        ("battery DSTH -初稿", None)
+    );
+}

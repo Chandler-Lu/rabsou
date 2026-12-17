@@ -1042,7 +1042,7 @@ window.checkNatural = async () => {
   let last
   core.invoke = async (command, args) => {
     if (command === 'interpret_query') {
-      if (Object.keys(args).sort().join() !== 'question,today' || args.question !== question) throw Error('请求内容超出范围')
+      if (Object.keys(args).sort().join() !== 'question,smart,today' || !args.smart || args.question !== question) throw Error('请求内容超出范围')
       if (++calls > 1) throw '模型返回的检索条件无效'
       updateStatus({ ...statusFixture, generation: statusFixture.generation + 1 })
       await nextFrame()
@@ -1552,5 +1552,62 @@ window.checkBackup = async (keep = '') => {
     await click('.projects .primary')
     if (el('.project-entry.unavailable') || repaired !== 1) throw Error('修正失败')
     return { pathsAndKeys: calls, failed, imported, repaired }
+  } finally { core.invoke = original }
+}
+
+window.checkExpansion = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const input = el('.searchbox input')
+  const queries = []
+  let checks = 0
+  const type = async text => {
+    input.value = text
+    input.dispatchEvent(new Event('input'))
+    await nextFrame()
+  }
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'interpret_query') {
+      if (!args.smart) throw Error('未启用智能检索')
+      const plan = { exts: [], mtimeFrom: null, mtimeTo: null, nameOnly: false }
+      if (args.question === 'battery') return { ...plan, text: 'battery OR 电池' }
+      return { ...plan, text: 'dsth', probe: 'dsth' }
+    }
+    if (cmd === 'search') {
+      const { req, onEvent } = args
+      queries.push(req)
+      const hits = rows.slice(0, req.text === 'dsth' ? 0 : 3)
+      onEvent.onmessage({ event: 'started', data: { candidates: hits.length } })
+      onEvent.onmessage({ event: 'batch', data: { hits, verified: hits.length } })
+      onEvent.onmessage({ event: 'done', data: { total: hits.length, elapsedMs: 1,
+        order: hits.map(h => h.fileId), scores: hits.map(h => 1 / h.fileId) } })
+      return
+    }
+    if (cmd === 'expand_term') {
+      checks++
+      if (Object.keys(args).join() !== 'queryId' || args.queryId !== queries.at(-1).queryId) throw Error('请求越界')
+      await nextFrame()
+      if (!el('.interpret').disabled || !el('.interpreted')?.textContent.includes('核对缩写')) throw Error('没有显示核对状态')
+      return ['道生天合']
+    }
+    return original(cmd, args)
+  }
+  try {
+    await type('battery')
+    el('.interpret').click()
+    await pause(230)
+    if (queries.at(-1)?.text !== 'battery OR 电池' || checks) throw Error('对译错误或读取了片段')
+    await type('dsth')
+    await pause(220)
+    if (checks) throw Error('普通搜索不应核对缩写')
+    el('.interpret').click()
+    await pause(300)
+    if (input.value !== 'dsth OR 道生天合' || queries.at(-1)?.text !== input.value || checks !== 1
+      || !el('.interpreted')?.textContent.includes('已补搜')) throw Error('没有补搜全称')
+    el('.interpreted button').click()
+    await pause(230)
+    if (input.value !== 'dsth' || el('.interpreted') || checks !== 1 || queries.length !== 4) throw Error('撤销或首轮复用失败')
+    return { searches: queries.map(q => q.text), checks, undo: true }
   } finally { core.invoke = original }
 }

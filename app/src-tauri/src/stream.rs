@@ -56,6 +56,7 @@ pub(super) struct Active {
     id: u64,
     stop: AtomicBool,
     pub(super) query: OnceLock<Query>,
+    pub(super) abbreviation: OnceLock<(String, indexer::FileFilter)>,
     // 只能读取该查询已经返回的文件，值表示正文是否命中。
     sent: Mutex<HashMap<i64, bool>>,
     pub(super) hits: OnceLock<Vec<search::Hit>>,
@@ -170,6 +171,15 @@ impl Session {
         };
         if current.cancelled() {
             return;
+        }
+        // 缩写只能来自本次检索的第一组，界面不能另外指定待发送的词或原文。
+        if !req.regex
+            && let Some(term) = req.text.split_whitespace().next()
+            && semantic::expansion::abbreviation(term)
+        {
+            current
+                .abbreviation
+                .get_or_init(|| (term.to_owned(), req.filter.clone()));
         }
         let files = req.filter.select(&self.files);
         let results = self
