@@ -39,6 +39,7 @@ impl Transport for Fake {
         assert_eq!(docs.len(), 8);
         for (i, doc) in docs.iter().enumerate() {
             assert_eq!(doc["id"], i + 1);
+            assert_eq!(doc["document"], 1);
             assert_eq!(doc["text"], format!("第{i}段"));
         }
         let reply = if responses {

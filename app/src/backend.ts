@@ -93,9 +93,9 @@ export type FileFilter = {
 }
 
 export type Reference = { fileId: number, name: string, location: string, body: string, before: string, after: string }
-export type Answer = { text: string, sources: Reference[], blocked: number, semantic: boolean, warning?: string | null }
+export type Answer = { text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
 export type AnswerRequest = {
-  id: number, generation: number, question: string, text: string, nameOnly: boolean, filter: FileFilter
+  id: number, generation: number, queryId?: number, question: string, text: string, nameOnly: boolean, filter: FileFilter
 }
 type AnswerEvent = { event: 'embedding' | 'answering' } | { event: 'delta', data: string }
 

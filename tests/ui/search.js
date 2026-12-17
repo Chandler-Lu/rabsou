@@ -1091,11 +1091,15 @@ window.checkAnswers = async (keep = false) => {
   const text = '假设项目预计在六月交付[1]。另一句话缺少来源。这个编号无效[12]。'
   let phase = 'deliver', calls = 0, opened = 0, stopped = 0, late
   core.invoke = async (cmd, args) => {
+    if (cmd === 'search') {
+      args.onEvent.onmessage({ event: 'done', data: { total: 0, order: [], scores: [], elapsedMs: 1 } })
+      return
+    }
     if (cmd === 'interpret_query') return { text: '项目 交付', exts: ['pdf'], mtimeFrom: null, mtimeTo: null, nameOnly: false }
     if (cmd === 'stop_answer') { stopped++; return }
     if (cmd === 'open_file') { opened = args.fileId; return }
     if (cmd === 'ask') {
-      if (args.req.filter.exts.join() !== 'pdf' || args.req.generation !== 1) throw Error('问答范围错误')
+      if (args.req.queryId != null || args.req.filter.exts.join() !== 'pdf' || args.req.generation !== 1) throw Error('问答范围错误')
       calls++
       if (phase === 'fail') throw '未同意发送资料'
       args.onEvent.onmessage({ event: 'embedding' })
@@ -1111,7 +1115,7 @@ window.checkAnswers = async (keep = false) => {
     const input = el('.searchbox input')
     input.value = '项目何时交付？'
     input.dispatchEvent(new Event('input'))
-    await nextFrame()
+    await pause(220)
     await click('.ask')
     if (!el('.answers .reply')?.textContent.includes('回答中<svg>') || el('.answers .reply svg')) throw Error('流式回复错误')
     await pause(100)
@@ -1133,6 +1137,74 @@ window.checkAnswers = async (keep = false) => {
     await nextFrame()
     if (stopped !== 1 || el('.answers').open || el('.answers .reply') || opened !== 2) throw Error('取消或打开文件出错')
     return { calls, opened, stopped, cited: 1, unsupported: 2, blocked: 2 }
+  } finally { core.invoke = original }
+}
+
+window.checkSummary = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const field = el('.searchbox input')
+  const type = text => {
+    field.value = text
+    field.dispatchEvent(new Event('input'))
+  }
+  let queryId, rewrites = 0, requests = 0
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'search') {
+      queryId = args.req.queryId
+      const data = { hits: rows.slice(0, 1), verified: 1 }
+      args.onEvent.onmessage({ event: 'batch', data })
+      args.onEvent.onmessage({ event: 'done', data: { total: 1, order: [1], scores: [1], elapsedMs: 1 } })
+      return
+    }
+    if (cmd === 'interpret_query') { rewrites++; throw Error('不应改写已有结果') }
+    if (cmd === 'ask') {
+      if (!queryId || args.req.queryId !== queryId || args.req.question !== field.value) throw Error('未绑定当前搜索')
+      requests++
+      args.onEvent.onmessage({ event: 'answering' })
+      const text = '结果' + requests + '[1]。'
+      return { text, sources: [{ fileId: 1, name: '合成资料', body: '资料' }], blockedFiles: 1 }
+    }
+    return original(cmd, args)
+  }
+  try {
+    type('资料甲')
+    await nextFrame()
+    await click('.ask')
+    await pause(230)
+    if (requests !== 1 || !el('.answers .citation') || !el('.answers .blocked')?.textContent.includes('1 个文件')) throw Error('直接总结失败')
+    await click('.answers .heading button')
+    await click('.ask')
+    if (requests !== 1 || !el('.answers .reused')) throw Error('未复用上次回答')
+    await click('.answers .regenerate')
+    if (requests !== 2 || el('.answers .reused') || !el('.answers .reply').textContent.includes('结果2')) throw Error('没有重新生成')
+    await click('.answers .heading button')
+    type('资料乙')
+    await pause(220)
+    await click('.ask')
+    if (requests !== 3 || el('.answers .reused')) throw Error('错误复用不同问题')
+    await click('.answers .heading button')
+    await click('.show-settings')
+    await click('.settings .open-api')
+    await click('.privacy .actions button')
+    await click('.settings .actions button')
+    await click('.ask')
+    if (requests !== 4 || el('.answers .reused') || rewrites) throw Error('修改配置后未失效')
+    await click('.answers .heading button')
+    updateStatus({ ...statusFixture, generation: 2 })
+    await pause(220)
+    await click('.ask')
+    if (requests !== 5 || el('.answers .reused')) throw Error('索引更新后复用了旧回答')
+    await click('.answers .heading button')
+    type('资料丙')
+    await nextFrame()
+    await click('.ask')
+    await click('.answers .heading button')
+    await pause(220)
+    if (requests !== 5 || rewrites) throw Error('等待检索时关闭仍触发请求')
+    return { rewrites, requests, first: 1, reopened: 0, regenerated: 1, changed: 1, settings: 1, updated: 1, cancelled: 0 }
   } finally { core.invoke = original }
 }
 

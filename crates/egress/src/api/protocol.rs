@@ -67,6 +67,23 @@ impl Protocol {
         body
     }
 
+    /// 仅为已知支持采样参数的对话模型降低随机性。未知兼容接口和推理模型沿用服务端默认值。
+    pub(crate) fn grounded(self, model: &str, instructions: &str, text: &str) -> Value {
+        let mut body = self.request(model, Some(instructions), text, None);
+        if ["gpt-4o", "gpt-4.1", "gpt-4-turbo", "gpt-3.5-turbo"]
+            .iter()
+            .any(|family| {
+                model == *family
+                    || model
+                        .strip_prefix(family)
+                        .is_some_and(|s| s.starts_with('-'))
+            })
+        {
+            body["temperature"] = json!(0);
+        }
+        body
+    }
+
     // 有的兼容服务即使指定 stream 也返回普通 JSON，直接解析同一次请求的结果。
     pub(crate) fn read(
         self,

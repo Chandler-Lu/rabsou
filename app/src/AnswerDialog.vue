@@ -6,7 +6,7 @@ import { applyPlan, citations, localDay } from './answers'
 import { compileFilters, type Filters } from './filters'
 import { answerText as t } from './messages'
 
-const props = defineProps<{ status: Status }>()
+const props = defineProps<{ status: Status, queryId?: number, pending: boolean, matched: boolean }>()
 const emit = defineEmits<{ settings: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const panel = ref<HTMLElement>()
@@ -17,6 +17,8 @@ const message = ref('')
 const warning = ref('')
 const streamed = ref('')
 const answer = shallowRef<Answer>()
+const reused = ref(false)
+const fromResults = ref(false)
 const selected = ref(0)
 const reference = computed(() => answer.value?.sources[selected.value - 1])
 const rows = computed(() => answer.value ? citations(answer.value.text, answer.value.sources.length) : [])
@@ -24,6 +26,11 @@ let next = Date.now() * 1000
 let current = 0
 let generation = 0
 let initial: Filters
+let waiting = false
+// 仅在当前检索和配置未变化时保留一份带出处的完整回答，不写入磁盘。
+let last: { question: string, day: string, queryId: number, plan: NaturalPlan, answer: Answer } | undefined
+function forget() { last = undefined }
+watch(() => [props.queryId, props.status.generation, props.status.projectId], forget)
 
 async function jump(number: number) {
   selected.value = number
@@ -34,6 +41,7 @@ async function jump(number: number) {
 }
 
 function stop() {
+  waiting = false
   if (current) void backend.stopAnswer(current).catch(() => {})
   current = 0
   phase.value = ''
@@ -50,22 +58,45 @@ function close() {
 onUnmounted(stop)
 watch(() => props.status.projectId, close)
 
-async function run() {
+async function run(fresh = false) {
   if (current) return
-  const id = current = ++next
   selected.value = 0
+  reused.value = fromResults.value = false
   message.value = warning.value = streamed.value = keywords.value = ''
   answer.value = undefined
-  phase.value = t.rewriting
+  if (props.pending) {
+    phase.value = t.searching
+    waiting = true
+    return
+  }
   const text = question.value
+  const queryId = props.queryId
+  const today = localDay()
+  fromResults.value = queryId != null && props.matched
+  const previous = last && last.question === text && last.queryId === queryId && last.day === today ? last : undefined
+  if (previous && !fresh) {
+    phase.value = ''
+    reused.value = true
+    keywords.value = previous.plan.text
+    answer.value = previous.answer
+    return
+  }
+  const id = current = ++next
   try {
     let plan: NaturalPlan
-    try { plan = await backend.interpret(text, localDay()) }
-    catch (error) {
-      if (error !== t.invalid) throw error
-      if (id !== current) return
-      warning.value = t.fallback
+    if (fromResults.value) {
       plan = { text, nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null }
+    } else if (previous) {
+      plan = previous.plan
+    } else {
+      phase.value = t.rewriting
+      try { plan = await backend.interpret(text, today) }
+      catch (error) {
+        if (error !== t.invalid) throw error
+        if (id !== current) return
+        warning.value = t.fallback
+        plan = { text, nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null }
+      }
     }
     if (id !== current) return
     keywords.value = plan.text
@@ -73,18 +104,29 @@ async function run() {
     const filter = compileFilters(applyPlan(initial, plan))
     if (typeof filter === 'string') throw filter
     generation = props.status.generation
-    const value = await backend.ask({ id, generation, question: text, text: plan.text, nameOnly: plan.nameOnly, filter }, event => {
+    const value = await backend.ask({ id, generation, queryId: fromResults.value ? queryId : undefined,
+      question: text, text: plan.text, nameOnly: plan.nameOnly, filter }, event => {
       if (id !== current) return
       if (event.event === 'delta') streamed.value += event.data
       else phase.value = event.event === 'embedding' ? t.embedding : t.answering
     })
-    if (id === current) answer.value = value
+    if (id !== current) return
+    answer.value = value
+    if (queryId != null && props.queryId === queryId && generation === props.status.generation
+      && !warning.value && !value.warning && rows.value.some(s => s.parts.some(p => typeof p === 'number'))
+      && !rows.value.some(s => s.missing)) {
+      last = { question: text, day: today, queryId, plan, answer: value }
+    } else forget()
   } catch (e) {
     if (id === current) message.value = typeof e === 'string' ? e : t.failed
   } finally {
     if (id === current) { current = 0; phase.value = ''; streamed.value = '' }
   }
 }
+
+watch(() => props.pending, pending => {
+  if (!pending && waiting) { waiting = false; void run() }
+})
 
 function show(value: string, filters: Filters) {
   if (!value.trim() || dialog.value?.open) return
@@ -97,7 +139,7 @@ async function openFile() {
   try { await backend.open(reference.value!.fileId, generation) }
   catch (e) { message.value = typeof e === 'string' ? e : t.failed }
 }
-defineExpose({ show })
+defineExpose({ show, forget })
 </script>
 
 <template>
@@ -117,7 +159,9 @@ defineExpose({ show })
       <template v-else>
         <div class="stack">
           <strong class="question">{{ question }}</strong>
-          <small v-if="keywords">{{ answer?.semantic ? t.combined : t.keywords }} · {{ keywords }}</small>
+          <small v-if="fromResults">{{ t.results }}</small>
+          <small v-else-if="keywords">{{ answer?.semantic ? t.combined : t.keywords }} · {{ keywords }}</small>
+          <small v-if="reused" class="reused">{{ t.reused }}</small>
         </div>
         <p v-if="phase" role="status">{{ phase }}</p>
         <div v-if="streamed" class="reply">{{ streamed }}</div>
@@ -132,6 +176,7 @@ defineExpose({ show })
             </span>
           </div>
           <p v-if="answer.blocked" class="caution blocked">{{ t.blocked(answer.blocked) }}</p>
+          <p v-if="answer.blockedFiles" class="caution blocked">{{ t.blockedFiles(answer.blockedFiles) }}</p>
           <p v-if="warning || answer.warning" class="caution">{{ warning }}{{ answer.warning }}</p>
           <div v-if="answer.sources.length" class="stack divider">
             <strong>{{ t.sources }}</strong>
@@ -150,7 +195,10 @@ defineExpose({ show })
     </div>
     <div v-else-if="message" class="actions">
       <button @click="emit('settings')">{{ t.settings }}</button>
-      <button class="primary" @click="run">{{ t.retry }}</button>
+      <button class="primary" @click="run(true)">{{ t.retry }}</button>
+    </div>
+    <div v-else-if="answer?.sources.length" class="actions">
+      <button class="regenerate" @click="run(true)">{{ t.regenerate }}</button>
     </div>
   </dialog>
 </template>

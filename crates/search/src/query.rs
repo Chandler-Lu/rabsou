@@ -479,6 +479,53 @@ impl Query {
             })
     }
 
+    /// 已命中文件按原文位置给有序分块计分。全文核对保留正则锚点和全词边界，
+    /// 同一命中在重叠区只计一次，跨越多块的长匹配则保留首尾两段。
+    pub fn passage_scores(
+        &self,
+        text: &str,
+        chunks: &[store::vectors::Chunk],
+    ) -> Vec<(usize, usize)> {
+        let mut scores = vec![(0, 0); chunks.len()];
+        if self.name_only {
+            return scores;
+        }
+        let mut seen = vec![None; chunks.len()];
+        for (group, terms) in self.must.iter().enumerate() {
+            for term in terms {
+                let mut index = 0;
+                for hit in term.ranges(text) {
+                    while index < chunks.len() && chunks[index].end as usize <= hit.start {
+                        index += 1;
+                    }
+                    if index == chunks.len() {
+                        break;
+                    }
+                    if chunks[index].start as usize >= hit.end {
+                        continue;
+                    }
+                    let mut mark = |i: usize| {
+                        if seen[i] != Some(group) {
+                            seen[i] = Some(group);
+                            scores[i].0 += 1;
+                        }
+                        scores[i].1 += 1;
+                    };
+                    if hit.end <= chunks[index].end as usize {
+                        mark(index);
+                    } else {
+                        let end = chunks.partition_point(|c| (c.start as usize) < hit.end) - 1;
+                        if (chunks[end].start as usize) > hit.start && end != index {
+                            mark(index);
+                        }
+                        mark(end);
+                    }
+                }
+            }
+        }
+        scores
+    }
+
     pub fn has_exclusions(&self) -> bool {
         !self.not.is_empty()
     }
@@ -639,6 +686,39 @@ mod tests {
         assert_eq!(text::fold('ſ'), text::fold('S'));
         assert_eq!(text::fold('\u{212A}'), text::fold('k'));
         assert_eq!(text::fold('Ａ'), text::fold('a'));
+    }
+    #[test]
+    fn summary_scoring_keeps_real_boundaries_and_counts_overlap_once() {
+        let chunks = [(0, 6), (4, 11), (10, 16)].map(|(start, end)| store::vectors::Chunk {
+            start,
+            end,
+            heading: String::new(),
+        });
+        let text = "abcdefghi jklmno";
+        let score = |pat| {
+            parse(
+                pat,
+                Flags {
+                    regex: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .passage_scores(text, &chunks)
+        };
+        assert_eq!(score("^ef"), [(0, 0); 3]);
+        assert_eq!(score("ef"), [(1, 1), (0, 0), (0, 0)]);
+        assert_eq!(score("efg"), [(0, 0), (1, 1), (0, 0)]);
+        assert_eq!(score("abc.*mno"), [(1, 1), (0, 0), (1, 1)]);
+        let whole = parse(
+            "efghi",
+            Flags {
+                word: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(whole.passage_scores(text, &chunks), [(0, 0); 3]);
     }
     #[test]
     fn rejects() {

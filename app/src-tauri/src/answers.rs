@@ -13,6 +13,7 @@ pub struct Active(AtomicU64);
 pub struct Question {
     id: u64,
     generation: u64,
+    query_id: Option<u64>,
     question: String,
     text: String,
     name_only: bool,
@@ -25,6 +26,8 @@ pub struct Response {
     answer: api::Answer,
     semantic: bool,
     warning: Option<&'static str>,
+    #[serde(rename = "blockedFiles")]
+    blocked_files: usize,
 }
 
 #[derive(Serialize)]
@@ -59,33 +62,42 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
         let valid = || {
             active.0.load(Ordering::Acquire) < req.id
                 && desktop.session().is_ok_and(|s| {
-                    s.status.project_id == session.status.project_id
-                        && session
-                            .status
-                            .roots
-                            .iter()
-                            .all(|root| s.status.roots.iter().any(|r| r.id == root.id))
+                    std::sync::Arc::ptr_eq(&s, &session)
+                        || (req.query_id.is_none()
+                            && s.status.project_id == session.status.project_id
+                            && session
+                                .status
+                                .roots
+                                .iter()
+                                .all(|root| s.status.roots.iter().any(|r| r.id == root.id)))
                 })
         };
         let emit = |event| on_event.send(event).map_err(|_| "问答已关闭");
         let cfg = egress::load(&dir)?;
         let prompts = app.state::<Confirmations>();
-        let result = session.retrieve(
-            &dir,
-            rabsou::RetrievalQuery {
-                text: &req.text,
-                name_only: req.name_only,
-                filter: &req.filter,
-            },
-            &cfg,
-            |stamp| {
-                if !valid() {
-                    return Err("问答已关闭");
-                }
-                emit(Event::Embedding)?;
-                api::question_vector(&dir, &prompts, stamp, &req.question)
-            },
-        )?;
+        let (result, blocked_files) = if let Some(id) = req.query_id {
+            session.summarize(&dir, id, &cfg, valid)?
+        } else {
+            (
+                session.retrieve(
+                    &dir,
+                    rabsou::RetrievalQuery {
+                        text: &req.text,
+                        name_only: req.name_only,
+                        filter: &req.filter,
+                    },
+                    &cfg,
+                    |stamp| {
+                        if !valid() {
+                            return Err("问答已关闭");
+                        }
+                        emit(Event::Embedding)?;
+                        api::question_vector(&dir, &prompts, stamp, &req.question)
+                    },
+                )?,
+                0,
+            )
+        };
         if !valid() {
             return Err("问答已关闭");
         }
@@ -113,6 +125,7 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
         })?;
         Ok(Response {
             answer,
+            blocked_files,
             semantic: result.semantic,
             warning: result.warning,
         })

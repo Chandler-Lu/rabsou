@@ -171,6 +171,24 @@ impl Index {
 
 /// 与当前桌面项目的可见文件求交后才用于召回。
 impl Reader {
+    /// 从已完成的检索中取少量候选时，不枚举其他文件及其他项目。
+    pub fn file_source(&self, file: i64) -> Result<Source> {
+        Ok(self
+            .0
+            .prepare_cached(
+                "SELECT f.root_id, t.id, t.seq FROM files f JOIN texts t ON t.id=f.text_id
+             WHERE f.id=?1 AND f.status IN ('ok','partial')",
+            )?
+            .query_row([file], |row| {
+                Ok(Source {
+                    file,
+                    root: row.get(0)?,
+                    text: row.get(1)?,
+                    seq: row.get(2)?,
+                })
+            })?)
+    }
+
     pub fn file_sources(&self) -> Result<std::collections::HashMap<i64, Source>> {
         let mut stmt=self.0.prepare("SELECT f.root_id,f.id,t.id,t.seq FROM files f JOIN texts t ON t.id=f.text_id WHERE f.status IN ('ok','partial')")?;
         let rows = stmt.query_map([], |r| {

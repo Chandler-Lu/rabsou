@@ -5,7 +5,9 @@ export const appName = app.windows[0].title
 export const product = productName
 
 export const answerText = {
-  run: '资料问答', hint: '在当前项目中找依据，按外发规则发送问题和检索到的段落。',
+  run: '资料问答', hint: '有搜索结果时直接总结命中文件，否则在当前项目中查找依据。按外发规则发送问题和相关段落。',
+  results: '从本次结果中按相关性选取最多 50 份资料，摘取最多 8 段总结', reused: '已复用上次回答，本次未外发', regenerate: '重新生成',
+  blockedFiles: (n: number) => '根据外发设置，已排除 ' + n + ' 个文件。',
   rewriting: '正在提取检索条件…', searching: '正在查找资料…', embedding: '正在检索相关段落…',
   answering: '正在核对资料并生成回答…', cancel: '停止', retry: '重新提问', close: '关闭',
   keywords: '关键词检索', combined: '关键词与向量检索', sources: '出处', unsupported: '无出处',

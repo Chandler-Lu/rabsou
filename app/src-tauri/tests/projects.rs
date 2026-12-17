@@ -317,8 +317,115 @@ fn main() -> ExitCode {
     progress_and_retry();
     external();
     embeddings();
+    summaries();
     verify();
     ExitCode::SUCCESS
+}
+
+fn summaries() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("db");
+    drop(store::Writer::create(&data).unwrap());
+    let folders = ["a", "b", "c"].map(|name| temp.path().join(name));
+    for dir in &folders {
+        fs::create_dir(dir).unwrap();
+    }
+    indexer::save_project(&data, None, "合成项目".into(), &folders).unwrap();
+    let body = "资料甲\n".repeat(600);
+    for i in 0..120 {
+        fs::write(
+            folders[0].join(format!("{i}.txt")),
+            format!("{body}编号{i}"),
+        )
+        .unwrap();
+    }
+    fs::write(folders[0].join("diff.txt"), "资料乙来自第二份文件").unwrap();
+    fs::write(folders[1].join("off.txt"), "资料禁止外发").unwrap();
+    fs::write(folders[2].join("outside.txt"), "资料筛选范围外").unwrap();
+    indexer::index(&data).unwrap();
+    let session = open(&data);
+    let mut cfg = egress::load(&data).unwrap();
+    let ids = folders.map(|dir| {
+        session
+            .status
+            .roots
+            .iter()
+            .find(|r| Path::new(&r.path) == dir.canonicalize().unwrap())
+            .unwrap()
+            .id
+    });
+    cfg.roots.iter_mut().find(|r| r.id == ids[1]).unwrap().mode = Some(egress::Mode::Off);
+    let filter = indexer::FileFilter {
+        root_ids: ids[..2].to_vec(),
+        ..Default::default()
+    };
+    assert_eq!(query(&session, 1, &filter.root_ids).len(), 122);
+    let started = std::time::Instant::now();
+    let old = session
+        .retrieve(
+            &data,
+            rabsou::RetrievalQuery {
+                text: "资料",
+                filter: &filter,
+                name_only: false,
+            },
+            &cfg,
+            |_| panic!("未授权向量"),
+        )
+        .unwrap();
+    assert!(!old.passages.is_empty());
+    let elapsed = started.elapsed();
+    let summary = || {
+        let (result, skipped) = session.summarize(&data, 1, &cfg, || true).unwrap();
+        assert_eq!(skipped, 1);
+        assert!(!result.semantic);
+        assert_eq!(result.passages.len(), 8);
+        let mut seen = std::collections::BTreeSet::new();
+        result
+            .passages
+            .into_iter()
+            .map(|p| {
+                assert_eq!(p.source.root, ids[0]);
+                assert!(seen.insert(p.body.clone()));
+                (p.source.file, p.start, p.body)
+            })
+            .collect::<Vec<_>>()
+    };
+    let started = std::time::Instant::now();
+    let first = summary();
+    let direct = started.elapsed();
+    let coverage = first
+        .iter()
+        .map(|p| p.0)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    assert!(coverage >= 2);
+    for _ in 1..5 {
+        assert_eq!(summary(), first);
+    }
+    println!(
+        "结果总结 文件=122 原检索={}ms 直接选段={}ms 重复5次一致 不重复段落=8 覆盖文件={coverage} 禁止目录已排除",
+        elapsed.as_millis(),
+        direct.as_millis()
+    );
+    assert!(session.summarize(&data, 1, &cfg, || false).is_err());
+    let pattern = SearchRequest {
+        query_id: 2,
+        text: "资料[乙禁]".into(),
+        regex: true,
+        case_sensitive: false,
+        word: false,
+        name_only: false,
+        order: Default::default(),
+        filter,
+    };
+    assert_eq!(session.search(&pattern).unwrap().len(), 2);
+    assert!(session.summarize(&data, 1, &cfg, || true).is_err());
+    let (direct, blocked) = session.summarize(&data, 2, &cfg, || true).unwrap();
+    assert_eq!((direct.passages.len(), blocked), (1, 1));
+    assert_eq!(direct.passages[0].body, "资料乙来自第二份文件");
+    session.cancel(2);
+    assert!(session.summarize(&data, 2, &cfg, || true).is_err());
 }
 
 fn external() {

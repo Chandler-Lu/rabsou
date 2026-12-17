@@ -262,7 +262,7 @@ onUnmounted(() => {
           {{ interpreting ? naturalText.pending : naturalText.run }}
         </button>
         <button v-if="active && query.trim()" class="ask" :title="answerText.hint"
-          :disabled="interpreting || composing" @click="answers?.show(query, filters)">{{ answerText.run }}</button>
+          :disabled="interpreting || composing" @click="answers?.show(previous?.question ?? query, filters)">{{ answerText.run }}</button>
       </div>
       <nav :aria-label="t.options">
         <label :title="regexHelp.hint"><input v-model="options.regex" type="checkbox" />{{ t.regex }}</label>
@@ -443,7 +443,7 @@ onUnmounted(() => {
         </button>
       </div>
       <button v-if="building" class="vector-state" @click="privacy?.show('embedding')">{{ modelText.building(building.done, building.total) }}</button>
-      <PrivacyDialog ref="privacy" :status="status" :progress="vectorProgress" @warning="notice = $event" />
+      <PrivacyDialog ref="privacy" :status="status" :progress="vectorProgress" @editing="answers?.forget()" @warning="notice = $event" />
       <span v-if="wake != null" class="startup" :title="t.wakeHint">{{ t.wake(wake) }}</span>
       <span v-else-if="startup != null" class="startup" :title="t.startupHint">{{ t.startup(startup) }}</span>
       <button class="show-settings" :aria-label="settingsText.title" :title="settingsText.title" @click="settings?.show()">
@@ -452,6 +452,7 @@ onUnmounted(() => {
     </footer>
   </main>
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />
-  <AnswerDialog v-if="status" ref="answers" :status="status" @settings="privacy?.show('chat')" />
-  <SettingsDialog ref="settings" @privacy="privacy?.show($event)" @imported="privacy?.refresh()" @warning="notice = $event" />
+  <AnswerDialog v-if="status" ref="answers" :status="status" :query-id="issued" :pending="pending" :matched="hits.length > 0"
+    @settings="privacy?.show('chat')" />
+  <SettingsDialog ref="settings" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

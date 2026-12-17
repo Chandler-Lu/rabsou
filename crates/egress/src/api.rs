@@ -323,13 +323,10 @@ fn call(
     let protocol = Protocol::from_url(&url);
     let body = match kind {
         Kind::Embedding => json!({"model":model,"input":[question],"encoding_format":"float"}),
-        Kind::Chat | Kind::Vision => {
-            let instructions = match task {
-                Task::Rewrite(system, _) => Some(system),
-                _ => None,
-            };
-            protocol.request(model, instructions, question, vision.then_some(PIXEL))
-        }
+        Kind::Chat | Kind::Vision => match task {
+            Task::Rewrite(system, _) => protocol.grounded(model, system, question),
+            _ => protocol.request(model, None, question, vision.then_some(PIXEL)),
+        },
     };
     let client = send::client(&url)?;
     let key = transport.key(kind, &url, &policy)?;

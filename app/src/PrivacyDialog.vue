@@ -9,7 +9,7 @@ import { backend, type ApiKind, type KeySlot, type Log, type Outbound, type Priv
 import { folderText as f, privacyText as t } from './messages'
 
 const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
-const emit = defineEmits<{ warning: [message: string] }>()
+const emit = defineEmits<{ warning: [message: string], editing: [] }>()
 const sheet = ref<HTMLDialogElement>()
 const consent = ref<HTMLDialogElement>()
 const rules = ref<Privacy>()
@@ -115,6 +115,7 @@ async function answer(allow: boolean) {
 
 async function show(initial: keyof typeof t.tabs = 'ocr') {
   if (busy.value) return
+  emit('editing')
   version++
   busy.value = true
   try {

@@ -55,7 +55,7 @@ pub struct Snippet {
 pub(super) struct Active {
     id: u64,
     stop: AtomicBool,
-    query: OnceLock<Query>,
+    pub(super) query: OnceLock<Query>,
     // 只能读取该查询已经返回的文件，值表示正文是否命中。
     sent: Mutex<HashMap<i64, bool>>,
     pub(super) hits: OnceLock<Vec<search::Hit>>,

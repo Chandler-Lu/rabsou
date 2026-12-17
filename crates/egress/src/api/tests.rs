@@ -3,6 +3,26 @@ use super::*;
 use crate::{Mode, load, save};
 use std::{cell::Cell, io::Cursor, sync::Arc};
 
+#[test]
+fn grounded_generation_keeps_both_protocols_and_unknown_models_compatible() {
+    for protocol in [Protocol::Chat, Protocol::Responses] {
+        for model in ["gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini-2025-04-14"] {
+            let request = protocol.grounded(model, "要求", "问题");
+            assert_eq!(request["temperature"], 0);
+            assert_eq!(request["stream"], true);
+            assert_eq!(request, protocol.grounded(model, "要求", "问题"));
+        }
+        for model in ["gpt-5", "o3", "兼容接口", "gpt-4.10"] {
+            assert!(
+                protocol
+                    .grounded(model, "要求", "问题")
+                    .get("temperature")
+                    .is_none()
+            );
+        }
+    }
+}
+
 const STREAM: &str = ": ping\r\n\r\ndata: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"合成\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"响应\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
 
 #[test]
