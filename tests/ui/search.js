@@ -997,6 +997,10 @@ window.checkNatural = async () => {
     if (command === 'interpret_query') {
       if (Object.keys(args).sort().join() !== 'question,today' || args.question !== question) throw Error('请求内容超出范围')
       if (++calls > 1) throw '模型返回的检索条件无效'
+      updateStatus({ ...statusFixture, generation: statusFixture.generation + 1 })
+      await nextFrame()
+      if (!el('.interpret').disabled) throw Error('索引更新打断了智能找文件')
+      el('.interpret').click()
       return { text: '水务 方案 OR 规划 -初稿', exts: ['pptx', 'ppt'], nameOnly: false, mtimeFrom: '2026-11-01', mtimeTo: '2026-11-30' }
     }
     if (command === 'search') last = args.req
@@ -1011,6 +1015,9 @@ window.checkNatural = async () => {
     await pause(220)
     if (last?.text !== '水务 方案 OR 规划 -初稿' || last.exts.join() !== 'pptx,ppt'
         || !el('.interpreted') || last.mtimeFrom !== +new Date(2026, 10, 1)) throw Error('没有正确应用条件')
+    updateStatus({ ...statusFixture, generation: statusFixture.generation + 2 })
+    await nextFrame()
+    if (calls !== 1 || !el('.interpreted')) throw Error('同项目重复外发或丢失转换结果')
     el('.interpreted button').click()
     await nextFrame()
     if (input.value !== question || el('.applied')) throw Error('撤销失败')

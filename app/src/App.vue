@@ -244,11 +244,12 @@ onUnmounted(() => {
       <div class="searchbox">
         <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         <input ref="input" v-model="query" :placeholder="prompt" :aria-label="prompt"
-          spellcheck="false" autocomplete="off" @compositionstart="composing = true" @compositionend="composing = false" />
+          spellcheck="false" autocomplete="off" @compositionstart="composing = true" @compositionend="composing = false"
+          @change="composing = false" />
         <button v-if="query" class="clear" :aria-label="t.clear" @click="query = ''; input?.focus()">×</button>
         <kbd v-else>{{ shortcut }}</kbd>
         <button v-if="active && query.trim()" class="interpret" :title="naturalText.hint"
-          :disabled="interpreting || composing" @click="interpret()">
+          :disabled="interpreting" @click="interpret()">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3ZM15 2v5m-2.5-2.5h5"/></svg>
           {{ interpreting ? naturalText.pending : naturalText.run }}
         </button>

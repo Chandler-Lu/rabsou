@@ -21,12 +21,15 @@ export function useSearch() {
   const fallback = ref('')
   const previous = shallowRef<{ question: string, filters: typeof filters.value, options: typeof options }>()
   let turn = 0
-  watch([query, options, filters, composing, () => status.value?.projectId], () => {
+  function resetInterpretation() {
     turn++
     interpreting.value = false
     previous.value = undefined
     fallback.value = ''
-  }, { flush: 'sync' })
+  }
+  watch([query, options, filters, composing], resetInterpretation, { flush: 'sync' })
+  // 单独比较项目编号。同一项目发布新索引时只重跑本地检索，保留在途的模型回复和撤销记录。
+  watch(() => status.value?.projectId, resetInterpretation, { flush: 'sync' })
 
   async function interpret() {
     const question = query.value.trim()

@@ -390,3 +390,41 @@ test('忽略旧问题和旧项目的转换结果，失败后按原句检索', as
   expect(state.fallback.value).toContain('关键词检索')
   expect(local.mock.lastCall![0]).toMatchObject({ text: '新问题', regex: false })
 })
+
+test('同一项目的索引刷新保留第一次转换，等待期间再次点击不重复外发', async () => {
+  const local = vi.spyOn(backend, 'search').mockResolvedValue()
+  const remote = vi.spyOn(backend, 'interpret').mockResolvedValue({
+    text: '预算', exts: ['xlsx'], mtimeFrom: null, mtimeTo: null, nameOnly: false,
+  })
+  const state = setup()
+  state.query.value = '找项目预算表'
+  const first = state.interpret()
+  state.status.value = { ...state.status.value!, indexed: 4, generation: 2 }
+  expect(state.interpreting.value).toBe(true)
+  await state.interpret()
+  await first
+  expect(remote).toHaveBeenCalledTimes(1)
+  expect(state.query.value).toBe('预算')
+  state.status.value = { ...state.status.value!, generation: 3 }
+  await vi.advanceTimersByTimeAsync(160)
+  expect(local.mock.lastCall![0]).toMatchObject({ text: '预算', exts: ['xlsx'] })
+  expect(state.previous.value?.question).toBe('找项目预算表')
+  state.undoInterpret()
+  expect(state.query.value).toBe('找项目预算表')
+})
+
+test('同项目刷新不清除回退提示，主动修改筛选条件仍让旧回复失效', async () => {
+  const remote = vi.spyOn(backend, 'interpret').mockRejectedValueOnce('请求失败')
+  const state = setup()
+  state.query.value = '找预算'
+  const first = state.interpret()
+  state.status.value = { ...state.status.value!, generation: 2 }
+  await first
+  expect(state.fallback.value).toContain('关键词检索')
+  remote.mockResolvedValueOnce({ text: '预算', exts: [], mtimeFrom: null, mtimeTo: null, nameOnly: false })
+  const pending = state.interpret()
+  state.options.regex = true
+  await pending
+  expect(state.query.value).toBe('找预算')
+  expect(state.options.regex).toBe(true)
+})
