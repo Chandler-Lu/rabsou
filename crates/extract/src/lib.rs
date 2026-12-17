@@ -30,6 +30,8 @@ pub enum Failure {
     Deferred,
     Password,
     Corrupt,
+    ImageLimit,
+    Ocr,
     Timeout,
     Crashed,
     Unsupported,

@@ -60,7 +60,7 @@ impl<'a> Local<'a> {
             page,
             scale: 200. / 72.,
         })?;
-        engine.page(&image.webp).map_err(|_| Failure::Corrupt)
+        engine.page(&image.webp).map_err(|_| Failure::Ocr)
     }
 
     pub fn apply(

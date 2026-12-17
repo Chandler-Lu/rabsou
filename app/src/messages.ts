@@ -46,6 +46,7 @@ export const filterText = {
 
 export const failureText: Record<string, string> = {
   deferred: '待深度解析', password: '需要密码', corrupt: '文件损坏', timeout: '解析超时', crashed: '解析进程异常',
+  imagelimit: '图片分辨率过高或解码内存超限，请缩小图片后重试', ocr: '文字识别失败，请重试',
   unsupported: '不支持该格式或无法加载解析库', empty: '没有可检索的文字', io: '无法读取',
 }
 

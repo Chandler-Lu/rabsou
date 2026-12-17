@@ -1303,7 +1303,7 @@ window.checkCatalogRetry = async (keep = false) => {
   const entries = Array.from({ length: 54 }, (_, i) => ({
     id: i + 1, name: '实验记录 ' + (i + 1) + '.png', root: i % 3 + 1, offline: i === 2,
     relative: '资料汇总/本月归档/项目进度与记录/附件/原始数据/图片/实验记录 ' + (i + 1) + '.png',
-    failure: ['empty', 'corrupt', 'deferred'][i % 3],
+    failure: ['empty', 'corrupt', 'deferred', 'imagelimit', 'ocr'][i % 5],
   }))
   let calls = 0
   core.invoke = async (cmd, args) => {
@@ -1322,6 +1322,8 @@ window.checkCatalogRetry = async (keep = false) => {
     await nextFrame()
     const list = el('.catalog-list')
     if (!el('article:nth-child(3) > button').disabled || list.scrollWidth > list.clientWidth || list.scrollHeight <= list.clientHeight) throw Error('滚动或离线状态错误')
+    const reason = row => el(`article:nth-child(${row}) span`).textContent
+    if (reason(2) !== '文件损坏' || !reason(4).includes('解码内存超限') || !reason(5).includes('文字识别失败')) throw Error('图片失败原因未区分')
     if (keep) return { width: getComputedStyle(list, '::-webkit-scrollbar').width, page: list.children.length }
     el('.pages button:last-child').click()
     await nextFrame()
