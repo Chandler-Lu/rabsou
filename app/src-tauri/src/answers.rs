@@ -120,7 +120,12 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
             })
             .collect::<Result<Vec<_>>>()?;
         emit(Event::Answering)?;
-        let answer = api::answer(&dir, &prompts, &req.question, &items, valid, |delta| {
+        let task = if req.query_id.is_some() {
+            api::AnswerTask::Summary(&req.question)
+        } else {
+            api::AnswerTask::Question(&req.question)
+        };
+        let answer = api::answer(&dir, &prompts, task, &items, valid, |delta| {
             emit(Event::Delta(delta.to_owned()))
         })?;
         Ok(Response {

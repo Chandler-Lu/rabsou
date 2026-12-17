@@ -4,6 +4,44 @@ use crate::{Mode, load, save};
 use std::{cell::Cell, io::Cursor, sync::Arc};
 
 #[test]
+fn flash_summary_disables_thinking_only_for_matching_aliases_and_protocol() {
+    for model in [
+        "deepseek-flash",
+        "deepseek-v4.1-flash",
+        "gateway-DeepSeek-V4.1-Flash",
+        "provider/deepseek-v4.1-flash",
+    ] {
+        for protocol in [Protocol::Chat, Protocol::Responses] {
+            let regular = protocol.grounded(model, "要求", "问题");
+            assert!(regular.get("reasoning").is_none() && regular.get("thinking").is_none());
+            let mut summary = protocol.summary(model, "要求", "问题");
+            assert_eq!(summary["model"], model);
+            let (key, expected) = match protocol {
+                Protocol::Responses => ("reasoning", json!({"effort":"none"})),
+                Protocol::Chat => ("thinking", json!({"type":"disabled"})),
+            };
+            assert_eq!(summary.as_object_mut().unwrap().remove(key), Some(expected));
+            assert_eq!(summary, regular);
+        }
+    }
+    for model in [
+        "deepseek-v4-pro",
+        "deepseek-reasoner",
+        "otherdeepseek-flash",
+        "deepseek-v4.1-flash-thinking",
+        "gpt-4o",
+        "custom",
+    ] {
+        for protocol in [Protocol::Chat, Protocol::Responses] {
+            assert_eq!(
+                protocol.summary(model, "要求", "问题"),
+                protocol.grounded(model, "要求", "问题")
+            );
+        }
+    }
+}
+
+#[test]
 fn grounded_generation_keeps_both_protocols_and_unknown_models_compatible() {
     for protocol in [Protocol::Chat, Protocol::Responses] {
         for model in ["gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini-2025-04-14"] {

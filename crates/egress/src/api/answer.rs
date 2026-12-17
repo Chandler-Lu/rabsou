@@ -18,6 +18,12 @@ pub struct Evidence {
     pub heading: String,
 }
 
+#[derive(Clone, Copy)]
+pub enum AnswerTask<'a> {
+    Question(&'a str),
+    Summary(&'a str),
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Reference {
@@ -108,23 +114,24 @@ fn references(db: &Reader, chosen: &[&Evidence]) -> Result<Vec<Reference>> {
 pub fn answer(
     dir: &Path,
     prompts: &Confirmations,
-    question: &str,
+    task: AnswerTask<'_>,
     items: &[Evidence],
     valid: impl Fn() -> bool,
     emit: impl FnMut(&str) -> Result<()>,
 ) -> Result<Answer> {
-    answer_with(dir, prompts, question, items, valid, emit, &Network)
+    answer_with(dir, prompts, task, items, valid, emit, &Network)
 }
 
 fn answer_with(
     dir: &Path,
     prompts: &Confirmations,
-    question: &str,
+    task: AnswerTask<'_>,
     items: &[Evidence],
     valid: impl Fn() -> bool,
     mut emit: impl FnMut(&str) -> Result<()>,
     transport: &dyn Transport,
 ) -> Result<Answer> {
+    let (AnswerTask::Question(question) | AnswerTask::Summary(question)) = task;
     if question.trim().is_empty() || question.chars().count() > 2000 {
         return Err("请输入不超过 2000 字的问题");
     }
@@ -211,9 +218,12 @@ fn answer_with(
     {
         return Err("未同意发送资料");
     }
-    let content = json!({"question":question,"materials":materials});
+    let content = json!({"question":question,"materials":materials}).to_string();
     let protocol = Protocol::from_url(&url);
-    let body = protocol.grounded(model, SYSTEM, &content.to_string());
+    let body = match task {
+        AnswerTask::Summary(_) => protocol.summary(model, SYSTEM, &content),
+        AnswerTask::Question(_) => protocol.grounded(model, SYSTEM, &content),
+    };
     let client = send::client(&url)?;
     let key = transport.key(Kind::Chat, &url, policy)?;
     let mut request = client

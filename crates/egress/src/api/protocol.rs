@@ -84,6 +84,27 @@ impl Protocol {
         body
     }
 
+    /// Flash 默认先长时间推理。资料总结只需要从已选段落中提取有出处的事实。
+    /// 网关可能在模型名前加入路由前缀，保留请求中的原始名称。
+    pub(crate) fn summary(self, model: &str, instructions: &str, text: &str) -> Value {
+        let mut body = self.grounded(model, instructions, text);
+        let name = model.to_ascii_lowercase();
+        if ["deepseek-v4.1-flash", "deepseek-flash"]
+            .iter()
+            .any(|alias| {
+                name.strip_suffix(alias).is_some_and(|prefix| {
+                    prefix.is_empty() || prefix.ends_with(['/', '-', ':', '_'])
+                })
+            })
+        {
+            match self {
+                Self::Responses => body["reasoning"] = json!({"effort": "none"}),
+                Self::Chat => body["thinking"] = json!({"type": "disabled"}),
+            }
+        }
+        body
+    }
+
     // 有的兼容服务即使指定 stream 也返回普通 JSON，直接解析同一次请求的结果。
     pub(crate) fn read(
         self,

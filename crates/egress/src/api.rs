@@ -386,7 +386,7 @@ pub(super) use embedding::fingerprint;
 pub use embedding::{VectorAction, embed, set_embedding};
 
 mod answer;
-pub use answer::{Answer, Evidence, Reference, answer};
+pub use answer::{Answer, AnswerTask, Evidence, Reference, answer};
 
 mod models;
 pub(crate) use models::key_account;

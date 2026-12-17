@@ -25,6 +25,12 @@ impl Transport for Fake {
         }
         let body: Value = serde_json::from_str(raw).unwrap();
         let responses = request.url().path() == "/v1/responses";
+        if body["model"] == "gateway-deepseek-v4.1-flash" {
+            assert!(responses);
+            assert_eq!(body["reasoning"]["effort"], "none");
+        } else {
+            assert!(body.get("reasoning").is_none());
+        }
         let user = if responses {
             assert_eq!(body["store"], false);
             assert_eq!(body["instructions"], SYSTEM);
@@ -112,7 +118,15 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
     let prompts = Arc::new(Confirmations::default());
     let transport = Fake::default();
     let run = |items: &[Evidence]| {
-        answer_with(p, &prompts, "问题", items, || true, |_| Ok(()), &transport)
+        answer_with(
+            p,
+            &prompts,
+            AnswerTask::Question("问题"),
+            items,
+            || true,
+            |_| Ok(()),
+            &transport,
+        )
     };
     assert_eq!(run(&items[..10]).unwrap().blocked, 10);
     assert!(run(&items).is_err());
@@ -148,4 +162,20 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
     let logs = db::list(p, None).unwrap();
     assert_eq!(logs.len(), 2);
     assert!(!serde_json::to_string(&logs).unwrap().contains("第0段"));
+    let mut cfg = load(p).unwrap();
+    cfg.policy.chat.model = "gateway-deepseek-v4.1-flash".into();
+    save(p, cfg).unwrap();
+    let summary = answer_with(
+        p,
+        &prompts,
+        AnswerTask::Summary("问题"),
+        &items,
+        || true,
+        |_| Ok(()),
+        &transport,
+    )
+    .unwrap();
+    assert_eq!((summary.sources.len(), summary.blocked), (8, 10));
+    assert_eq!(summary.text, answer.text);
+    assert_eq!(transport.0.get(), 3);
 }
