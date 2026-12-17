@@ -1,8 +1,12 @@
 # <img src="app/src-tauri/icons/icon.svg" width="40" height="40" alt=""> 兔搜（RabSou）
 
-兔搜是一款面向 macOS 和 Windows 的本地全文搜索工具。把分散在不同文件夹、移动硬盘和网络盘里的资料放进同一个项目，就能同时搜索文件名和正文。文件留在原处，索引保存在本机。
+兔搜是一款面向 macOS 和 Windows 的本地全文搜索工具。把分散在不同文件夹、移动硬盘和网络盘里的资料放进同一个项目，就能同时搜索文件名和正文。
 
-比如，你记得某份报告讨论过“高温下的电解液”，却想不起文件名。输入 `高温 电解液`，把文件类型限定为 PDF，选中结果就能在原页上查看命中位置。**普通搜索无需账号、网络或模型 API。**
+比如，你记得某份报告讨论过“高温下的电解液”，却想不起文件名。输入 `高温 电解液`，把文件类型限定为 PDF，选中结果后点击「原页」，就能看到命中位置。
+
+![搜索“高温 电解液”并筛选 PDF，左侧列出 6 份文件，右侧在报告原页高亮两个关键词](assets/screenshots/search-pdf.png)
+
+*本文截图来自隔离环境。项目、文件和路径均为虚构，搜索结果、OCR 识别结果和模型回复均为模拟数据。*
 
 ## 第一次搜索
 
@@ -10,6 +14,8 @@
 2. **添加文件夹**。从文件管理器多选，或粘贴多个完整路径，每行一个。创建项目后可在项目中为文件夹添加排除规则，例如 `*.tmp`。
 3. **输入关键词**。底栏显示索引进度，可以暂停和继续。首轮优先提取已有文字，遇到图片或扫描页时，完成后再询问是否「深度解析」。
 4. **查看原文**。用 ↑ 和 ↓ 选择结果，按 F3 或 Shift + F3 跳到下一处或上一处命中，按 Enter 打开原文件。预览栏还可以复制路径或显示文件所在位置。按 ⌘ + F 或 Ctrl + F 回到搜索框。
+
+<img src="assets/screenshots/projects.png" width="650" alt="项目管理窗口中，“电池材料研究”同时索引了本机、移动硬盘和网络盘上的四个文件夹">
 
 ## 搜索示例
 
@@ -34,7 +40,11 @@
 | 图片与扫描件 | 识别 PNG、JPEG、TIFF、BMP、WebP 和扫描 PDF 中的文字，可对照原图或原页 |
 | 旧版 Office、WPS 和 OFD | 尽量提取 DOC、XLS、PPT、WPS、ET、DPS、OFD 中的文字，内容可能不完整 |
 
-**图片和扫描件**可用本地 OCR。首次识别时，兔搜会从 GitHub 自动下载缺少的模型文件。也可以在「设置 → 本地 OCR」选择高精度或轻量模型，点击「下载模型」提前安装，或通过「打开下载页面」手动下载三个文件，放在同一文件夹后导入。模型就绪后可离线识别。首轮选了「稍后」也可以从底栏「未索引」重新处理。
+**图片和扫描件**可用本地 OCR。首次识别时，兔搜会从 GitHub 自动下载缺少的模型文件。也可以在「设置 → 本地 OCR」选择高精度或轻量模型。模型就绪后可离线识别。首轮选了「稍后」也可以从底栏「未索引」重新处理。
+
+识别完成后，搜索 `样品编号`，选中交接单图片，点击「原图」就能看到这几个字在表格中的位置。
+
+![“样品编号”同时命中图片、Word、Excel 和 PDF，右侧在交接单原图中框出对应栏位](assets/screenshots/image-ocr.png)
 
 ## 智能搜索与资料问答
 
@@ -46,18 +56,41 @@
 | 资料问答 | 有搜索结果时直接总结命中的文件。没有结果时，先把问题转换成检索条件，在当前项目中查找依据。点击出处编号可核对原文 | 问题和获准发送的相关段落 |
 | 文件夹向量化 | 为指定文件夹单独启用，让问答结合关键词和语义查找资料。可暂停或停用 | 该文件夹现有及后续新增、修改的可检索正文，分批发送至向量服务。语义检索时还会发送查询 |
 
-总结只取本次搜索中相关性较高的最多 50 份不同资料，从中选出最多 8 段。再次打开同一次搜索的完整、有出处的回答时，兔搜会提示已复用，不再调用模型。想要新的回答，可点击「重新生成」。切换搜索、更新索引、打开模型或外发设置后会清除这份临时记录。
+例如，输入“找出 11 月修改过的高温复测 Word 文档，排除初稿”，点击「智能找文件」。转换后可以直接修改关键词、文件类型和日期范围。
+
+![智能找文件将原句转成“高温 复测 -初稿”，限定 DOCX 和 11 月的修改日期，并预览复测纪要](assets/screenshots/smart-search.png)
+
+想核对两组样品的差异，先清空筛选，在搜索框输入问题，再点击「资料问答」。点击回答中的编号，就能查看报告或纪要里的原文。
+
+<img src="assets/screenshots/answers.png" width="650" alt="资料问答对比两组样品的容量保持率，列出 PDF 页码和 Word 段落作为出处">
 
 ## 数据与隐私
 
-- **内容外发**可选「关闭」「每次确认」「自动发送」。全局和文件夹规则取较严格的一项。**本机和手动添加的可信地址始终允许发送**。可以在「外发记录」查看发送情况。
-- **外部识别**可选百度 OCR、通用 HTTP 接口或视觉模型。PDF 可只识别扫描页。选择 MinerU 或 UniParser 解析 PDF 时会上传整份文件，包括已有文字的页面。
+- **内容外发**可选「关闭」「每次确认」「自动发送」。全局和文件夹规则取较严格的一项。
+- **外部识别**可选百度 OCR、通用 HTTP 接口或视觉模型。PDF 可只识别扫描页。选择 [MinerU](https://github.com/opendatalab/MinerU) 或 [UniParser](https://uniparser.dp.tech/) 解析 PDF 时会上传整份文件，包括已有文字的页面。
 - **使用系统代理**默认关闭。开启并保存后，外发 API、上传、结果获取和模型下载跟随系统代理。本机地址始终直连。
 - **本地索引**包含提取的正文，应用本身不加密索引。API 密钥存放在系统凭据库中。
 
 ## 日常使用
 
-- **持续更新**。文件变化时增量更新索引。启用「关闭窗口后在后台运行」，可用自定义全局快捷键、菜单栏或托盘唤出。图标可选彩色或黑白，macOS 可隐藏 Dock 图标。
-- **离线查找**。移动硬盘或网络盘断开后，仍可搜索上次保存的文字。重新连接后会核对变化，也可以手动重新扫描。
-- **处理漏搜**。点击底栏「未索引」查看原因，单独重试或「一键重试」所有在线文件。需要重新建立整个项目的索引时，在项目菜单选择「清理缓存并重建」。原文件保留，共用文件夹的索引会同步更新。
+- **持续更新**。文件变化时增量更新索引。启用「关闭窗口后在后台运行」，可用自定义全局快捷键、菜单栏或托盘唤出。
+- **离线查找**。移动硬盘或网络盘断开后，仍可搜索上次保存的文字。
+- **处理漏搜**。点击底栏「未索引」查看原因，单独重试或「一键重试」所有在线文件。需要重新建立整个项目的索引时，在项目菜单选择「清理缓存并重建」。
 - **换电脑**。在设置中导出用密码加密的 `.rabsou` 备份，可选择包含接口密钥及项目路径。跨平台导入保留本机快捷键和 Dock 设置。找不到的文件夹可在项目中「修正路径」。备份不含原文件、索引和模型文件。请保管好备份密码，遗忘后无法恢复。
+
+## 开源致谢
+
+感谢以下开源项目的作者、维护者和贡献者，也感谢提供模型、字典和公开测试资料的社区。
+
+| 功能 | 项目与贡献 |
+| --- | --- |
+| 桌面界面 | [Tauri](https://github.com/tauri-apps/tauri) 连接 Rust 和前端，[Vue](https://github.com/vuejs/core) 与 [Pinia](https://github.com/vuejs/pinia) 构建界面和管理状态，[TanStack Virtual（@tanstack/vue-virtual）](https://github.com/TanStack/virtual) 让长列表只渲染可见区域附近的结果 |
+| 全文检索 | [Tantivy](https://github.com/quickwit-oss/tantivy) 建立全文索引，[regex 与 regex-syntax](https://github.com/rust-lang/regex) 解析查询、核对原文，[Rayon](https://github.com/rayon-rs/rayon) 并行处理候选文件 |
+| 中文与拼音 | [Unicode 字符数据库](https://www.unicode.org/ucd/) 和 [unicode-normalization](https://github.com/unicode-rs/unicode-normalization) 用于统一字符，[rust-pinyin（pinyin）](https://github.com/mozillazg/rust-pinyin)、[pinyin-data](https://github.com/mozillazg/pinyin-data) 和 [tantivy-fst](https://github.com/quickwit-oss/fst) 支持按拼音首字母查找 |
+| 本地存储与更新 | [SQLite](https://sqlite.org/) 和 [rusqlite](https://github.com/rusqlite/rusqlite) 保存文件信息、正文和位置，[Zstandard](https://github.com/facebook/zstd) 与 [zstd-rs（zstd）](https://github.com/gyscos/zstd-rs) 压缩数据，[notify](https://github.com/notify-rs/notify) 监听文件变化，[BLAKE3](https://github.com/BLAKE3-team/BLAKE3) 计算内容摘要 |
+| PDF 提取与预览 | [PDFium](https://pdfium.googlesource.com/pdfium/) 与 [pdfium-render](https://github.com/ajrcarey/pdfium-render) 读取文字坐标、渲染原页。感谢 [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) 与 [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) 提供预编译库和测试工具 |
+| 文档与邮件 | [office_oxide](https://github.com/yfedoseev/office_oxide) 解析 Office 文档，[html5ever](https://github.com/servo/html5ever)、[quick-xml](https://github.com/tafia/quick-xml)、[mail-parser](https://github.com/stalwartlabs/mail-parser) 和 [encoding_rs](https://github.com/hsivonen/encoding_rs) 处理网页、结构化文档、邮件和字符编码 |
+| 图片与本地 OCR | [image](https://github.com/image-rs/image) 与 [image-webp](https://github.com/image-rs/image-webp) 处理图像。[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 提供 PP-OCRv6 检测和识别模型，兔搜通过 [oar-ocr](https://github.com/GreatV/oar-ocr)、[ort](https://github.com/pykeio/ort) 和 [ONNX Runtime](https://github.com/microsoft/onnxruntime) 在本机运行。模型和字典取自 [oar-ocr 发布资源](https://github.com/GreatV/oar-ocr/releases/tag/v0.7.0) |
+
+
+兔搜采用 [AGPL-3.0-only](LICENSE)。[Unicode 数据许可](crates/text/UNICODE-LICENSE.txt)和[拼音数据许可](crates/index/PINYIN-LICENSE.txt)随源码提供。发布包另附 [PDFium 相关许可](https://github.com/pypdfium2-team/pypdfium2/tree/main/LICENSES)和 [ONNX Runtime 第三方声明](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt)。
