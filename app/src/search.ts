@@ -66,7 +66,7 @@ export function useSearch() {
   }
 
   const hits = shallowRef<Hit[]>([])
-  const order = shallowRef<SortOrder>({ sort: 'default', desc: true })
+  const order = shallowRef<SortOrder>({ sort: 'score', desc: true })
   const sorting = ref(false)
   const bestScore = ref(0)
   const elapsed = ref<number>()

@@ -10,7 +10,12 @@ use std::{
     path::Path,
     sync::{Mutex, mpsc},
 };
-use tauri::{AppHandle, Manager, State, image::Image, menu::MenuBuilder, tray::TrayIconBuilder};
+use tauri::{
+    AppHandle, Manager, State,
+    image::Image,
+    menu::MenuBuilder,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+};
 
 const TRAY: &str = "rabsou";
 const INVALID: &str = "请按下修饰键和字母、数字或空格的组合";
@@ -125,6 +130,17 @@ fn monochrome(icon: &Image<'_>) -> Image<'static> {
     Image::new_owned(pixels, icon.width(), icon.height())
 }
 
+fn opens_search(event: &TrayIconEvent) -> bool {
+    matches!(
+        event,
+        TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        }
+    )
+}
+
 fn tray(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
     let existing = app.tray_by_id(TRAY);
     if !settings.tray_visible() {
@@ -153,6 +169,13 @@ fn tray(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
     builder
         .tooltip("兔搜")
         .menu(&menu)
+        .show_menu_on_left_click(false)
+        .show_menu_on_right_click(true)
+        .on_tray_icon_event(|tray, event| {
+            if opens_search(&event) {
+                show(tray.app_handle());
+            }
+        })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show_search" => show(app),
             "exit_search" => app.exit(0),
@@ -331,6 +354,24 @@ fn apply_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_left_release_opens_search() {
+        let click = |button, button_state| TrayIconEvent::Click {
+            id: TRAY.into(),
+            position: Default::default(),
+            rect: Default::default(),
+            button,
+            button_state,
+        };
+        for button in [MouseButton::Left, MouseButton::Right, MouseButton::Middle] {
+            assert!(!opens_search(&click(button, MouseButtonState::Down)));
+            assert_eq!(
+                opens_search(&click(button, MouseButtonState::Up)),
+                button == MouseButton::Left
+            );
+        }
+    }
 
     #[test]
     fn shortcut_is_opt_in_and_requires_a_modifier() {

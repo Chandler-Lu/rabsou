@@ -69,7 +69,6 @@ export const searchText = {
   nameOnly: '仅文件名',
   results: '搜索结果',
   sort: '排序方式',
-  defaultSort: '默认排序',
   score: '匹配度',
   size: '文件大小',
   mtime: '修改时间',

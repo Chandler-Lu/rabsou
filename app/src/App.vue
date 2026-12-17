@@ -324,7 +324,6 @@ onUnmounted(() => {
         <span v-if="problem" role="alert">{{ problem }}</span>
         <div class="ordering">
           <select :value="order.sort" :aria-label="t.sort" :disabled="pending || sorting || composing" @change="selectSort">
-            <option value="default">{{ t.defaultSort }}</option>
             <option value="score">{{ t.score }}</option>
             <option value="size">{{ t.size }}</option>
             <option value="mtime">{{ t.mtime }}</option>

@@ -196,7 +196,7 @@ test('到达的批次只追加，完成和切换排序时按文件编号保持�
   state.query.value = '报告'
   await vi.advanceTimersByTimeAsync(150)
   const [req, send] = request.mock.calls[0]
-  expect(req).toMatchObject({ sort: 'default', desc: true })
+  expect(req).toMatchObject({ sort: 'score', desc: true })
   const row = (fileId: number) => ({
     fileId, name: '报告.txt', ext: 'txt', dir: '', size: 100, mtime: 0, count: 0,
     nameHit: true, score: 0, offline: false,
@@ -205,10 +205,10 @@ test('到达的批次只追加，完成和切换排序时按文件编号保持�
   state.selected.value = 1
   send({ event: 'batch', data: { hits: [row(3)], verified: 3 } })
   expect(state.hits.value.map(h => h.fileId)).toEqual([7, 9, 3])
-  send({ event: 'done', data: { total: 3, order: [9, 7, 3], scores: [1, 4, 2], elapsedMs: 10 } })
-  expect(state.selected.value).toBe(0)
+  send({ event: 'done', data: { total: 3, order: [7, 3, 9], scores: [4, 2, 1], elapsedMs: 10 } })
+  expect(state.selected.value).toBe(2)
   expect(state.bestScore.value).toBe(4)
-  expect(state.hits.value.map(h => percent(h.score, state.bestScore.value))).toEqual([25, 100, 50])
+  expect(state.hits.value.map(h => percent(h.score, state.bestScore.value))).toEqual([100, 50, 25])
   const next = { sort: 'size', desc: false } as const
   await state.reorder(next)
   expect(reorder).toHaveBeenCalledWith(req.queryId, 1, next)
@@ -233,7 +233,7 @@ test('排序失败保留原结果，过期排序不会覆盖新查询', async ()
   send({ event: 'batch', data: { hits: [hit], verified: 1 } })
   send({ event: 'done', data: { total: 1, order: [5], scores: [3], elapsedMs: 2 } })
   await state.reorder({ sort: 'type', desc: true })
-  expect(state.order.value.sort).toBe('default')
+  expect(state.order.value.sort).toBe('score')
   expect(state.hits.value[0].fileId).toBe(5)
   expect(state.problem.value).toContain('排序失败')
   reorder.mockResolvedValueOnce([5])
@@ -242,7 +242,7 @@ test('排序失败保留原结果，过期排序不会覆盖新查询', async ()
   await inflight
   expect(state.hits.value).toEqual([])
   expect(state.sorting.value).toBe(false)
-  expect(state.order.value.sort).toBe('default')
+  expect(state.order.value.sort).toBe('score')
   expect(state.problem.value).toBe('')
 })
 

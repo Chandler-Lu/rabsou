@@ -177,6 +177,11 @@ window.checkOrdering = async () => {
   const currentName = () => document.querySelector('.current .filename strong')?.title
   const select = document.querySelector('.ordering select')
   const direction = document.querySelector('.ordering button')
+  const options = [...select.options].map(option => option.value)
+  if (options.join() !== 'score,size,mtime,type' || select.value !== 'score' ||
+      select.selectedOptions[0].textContent !== '匹配度' || direction.textContent.trim() !== '降序') {
+    throw Error('初始排序应为匹配度降序')
+  }
   field.focus()
   for (let i = 0; i < 10; i++) press('ArrowDown')
   press('ArrowUp')
@@ -196,7 +201,7 @@ window.checkOrdering = async () => {
     }
     checked++
   }
-  for (const sort of ['size', 'mtime', 'type', 'score', 'default']) {
+  for (const sort of ['size', 'mtime', 'type', 'score']) {
     select.value = sort
     select.dispatchEvent(new Event('change', { bubbles: true }))
     await check()
@@ -204,7 +209,7 @@ window.checkOrdering = async () => {
     direction.click()
     await check()
   }
-  return { checked, keyboardIndex }
+  return { checked, keyboardIndex, options }
 }
 
 // 在刚载入的页面上用模拟目录选择器和项目快照验证界面命令，不调用系统文件管理器。
@@ -776,7 +781,7 @@ window.checkModels = async () => {
     await click('.models .primary')
     checkInsets('.models')
     if (el('.models progress').position !== 0.2) throw Error('没有显示进度')
-    await click('.transfer button')
+    await click('.models .transfer button')
     if (!el('.models [role=alert]')) throw Error('没有提示中断')
     await click('.models .primary')
     if (!el('.models .ready') || downloads !== 2) throw Error('恢复失败')

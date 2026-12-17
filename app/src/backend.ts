@@ -80,7 +80,7 @@ export type Hit = {
   score: number
 }
 
-export type SortKey = 'default' | 'score' | 'size' | 'mtime' | 'type'
+export type SortKey = 'score' | 'size' | 'mtime' | 'type'
 export type SortOrder = { sort: SortKey, desc: boolean }
 
 export type FileFilter = {
