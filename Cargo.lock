@@ -1312,6 +1312,7 @@ dependencies = [
  "blake3",
  "flate2",
  "keyring",
+ "keyring-core",
  "reqwest",
  "serde",
  "serde_json",

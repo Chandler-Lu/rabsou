@@ -29,7 +29,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-test('只查可见接口的凭据状态，旧服务的迟到回复不能冒充新服务', async () => {
+test('只查已配置接口的凭据状态，旧服务的迟到回复不能冒充新服务', async () => {
   let finish!: (saved: boolean) => void
   const read = vi.spyOn(backend, 'credentialSaved')
     .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
@@ -59,6 +59,22 @@ test('写入与删除立即刷新，保存前的查询不能覆盖新状态', as
   await nextTick()
   expect(state.states.chat).toBe('saved')
   state.stored('chat', false)
+  expect(state.states.chat).toBe('empty')
+  scope.stop()
+})
+
+test('关闭设置清空状态，重开同一地址会重新检查已在系统中删除的密钥', async () => {
+  const read = vi.spyOn(backend, 'credentialSaved').mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+  const { scope, state, change } = setup()
+  const endpoint = 'https://one.example/v1/responses'
+  await change(endpoint)
+  await change(endpoint)
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(state.states.chat).toBe('saved')
+  await change('')
+  expect(state.states.chat).toBe('empty')
+  await change(endpoint)
+  expect(read).toHaveBeenCalledTimes(2)
   expect(state.states.chat).toBe('empty')
   scope.stop()
 })

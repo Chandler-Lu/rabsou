@@ -4,12 +4,12 @@ import { backend, type KeySlot, type Privacy } from './backend'
 
 type State = 'saved' | 'empty' | 'checking' | 'unknown'
 
-// 只检查设置页当前显示的接口。更换地址、关闭或保存后，旧的凭据库回复不能改变新状态。
-export function useKeyStatus(active: (slot: KeySlot) => string, policy: () => Privacy['policy']) {
+// 同一窗口内仅在接口变化时重查状态。更换地址、关闭或保存后丢弃迟到的回复。
+export function useKeyStatus(addressOf: (slot: KeySlot) => string, policy: () => Privacy['policy']) {
   const states = reactive<Record<KeySlot, State>>({ chat: 'empty', embedding: 'empty', image: 'empty', pdf: 'empty' })
   const versions = { chat: 0, embedding: 0, image: 0, pdf: 0 }
   for (const slot of ['chat', 'embedding', 'image', 'pdf'] as const) {
-    watch(() => active(slot), (address, _, cleanup) => {
+    watch(() => addressOf(slot), (address, _, cleanup) => {
       const current = ++versions[slot]
       states[slot] = address ? 'checking' : 'empty'
       if (!address) return

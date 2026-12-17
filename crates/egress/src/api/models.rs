@@ -12,32 +12,37 @@ pub enum KeySlot {
     Pdf,
 }
 
-pub fn credential_saved(slot: KeySlot, mut policy: Policy) -> Result<bool> {
-    match slot {
-        KeySlot::Chat | KeySlot::Embedding => {
-            let (kind, endpoint) = match slot {
-                KeySlot::Chat => (Kind::Chat, &policy.chat.endpoint),
-                _ => (Kind::Embedding, &policy.embedding.endpoint),
-            };
-            if endpoint.trim().is_empty() {
-                return Ok(false);
-            }
-            let url = api_url(endpoint, kind)?;
-            Ok(!Network.key(kind, &url, &policy)?.trim().is_empty())
+pub fn credential_saved(slot: KeySlot, policy: Policy) -> Result<bool> {
+    match key_account(slot, policy)? {
+        Some(account) => service::contains(&account),
+        None => Ok(false),
+    }
+}
+
+// 与写入和实际请求共用服务、用途、完整地址的计算规则。这里不读取密钥内容。
+fn key_account(slot: KeySlot, mut policy: Policy) -> Result<Option<String>> {
+    let (kind, endpoint) = match slot {
+        KeySlot::Chat => (Kind::Chat, &policy.chat.endpoint),
+        KeySlot::Embedding => (Kind::Embedding, &policy.embedding.endpoint),
+        KeySlot::Pdf if matches!(policy.pdf, crate::Pdf::Local | crate::Pdf::Pages) => {
+            return Ok(None);
         }
-        KeySlot::Image | KeySlot::Pdf => {
-            let whole = matches!(slot, KeySlot::Pdf);
-            if !whole && matches!(policy.image, Image::Http | Image::Vision) {
+        KeySlot::Pdf => return service::credential_account(&policy, true).map(Some),
+        KeySlot::Image if policy.image == Image::Local => return Ok(None),
+        KeySlot::Image => {
+            if matches!(policy.image, Image::Http | Image::Vision) {
+                if policy.endpoint.trim().is_empty() {
+                    return Ok(None);
+                }
                 policy.endpoint = parse(policy.endpoint.trim())?.to_string();
             }
-            match service::credential(&policy, whole) {
-                Ok(value) => Ok(!value.key.is_empty()
-                    && (whole || policy.image != Image::Baidu || !value.secret.is_empty())),
-                Err(service::MISSING) => Ok(false),
-                Err(e) => Err(e),
-            }
+            return service::credential_account(&policy, false).map(Some);
         }
+    };
+    if endpoint.trim().is_empty() {
+        return Ok(None);
     }
+    Ok(Some(account(kind, &api_url(endpoint, kind)?)))
 }
 
 #[derive(Deserialize)]
@@ -165,6 +170,59 @@ fn model_ids(reader: impl Read, key: &str) -> Result<Vec<String>> {
 mod tests {
     use super::*;
     use std::{cell::Cell, io::Cursor};
+
+    #[test]
+    fn status_uses_the_same_accounts_as_saved_keys_without_needing_model_names() {
+        let mut policy = Policy::default();
+        for slot in [
+            KeySlot::Chat,
+            KeySlot::Embedding,
+            KeySlot::Image,
+            KeySlot::Pdf,
+        ] {
+            assert!(key_account(slot, policy.clone()).unwrap().is_none());
+        }
+        policy.chat.endpoint = "https://EXAMPLE.test/v1/".into();
+        policy.embedding.endpoint = policy.chat.endpoint.clone();
+        let chat = key_account(KeySlot::Chat, policy.clone()).unwrap().unwrap();
+        let embedding = key_account(KeySlot::Embedding, policy.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            chat,
+            account(
+                Kind::Chat,
+                &parse("https://example.test/v1/chat/completions").unwrap()
+            )
+        );
+        assert_eq!(
+            embedding,
+            account(
+                Kind::Embedding,
+                &parse("https://example.test/v1/embeddings").unwrap()
+            )
+        );
+        policy.chat.endpoint = "https://example.test/v1/responses".into();
+        policy.endpoint = policy.chat.endpoint.clone();
+        policy.image = Image::Vision;
+        policy.pdf = crate::Pdf::Mineru;
+        let other = key_account(KeySlot::Chat, policy.clone()).unwrap().unwrap();
+        assert_ne!(other, chat);
+        let vision = key_account(KeySlot::Image, policy.clone())
+            .unwrap()
+            .unwrap();
+        assert_eq!(vision, service::credential_account(&policy, false).unwrap());
+        assert_ne!(vision, other);
+        let pdf = key_account(KeySlot::Pdf, policy.clone()).unwrap().unwrap();
+        assert_eq!(pdf, service::credential_account(&policy, true).unwrap());
+        policy.image = Image::Baidu;
+        policy.pdf = crate::Pdf::Uniparser;
+        assert_ne!(
+            Some(vision),
+            key_account(KeySlot::Image, policy.clone()).unwrap()
+        );
+        assert_ne!(Some(pdf), key_account(KeySlot::Pdf, policy).unwrap());
+    }
 
     struct Mock {
         calls: Cell<usize>,

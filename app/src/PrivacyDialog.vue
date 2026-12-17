@@ -52,10 +52,10 @@ const draftPolicy = computed(() => {
   }
 })
 const { states, stored } = useKeyStatus(slot => {
-  if (!opened.value || history.value || !rules.value) return ''
+  // 状态跟随本次打开的设置和接口地址，不随标签或外发记录页面切换。
+  if (!opened.value || !rules.value) return ''
   const policy = draftPolicy.value
-  if (slot === 'chat' || slot === 'embedding') return tab.value === slot ? policy[slot].endpoint.trim() : ''
-  if (tab.value !== 'ocr') return ''
+  if (slot === 'chat' || slot === 'embedding') return policy[slot].endpoint.trim()
   if (slot === 'pdf') return whole.value ? policy.pdf : ''
   if (policy.image === 'baidu') return policy.image
   return custom.value && policy.endpoint.trim() ? policy.image + ' ' + policy.endpoint.trim() : ''

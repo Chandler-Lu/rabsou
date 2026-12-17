@@ -1230,3 +1230,64 @@ window.checkModelList = async () => {
     return { calls, saves, manual: true, masked: true, staleIgnored: true, gaps: steps }
   } finally { core.invoke = original }
 }
+
+window.checkKeyTabs = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const checks = []
+  const config = structuredClone(privacy)
+  Object.assign(config.policy, {
+    image: 'baidu', pdf: 'mineru',
+    chat: { model: 'chat', endpoint: 'https://mock.example.test/v1/responses' },
+    embedding: { model: 'vector', endpoint: 'https://mock.example.test/v1/embeddings' },
+  })
+  let removed = false
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_egress') return structuredClone(config)
+    if (cmd === 'credential_saved') {
+      checks.push(args.slot)
+      return !removed && args.slot !== 'embedding'
+    }
+    return original(cmd, args)
+  }
+  const expectHint = (node, expected) => {
+    if (!node || node.value || !node.placeholder.includes(expected)) throw Error('密钥状态未正确显示')
+  }
+  try {
+    await click('.show-settings')
+    await click('.open-api')
+    await pause(240)
+    expectHint(el('#api-key'), '已保存')
+    const opened = checks.length
+    for (let i = 0; i < 2; i++) {
+      await click('.api-tabs [value=ocr]')
+      await pause(230)
+      const inputs = document.querySelectorAll('.keys input[type=password]')
+      if (inputs.length !== 3) throw Error('图片或 PDF 凭据框缺失')
+      for (const input of inputs) expectHint(input, '已保存')
+      await click('.api-tabs [value=embedding]')
+      await pause(230)
+      expectHint(el('#api-key'), '未设置')
+      await click('.api-tabs [value=chat]')
+      await pause(230)
+      expectHint(el('#api-key'), '已保存')
+    }
+    await click('.privacy .heading button')
+    await pause(220)
+    await click('.privacy .heading button')
+    await pause(220)
+    const additional = checks.length - opened
+    if (additional) throw Error('标签切换与查看记录又查询了 ' + additional + ' 次凭据状态')
+    if (checks.slice().sort().join() !== 'chat,embedding,image,pdf') throw Error('初始凭据状态缺失')
+    await click('.privacy .actions button')
+    removed = true
+    await click('.open-api')
+    await pause(240)
+    expectHint(el('#api-key'), '未设置')
+    await click('.privacy .actions button')
+    await click('.settings .actions button')
+    return { opened, additional, switches: 6, refreshed: true }
+  } finally { core.invoke = original }
+}
