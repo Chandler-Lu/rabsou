@@ -200,7 +200,7 @@ fn answer_with(
     let content = json!({"question":question,"materials":materials});
     let protocol = Protocol::from_url(&url);
     let body = protocol.request(model, Some(SYSTEM), &content.to_string(), None);
-    let client = send::client()?;
+    let client = send::client(&url)?;
     let key = transport.key(Kind::Chat, &url, policy)?;
     let mut request = client
         .post(url.clone())

@@ -13,7 +13,7 @@ export type ProjectEdit =
   | { action: 'resolve', project: number, path: string, replacement: string | null }
   | { action: 'detach', project: number, root: number }
 export type Settings = {
-  background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, warning?: string
+  background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean, warning?: string
 }
 export type BackupPreview = {
   platform: 'macos' | 'windows', samePlatform: boolean, keys: number, global: Mode,

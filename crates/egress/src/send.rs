@@ -81,16 +81,15 @@ const NETWORK: &str = "连接外部服务失败";
 const AUDIT: &str = "外发设置已变更或无法写入记录";
 const LIMIT: u64 = 16 * 1024 * 1024;
 
-fn client_builder() -> reqwest::blocking::ClientBuilder {
-    Client::builder()
+pub(crate) fn client_builder(endpoint: &url::Url) -> reqwest::blocking::ClientBuilder {
+    crate::network::builder(endpoint)
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
-        .no_proxy()
         .timeout(Duration::from_secs(60))
 }
 
-pub(crate) fn client() -> Result<Client> {
-    client_builder().build().map_err(|_| NETWORK)
+pub(crate) fn client(endpoint: &url::Url) -> Result<Client> {
+    client_builder(endpoint).build().map_err(|_| NETWORK)
 }
 
 fn execute(client: Client, request: Request) -> Result<Response> {
@@ -149,7 +148,7 @@ fn dispatch(
         Body::Json(bytes) => ("application/json", bytes),
     };
     let origin = endpoint.origin().ascii_serialization();
-    let client = client()?;
+    let client = client(&endpoint)?;
     let request = client
         .post(endpoint)
         .header("Content-Type", mime)

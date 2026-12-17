@@ -2,7 +2,7 @@
 //! 模型专用通道。只发固定版本的文件名和续传位置，无应用数据、API 密钥或本地路径。
 use crate::Result;
 use reqwest::{
-    blocking::{Client, Response},
+    blocking::Response,
     header::{CONTENT_RANGE, RANGE},
     redirect::Policy,
 };
@@ -26,6 +26,22 @@ fn position(status: u16, range: Option<&str>, offset: u64, total: u64) -> Result
     }
 }
 
+pub(crate) fn client_builder(endpoint: &url::Url) -> reqwest::blocking::ClientBuilder {
+    crate::network::builder(endpoint)
+        .timeout(Duration::from_secs(600))
+        .connect_timeout(Duration::from_secs(12))
+        .redirect(Policy::custom(|attempt| {
+            if attempt.url().scheme() != "https"
+                || crate::is_loopback(attempt.url())
+                || attempt.previous().len() > 6
+            {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
+}
+
 pub fn model(name: &str, offset: u64, total: u64) -> Result<(u64, Response)> {
     if !matches!(
         name,
@@ -37,19 +53,9 @@ pub fn model(name: &str, offset: u64, total: u64) -> Result<(u64, Response)> {
     ) {
         return Err(ERROR);
     }
-    let client = Client::builder()
-        .timeout(Duration::from_secs(600))
-        .connect_timeout(Duration::from_secs(12))
-        .redirect(Policy::custom(|attempt| {
-            if attempt.url().scheme() != "https" || attempt.previous().len() > 6 {
-                attempt.stop()
-            } else {
-                attempt.follow()
-            }
-        }))
-        .build()
-        .map_err(|_| ERROR)?;
-    let mut request = client.get(format!("{REPO}/{name}"));
+    let endpoint = crate::parse(&format!("{REPO}/{name}")).map_err(|_| ERROR)?;
+    let client = client_builder(&endpoint).build().map_err(|_| ERROR)?;
+    let mut request = client.get(endpoint);
     if offset > 0 {
         request = request.header(RANGE, format!("bytes={offset}-"));
     }

@@ -331,7 +331,7 @@ fn call(
             protocol.request(model, instructions, question, vision.then_some(PIXEL))
         }
     };
-    let client = send::client()?;
+    let client = send::client(&url)?;
     let key = transport.key(kind, &url, &policy)?;
     let mut request = client
         .post(url.clone())

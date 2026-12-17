@@ -20,7 +20,7 @@ uuid = { version = "1", features = ["v4"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = "1"
 url = "2"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls-no-alpn", "multipart"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "native-tls-no-alpn", "multipart", "system-proxy", "socks"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # 与 keyring 4 共用系统存储，接口密钥只读写一个合并条目。

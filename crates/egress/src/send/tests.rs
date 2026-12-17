@@ -214,7 +214,7 @@ fn tcp_external_address_is_blocked_and_redirect_is_not_followed() {
             items,
             encode,
             |_, req| {
-                let http = client_builder()
+                let http = client_builder(req.url())
                     .resolve("mock.external.test", address)
                     .timeout(Duration::from_secs(3))
                     .build()

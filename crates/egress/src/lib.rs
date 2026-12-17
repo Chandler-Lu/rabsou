@@ -3,6 +3,8 @@
 pub mod api;
 pub mod backup;
 mod consent;
+mod network;
+pub use network::set_system_proxy;
 pub mod download;
 pub mod recognition;
 mod send;
@@ -93,14 +95,17 @@ fn parse(value: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn exempt(endpoint: &Url, trusted: &[String]) -> bool {
-    let local = match endpoint.host() {
+fn is_loopback(endpoint: &Url) -> bool {
+    match endpoint.host() {
         Some(Host::Domain("localhost")) => true,
         Some(Host::Ipv4(ip)) => ip.is_loopback(),
         Some(Host::Ipv6(ip)) => ip.is_loopback(),
         _ => false,
-    };
-    local || trusted.contains(&endpoint.origin().ascii_serialization())
+    }
+}
+
+fn exempt(endpoint: &Url, trusted: &[String]) -> bool {
+    is_loopback(endpoint) || trusted.contains(&endpoint.origin().ascii_serialization())
 }
 
 pub fn decide(endpoint: &Url, global: Mode, root: Option<Mode>, trusted: &[String]) -> Decision {

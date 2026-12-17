@@ -98,7 +98,7 @@ fn list_with(dir: &Path, request: ModelRequest, transport: &dyn Transport) -> Re
         Some(value) => value,
         None => transport.key(kind, &url, &policy)?,
     };
-    let client = send::client()?;
+    let client = send::client(&target)?;
     let mut request = client
         .get(target.clone())
         .timeout(std::time::Duration::from_secs(15));

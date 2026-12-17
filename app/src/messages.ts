@@ -196,6 +196,7 @@ export const settingsText = {
   menu: '开启后台运行或隐藏 Dock 图标后，菜单栏会显示兔搜。',
   hideDock: '隐藏 Dock 图标', menuIcon: '菜单栏图标', trayIcon: '托盘图标',
   color: '彩色', monochrome: '黑白',
+  proxy: '使用系统代理', proxyHint: '保存后，外发 API 和模型下载将跟随系统代理设置。本机地址始终直连。',
   prompt: '点击并按下组合键', clear: '清除', invalid: '请搭配 Ctrl、Alt 或系统键使用字母、数字或空格。',
   hint: '兔搜运行时，按下组合键即可回到搜索框。',
   readFailed: '无法读取设置', saveFailed: '无法保存设置', saved: '设置已保存',

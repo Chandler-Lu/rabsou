@@ -31,6 +31,7 @@ pub(super) struct Settings {
     background: bool,
     tray_style: TrayStyle,
     hide_dock: bool,
+    system_proxy: bool,
     shortcut: String,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     warning: Option<&'static str>,
@@ -42,6 +43,7 @@ pub(super) struct Patch {
     background: Option<bool>,
     tray_style: Option<TrayStyle>,
     hide_dock: Option<bool>,
+    system_proxy: Option<bool>,
     shortcut: Option<String>,
 }
 
@@ -85,6 +87,7 @@ impl Settings {
         }
         Ok(Patch {
             background: Some(self.background),
+            system_proxy: Some(self.system_proxy),
             tray_style: Some(self.tray_style),
             shortcut: same_platform.then(|| self.shortcut.clone()),
             hide_dock: (same_platform && cfg!(target_os = "macos")).then_some(self.hide_dock),
@@ -98,6 +101,7 @@ impl Settings {
     fn patched(&self, patch: Patch) -> Self {
         Self {
             background: patch.background.unwrap_or(self.background),
+            system_proxy: patch.system_proxy.unwrap_or(self.system_proxy),
             tray_style: patch.tray_style.unwrap_or(self.tray_style),
             hide_dock: patch.hide_dock.unwrap_or(self.hide_dock),
             shortcut: patch.shortcut.unwrap_or_else(|| self.shortcut.clone()),
@@ -226,6 +230,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     if let Ok(dir) = super::data_dir(&handle) {
         state.settings = read(&dir);
     }
+    egress::set_system_proxy(state.settings.system_proxy);
     if let Err(error) = apply_icons(&handle, &Settings::default(), &state.settings) {
         let _ = apply_icons(&handle, &state.settings, &Settings::default());
         state.settings.background = false;
@@ -317,6 +322,7 @@ fn apply_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str
     if changed {
         unregister(state.key);
     }
+    egress::set_system_proxy(settings.system_proxy);
     state.key = key;
     state.settings = settings.clone();
     Ok(settings)
@@ -341,15 +347,19 @@ mod tests {
     fn old_settings_and_partial_edits_preserve_shortcut() {
         let old: Settings =
             serde_json::from_str(r#"{"background":true,"shortcut":"Alt+Space"}"#).unwrap();
-        assert!(!old.hide_dock);
+        assert!(!old.hide_dock && !old.system_proxy);
         assert_eq!(old.tray_style, TrayStyle::Color);
         let next = old.patched(
-            serde_json::from_str(r#"{"trayStyle":"monochrome","hideDock":true}"#).unwrap(),
+            serde_json::from_str(
+                r#"{"trayStyle":"monochrome","hideDock":true,"systemProxy":true}"#,
+            )
+            .unwrap(),
         );
         assert_eq!(next.shortcut, old.shortcut);
         assert!(next.background && next.hide_dock && next.tray_visible());
         assert_eq!(next.tray_style, TrayStyle::Monochrome);
         let hidden = next.patched(serde_json::from_str(r#"{"background":false}"#).unwrap());
+        assert!(next.system_proxy && hidden.system_proxy);
         assert_eq!(hidden.tray_visible(), cfg!(target_os = "macos"));
         assert!(!Settings::default().tray_visible());
     }
@@ -387,15 +397,17 @@ mod tests {
         };
         let source = Settings {
             background: true,
+            system_proxy: true,
             tray_style: TrayStyle::Monochrome,
             shortcut: "Alt+K".into(),
             ..Default::default()
         };
         let portable = local.patched(source.import_patch(false).unwrap());
         assert_eq!(portable.shortcut, local.shortcut);
-        assert!(portable.hide_dock && portable.background);
+        assert!(portable.hide_dock && portable.background && portable.system_proxy);
         assert_eq!(portable.tray_style, TrayStyle::Monochrome);
         let same = local.patched(source.import_patch(true).unwrap());
+        assert!(same.system_proxy);
         assert_eq!(same.shortcut, source.shortcut);
         assert_eq!(same.hide_dock, !cfg!(target_os = "macos"));
         let invalid = Settings {
@@ -411,6 +423,7 @@ mod tests {
         assert_eq!(read(dir.path()), Settings::default());
         let settings = Settings {
             background: true,
+            system_proxy: true,
             tray_style: TrayStyle::Monochrome,
             hide_dock: true,
             shortcut: "Alt+Space".into(),

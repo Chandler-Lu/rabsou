@@ -24,7 +24,7 @@ async function completed(text: string, imported: boolean) {
   }
 }
 const message = ref('')
-const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false })
+const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false })
 const mac = navigator.platform.includes('Mac')
 const display = (s: string) => mac ? s.replace('Meta', '⌘').replace('Alt', '⌥').replace('Ctrl', '⌃').replace('Shift', '⇧') : s.replace('Meta', 'Win')
 
@@ -33,6 +33,7 @@ async function load() {
   draft.value = {
     background: value.background, shortcut: value.shortcut,
     trayStyle: value.trayStyle ?? 'color', hideDock: value.hideDock ?? false,
+    systemProxy: value.systemProxy ?? false,
   }
   return value.warning
 }
@@ -117,6 +118,10 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
           <button :disabled="!draft.shortcut" @click="draft.shortcut = ''; message = ''">{{ t.clear }}</button>
         </div>
         <p>{{ t.hint }}</p>
+      </div>
+      <div class="stack divider">
+        <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" aria-describedby="proxy-hint" /></label>
+        <p id="proxy-hint">{{ t.proxyHint }}</p>
       </div>
       <div class="links divider">
         <button type="button" class="open-models" @click="models?.show()">

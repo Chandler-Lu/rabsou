@@ -130,7 +130,7 @@ fn embed_with(
         return Err("未同意本次向量化，已停止");
     }
     let body = json!({"model":model,"input":job.texts,"encoding_format":"float"});
-    let client = send::client()?;
+    let client = send::client(&url)?;
     let key = transport.key(Kind::Embedding, &url, policy)?;
     let mut request = client
         .post(url.clone())

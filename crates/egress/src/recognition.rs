@@ -169,7 +169,7 @@ fn run(
     let mut session = Session {
         dir,
         snapshot,
-        client: send::client()?,
+        client: send::client(&endpoint)?,
         transport,
         manual,
         counts,
