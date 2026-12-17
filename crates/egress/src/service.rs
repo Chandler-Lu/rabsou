@@ -118,27 +118,7 @@ pub(crate) mod mac;
 
 #[cfg(target_os = "macos")]
 pub(super) fn contains(account: &str) -> Result<bool> {
-    Ok(mac::contains(account)? || legacy_contains(account)?)
-}
-
-// macOS 的 get_credential 和 get_password 都会读取密码。原生存储的 search 只请求条目属性。
-#[cfg(target_os = "macos")]
-fn legacy_contains(account: &str) -> Result<bool> {
-    if keyring::Entry::store_status().is_err() {
-        return Err(VAULT);
-    }
-    let store = keyring_core::get_default_store().ok_or(VAULT)?;
-    contains_in(store.as_ref(), account)
-}
-
-#[cfg(target_os = "macos")]
-fn contains_in(store: &keyring_core::CredentialStore, account: &str) -> Result<bool> {
-    let query = std::collections::HashMap::from([("service", SERVICE), ("user", account)]);
-    let entries = store.search(&query).map_err(|_| VAULT)?;
-    Ok(entries.iter().any(|e| {
-        e.get_specifiers()
-            .is_some_and(|(service, user)| service == SERVICE && user == account)
-    }))
+    mac::contains(account)
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -213,24 +193,4 @@ pub(super) fn raw_vault(account: &str, value: Option<&str>) -> Result<Option<Str
         },
         Some(token) => entry.set_password(token).map(|_| None).map_err(|_| VAULT),
     }
-}
-
-#[cfg(all(test, target_os = "macos"))]
-#[test]
-fn mac_status_matches_only_the_requested_entry_without_reading_secrets() {
-    use keyring_core::{Entry, Error, mock};
-    let store: std::sync::Arc<keyring_core::CredentialStore> = mock::Store::new().unwrap();
-    let account = "synthetic-chat";
-    // 模拟存储会按子串匹配，额外验证不接受相似的服务或账号。
-    Entry::new_in_store(&store, SERVICE, "synthetic-chat-other").unwrap();
-    Entry::new_in_store(&store, &format!("{SERVICE}.other"), account).unwrap();
-    assert!(!contains_in(store.as_ref(), account).unwrap());
-    let entry = Entry::new_in_store(&store, SERVICE, account).unwrap();
-    let cred = entry.as_any().downcast_ref::<mock::Cred>().unwrap();
-    cred.set_error(Error::NoEntry);
-    for _ in 0..3 {
-        assert!(contains_in(store.as_ref(), account).unwrap());
-    }
-    // 读取密码才会消耗预置的错误。状态检查后它仍然存在。
-    assert!(cred.inner.lock().unwrap().borrow().error.is_some());
 }

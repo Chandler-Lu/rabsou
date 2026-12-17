@@ -1313,7 +1313,6 @@ dependencies = [
  "core-foundation",
  "flate2",
  "keyring",
- "keyring-core",
  "reqwest",
  "security-framework",
  "security-framework-sys",

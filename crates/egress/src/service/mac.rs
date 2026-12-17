@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 接口密钥共用一个系统条目。用途与地址仍按原账号隔离，读取结果仅在本次操作中保留。
-use super::{SERVICE, VAULT, legacy_contains, raw_vault};
+use super::{SERVICE, VAULT, raw_vault};
 use crate::Result;
 use core_foundation::data::CFData;
 use security_framework::{
     item::{
         ItemAddOptions, ItemAddValue, ItemClass, ItemSearchOptions, ItemUpdateOptions,
-        ItemUpdateValue, Location, update_item,
+        ItemUpdateValue, Location, SearchResult, update_item,
     },
     os::macos::keychain::{SecKeychain, SecPreferencesDomain},
 };
@@ -55,9 +55,12 @@ pub(super) fn contains(account: &str) -> Result<bool> {
         .first()
         .and_then(|item| item.simplify_dict())
         .ok_or(VAULT)?;
+    indexed(attrs.get("icmt").map(String::as_str), account)
+}
+
+fn indexed(comment: Option<&str>, account: &str) -> Result<bool> {
     let id = fingerprint(account);
-    Ok(attrs
-        .get("icmt")
+    Ok(comment
         .ok_or(CORRUPT)?
         .split_ascii_whitespace()
         .any(|s| s == id))
@@ -66,16 +69,23 @@ pub(super) fn contains(account: &str) -> Result<bool> {
 trait Store {
     fn load(&self) -> Result<Option<Keys>>;
     fn replace(&self, keys: &Keys, existed: bool) -> Result<()>;
-    fn legacy(&self, account: &str) -> Result<Option<String>>;
-    fn remove_legacy(&self, account: &str) -> Result<()>;
 }
 
 struct System;
 impl Store for System {
     fn load(&self) -> Result<Option<Keys>> {
-        raw_vault(ACCOUNT, None)?
-            .map(|raw| serde_json::from_str(&Zeroizing::new(raw)).map_err(|_| CORRUPT))
-            .transpose()
+        // 用与状态查询相同的服务、账号和用户钥匙串，只发起一次密码数据查询。
+        let mut items = match query()?.load_data(true).search() {
+            Ok(items) => items,
+            Err(e) if e.code() == errSecItemNotFound => return Ok(None),
+            Err(_) => return Err(VAULT),
+        };
+        let Some(SearchResult::Data(bytes)) = items.pop() else {
+            return Err(CORRUPT);
+        };
+        serde_json::from_slice(&Zeroizing::new(bytes))
+            .map(Some)
+            .map_err(|_| CORRUPT)
     }
 
     fn replace(&self, keys: &Keys, existed: bool) -> Result<()> {
@@ -108,51 +118,20 @@ impl Store for System {
             .map_err(|_| VAULT)
         }
     }
-
-    fn legacy(&self, account: &str) -> Result<Option<String>> {
-        if legacy_contains(account)? {
-            raw_vault(account, None)
-        } else {
-            Ok(None)
-        }
-    }
-
-    fn remove_legacy(&self, account: &str) -> Result<()> {
-        if legacy_contains(account)? {
-            raw_vault(account, Some(""))?;
-        }
-        Ok(())
-    }
 }
 
 type Read<'a> = dyn FnMut(&str) -> Result<Option<String>> + 'a;
 
-// 延迟到第一个有效接口再访问钥匙串。所有旧条目读取且校验成功后才保存合并结果。
+// 导出只读。未设置的接口直接跳过，整份备份最多读取一次合并条目。
 fn collect<T>(store: &impl Store, build: impl FnOnce(&mut Read<'_>) -> Result<T>) -> Result<T> {
-    let mut loaded = None;
-    let mut existed = false;
-    let mut migrated = false;
-    let result = build(&mut |account| {
-        if loaded.is_none() {
-            let saved = store.load()?;
-            existed = saved.is_some();
-            loaded = Some(saved.unwrap_or_default());
-        }
-        let keys = loaded.as_mut().unwrap();
-        if let Some(value) = keys.get(account) {
-            return Ok(Some(value.to_string()));
-        }
-        let value = store.legacy(account)?;
-        if let Some(secret) = &value {
-            keys.insert(account.to_owned(), Zeroizing::new(secret.clone()));
-            migrated = true;
-        }
-        Ok(value)
-    })?;
-    if migrated && let Some(keys) = loaded {
-        store.replace(&keys, existed)?;
-    }
-    Ok(result)
+    let loaded = std::cell::LazyCell::new(|| store.load());
+    build(&mut |account| {
+        let keys = loaded.as_ref().map_err(|e| *e)?;
+        Ok(keys
+            .as_ref()
+            .and_then(|keys| keys.get(account))
+            .map(|s| s.to_string()))
+    })
 }
 
 pub(crate) fn export<T>(build: impl FnOnce(&mut Read<'_>) -> Result<T>) -> Result<T> {
@@ -175,8 +154,6 @@ fn change(
     let mut keys = old.clone();
     for (account, value) in updates {
         if value.is_empty() {
-            // 用户主动清除时也处理旧版条目，避免删除后回退到历史密钥。
-            store.remove_legacy(account)?;
             keys.remove(account);
         } else {
             keys.insert(account.clone(), Zeroizing::new((*value).to_owned()));
@@ -216,7 +193,7 @@ pub(super) fn access(account: &str, value: Option<&str>) -> Result<Option<String
             .map(|s| Some(s.to_string()))
             .ok_or(CORRUPT);
     }
-    System.legacy(account)
+    Ok(None)
 }
 
 #[cfg(test)]
