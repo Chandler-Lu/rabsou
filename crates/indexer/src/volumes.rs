@@ -83,6 +83,10 @@ fn share(protocol: &str, source: &str) -> Result<String> {
     Ok(format!("{protocol}://{host}/{name}"))
 }
 
+pub(super) fn mounted() -> Result<Vec<Volume>> {
+    system::mounted()
+}
+
 pub(super) fn refresh(writer: &mut Writer, roots: &[Root]) -> Result<bool> {
     let mut observed = BTreeSet::new();
     let external: Vec<_> = roots

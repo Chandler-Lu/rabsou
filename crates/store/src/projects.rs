@@ -2,7 +2,7 @@
 //! 项目只保存根目录编号。同一路径可供多个项目使用，注册和关联在同一事务提交。
 use crate::{Reader, catalog::register_in, writer::connect};
 use anyhow::{Result, ensure};
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, path::Path};
 
@@ -11,6 +11,8 @@ pub struct Project {
     pub id: i64,
     pub name: String,
     pub roots: BTreeSet<i64>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<SavedPath>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,6 +47,7 @@ impl Projects {
             id,
             name,
             roots: BTreeSet::new(),
+            missing: Vec::new(),
         });
         self.active = Some(id);
         id
@@ -119,7 +122,89 @@ pub(crate) fn forget_root(db: &Connection, root: i64) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SavedPath {
+    pub path: String,
+    pub home: Option<String>,
+    pub volume: Option<(String, String)>,
+    pub excludes: Vec<String>,
+}
+
+pub struct Restore {
+    pub active: Option<String>,
+    pub items: Vec<RestoredProject>,
+    pub now: i64,
+}
+
+pub struct RestoredProject {
+    pub name: String,
+    pub folders: Vec<(SavedPath, Option<Location>)>,
+}
+
+fn attach(
+    tx: &rusqlite::Transaction<'_>,
+    project: &mut Project,
+    saved: SavedPath,
+    folder: Location,
+    now: i64,
+) -> Result<()> {
+    let existing: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM roots r JOIN volumes v ON r.volume_id=v.id WHERE v.uid=?1 AND r.rel_path=?2)",
+        params![folder.uid, folder.relative], |r| r.get(0))?;
+    let id = register_in(
+        tx,
+        &folder.uid,
+        &folder.mount,
+        &folder.relative,
+        now,
+        folder.kind,
+    )?;
+    if !existing && !saved.excludes.is_empty() {
+        tx.execute(
+            "UPDATE roots SET excludes=?1 WHERE id=?2",
+            params![serde_json::to_string(&saved.excludes)?, id],
+        )?;
+    }
+    project.roots.insert(id);
+    Ok(())
+}
+
+// 同名项目合并。找不到的路径没有卷编号，不参加扫描和授权。
+pub(crate) fn merge(tx: &rusqlite::Transaction<'_>, restore: Restore) -> Result<()> {
+    let mut data = load(tx)?;
+    let mut selected = data.active;
+    for item in restore.items {
+        let id = data
+            .items
+            .iter()
+            .find(|p| p.name == item.name)
+            .map(|p| p.id)
+            .unwrap_or_else(|| data.create(item.name.clone()));
+        if restore.active.as_ref() == Some(&item.name) {
+            selected = Some(id);
+        }
+        let project = data.items.iter_mut().find(|p| p.id == id).unwrap();
+        for (saved, folder) in item.folders {
+            project.missing.retain(|entry| entry.path != saved.path);
+            if let Some(folder) = folder {
+                attach(tx, project, saved, folder, restore.now)?;
+            } else {
+                project.missing.push(saved);
+            }
+        }
+    }
+    data.active = selected.or(data.active);
+    data.persist(tx)
+}
+
 pub enum Change {
+    Resolve {
+        project: i64,
+        path: String,
+        replacement: Option<Location>,
+        now: i64,
+    },
     Save {
         id: Option<i64>,
         name: String,
@@ -177,6 +262,27 @@ pub fn change(dir: &Path, change: Change) -> Result<()> {
                 project.roots.insert(root);
             }
             data.active = Some(id);
+        }
+        Change::Resolve {
+            project,
+            path,
+            replacement,
+            now,
+        } => {
+            let item = data
+                .items
+                .iter_mut()
+                .find(|p| p.id == project)
+                .ok_or_else(|| anyhow::anyhow!("找不到项目"))?;
+            let index = item
+                .missing
+                .iter()
+                .position(|p| p.path == path)
+                .ok_or_else(|| anyhow::anyhow!("待修正路径已变更"))?;
+            let saved = item.missing.remove(index);
+            if let Some(folder) = replacement {
+                attach(&tx, item, saved, folder, now)?;
+            }
         }
         Change::Select(id) => {
             ensure!(data.items.iter().any(|p| p.id == id), "找不到项目");

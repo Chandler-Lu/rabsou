@@ -220,7 +220,10 @@ li { border-bottom: 1px solid var(--line); padding: 6px 0; }
 .project-list button, .new-project { padding: 9px 11px; border-radius: 7px; width: 100%; text-align: left; }
 .project-list button:hover, .new-project:hover { background: var(--soft); }
 .project-list button[aria-current=true] { color: var(--green); font-weight: 600; background: var(--soft); }
-.project-list button:focus-visible, .project-entry:focus-visible { outline-offset: -2px; }
+dialog.projects :is(button, input, textarea):focus { outline: none; }
+[data-keyboard] dialog.projects :is(button, input, textarea):focus-visible {
+  outline: 2px solid light-dark(#3464aa, #8eb8fa); outline-offset: -2px;
+}
 .project-list span, .project-row strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-list small { font-size: 12px; color: var(--muted); }
 .new-project { margin-top: 6px; color: var(--green); font-size: 13px; }
@@ -239,6 +242,8 @@ li { border-bottom: 1px solid var(--line); padding: 6px 0; }
 .project-entry span span { display: block; font-size: 12px; color: var(--muted); }
 .project-entry small { font-size: 11px; color: var(--muted); margin-left: 8px; }
 .project-entry svg { color: var(--green); }
+.projects .unavailable, .unavailable svg { color: var(--warning); }
+.unavailable small { flex: none; color: var(--green); font-size: 13px; }
 .project-entry svg:last-child { width: 16px; color: var(--muted); }
 .project-fields { padding: 16px 22px 20px; overflow-wrap: anywhere; }
 .project-fields label { display: block; font-weight: 550; }

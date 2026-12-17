@@ -3,6 +3,7 @@
 
 mod answers;
 mod background;
+mod backup;
 mod models;
 mod privacy;
 use rabsou::{SearchEvent, SearchRequest, Session, Snippet, Status};
@@ -287,6 +288,11 @@ enum ProjectEdit {
     Select {
         id: i64,
     },
+    Resolve {
+        project: i64,
+        path: String,
+        replacement: Option<PathBuf>,
+    },
     Detach {
         project: i64,
         root: i64,
@@ -409,6 +415,12 @@ async fn change_project(app: tauri::AppHandle, edit: ProjectEdit) -> Result<(), 
             ProjectEdit::Select { id } => {
                 change(&data, Change::Select(id)).map_err(|_| "无法切换项目")?
             }
+            ProjectEdit::Resolve {
+                project,
+                path,
+                replacement,
+            } => indexer::migration::resolve(&data, project, path, replacement.as_deref())
+                .map_err(|_| "无法更新路径，请检查文件夹和访问权限")?,
             ProjectEdit::Detach { project, root } => {
                 change(&data, Change::Detach { project, root }).map_err(|_| "无法移除文件夹")?
             }
@@ -631,6 +643,7 @@ fn main() -> std::process::ExitCode {
         .manage(answers::Active::default())
         .manage(egress::Confirmations::default())
         .manage(models::Transfer::default())
+        .manage(backup::Pending::default())
         .manage(Desktop {
             start,
             ready: OnceLock::new(),
@@ -663,6 +676,11 @@ fn main() -> std::process::ExitCode {
             privacy::watch_egress,
             privacy::confirm_egress,
             privacy::list_egress_log,
+            backup::export_settings,
+            backup::select_backup,
+            backup::preview_backup,
+            backup::cancel_backup,
+            backup::import_settings,
             background::get_settings,
             background::set_settings,
             choose_folders,

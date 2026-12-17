@@ -22,6 +22,8 @@ search.workspace = true
 semantic = { path = "../../crates/semantic" }
 store.workspace = true
 tempfile.workspace = true
+ring = "=0.17.14"
+zeroize = "1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

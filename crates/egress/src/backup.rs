@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 设置备份只携带所选服务的凭据。账号名始终由本机根据用途和规范化地址推导。
+use crate::{
+    Credential, Policy, Result,
+    api::{KeySlot, key_account},
+    db, load, service,
+};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use zeroize::Zeroizing;
+
+const INVALID: &str = "备份中的服务和密钥不匹配";
+const SLOTS: [KeySlot; 4] = [
+    KeySlot::Chat,
+    KeySlot::Embedding,
+    KeySlot::Image,
+    KeySlot::Pdf,
+];
+type Secret = Zeroizing<String>;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Services {
+    policy: Policy,
+    keys: [Option<Secret>; 4],
+}
+
+impl Services {
+    pub fn capture(dir: &Path) -> Result<Self> {
+        Self::collect(load(dir)?.policy, |account| service::vault(account, None))
+    }
+
+    fn collect(mut policy: Policy, read: impl Fn(&str) -> Result<Option<String>>) -> Result<Self> {
+        policy.normalize()?;
+        let mut keys = [const { None }; 4];
+        for (slot, key) in SLOTS.into_iter().zip(&mut keys) {
+            if let Some(account) = key_account(slot, policy.clone())? {
+                *key = read(&account)?.map(Secret::new);
+            }
+        }
+        let mut saved = Self { policy, keys };
+        saved.validate()?;
+        Ok(saved)
+    }
+
+    pub fn policy(&self) -> &Policy {
+        &self.policy
+    }
+
+    pub fn count(&self) -> usize {
+        self.keys.iter().flatten().count()
+    }
+
+    pub fn validate(&mut self) -> Result<()> {
+        self.policy.normalize()?;
+        for (slot, key) in SLOTS.into_iter().zip(&self.keys) {
+            let Some(value) = key else { continue };
+            key_account(slot, self.policy.clone())?.ok_or(INVALID)?;
+            match slot {
+                KeySlot::Image | KeySlot::Pdf => {
+                    let credential: Credential =
+                        serde_json::from_str(value).map_err(|_| INVALID)?;
+                    credential.validate(&self.policy, matches!(slot, KeySlot::Pdf))?;
+                }
+                _ if value.trim().is_empty() || value.chars().any(char::is_control) => {
+                    return Err(INVALID);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub fn restore(
+        &mut self,
+        dir: &Path,
+        projects: Option<store::projects::Restore>,
+    ) -> Result<()> {
+        self.restore_with(dir, projects, service::vault)
+    }
+
+    fn restore_with(
+        &mut self,
+        dir: &Path,
+        projects: Option<store::projects::Restore>,
+        mut vault: impl FnMut(&str, Option<&str>) -> Result<Option<String>>,
+    ) -> Result<()> {
+        self.validate()?;
+        let config = serde_json::to_string(&self.policy).map_err(|_| INVALID)?;
+        // 先完整读取需要覆盖的旧值。缺省项不会删除本机凭据。
+        let mut changes = Vec::new();
+        for (slot, key) in SLOTS.into_iter().zip(&self.keys) {
+            let Some(value) = key else { continue };
+            let account = key_account(slot, self.policy.clone())?.ok_or(INVALID)?;
+            let previous = vault(&account, None)?.map(Secret::new);
+            if previous.as_ref() != Some(value) {
+                changes.push((account, previous, value));
+            }
+        }
+        let mut written = 0;
+        let result = (|| {
+            for (account, _, value) in &changes {
+                vault(account, Some(value))?;
+                written += 1;
+            }
+            // 只更新全局配置，目录规则和向量授权属于本机。
+            db::save_with_projects(dir, &config, &[], projects)
+                .map_err(|_| "无法保存导入的服务配置")
+        })();
+        if result.is_err() {
+            let mut failed = false;
+            for (account, old, _) in changes[..written].iter().rev() {
+                failed |= vault(account, Some(old.as_ref().map_or("", |v| v.as_str()))).is_err();
+            }
+            if failed {
+                return Err("导入失败，部分密钥未能还原，请检查系统凭据");
+            }
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Image, Pdf, api::Spec};
+    use std::collections::BTreeMap;
+
+    fn fixture() -> Services {
+        let policy = Policy {
+            chat: Spec {
+                model: "a".into(),
+                endpoint: "https://sample.test/v1/responses".into(),
+            },
+            embedding: Spec {
+                model: "b".into(),
+                endpoint: "https://sample.test/v1".into(),
+            },
+            image: Image::Baidu,
+            pdf: Pdf::Mineru,
+            ..Default::default()
+        };
+        Services::collect(policy, |account| {
+            Ok(Some(if account.starts_with("api-") {
+                "synthetic".into()
+            } else {
+                r#"{"key":"synthetic","secret":"fixture"}"#.into()
+            }))
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn four_destinations_are_recomputed_and_missing_keys_are_preserved() {
+        let temp = tempfile::tempdir().unwrap();
+        drop(store::Writer::create(temp.path()).unwrap());
+        let bytes = serde_json::to_vec(&fixture()).unwrap();
+        let mut data: Services = serde_json::from_slice(&bytes).unwrap();
+        let mut saved = BTreeMap::new();
+        let mut apply = |account: &str, value: Option<&str>| {
+            if let Some(value) = value {
+                saved.insert(account.to_owned(), value.to_owned());
+            }
+            Ok(None)
+        };
+        data.restore_with(temp.path(), None, &mut apply).unwrap();
+        assert_eq!(saved.len(), 4);
+        assert!(
+            load(temp.path())
+                .unwrap()
+                .policy
+                .chat
+                .endpoint
+                .ends_with("/responses")
+        );
+        assert!(
+            !db::load(temp.path())
+                .unwrap()
+                .config
+                .unwrap()
+                .contains("synthetic")
+        );
+        data.keys[0] = None;
+        let mut writes = 0;
+        data.restore_with(temp.path(), None, |_, value| {
+            writes += usize::from(value.is_some());
+            Ok(None)
+        })
+        .unwrap();
+        assert_eq!(writes, 3);
+        data.policy.pdf = Pdf::Local;
+        assert!(
+            data.restore_with(temp.path(), None, |_, _| panic!("无效备份不可访问系统凭据"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn denied_write_rolls_back_previous_values_and_leaves_policy_untouched() {
+        let temp = tempfile::tempdir().unwrap();
+        drop(store::Writer::create(temp.path()).unwrap());
+        let mut saved = BTreeMap::new();
+        let mut count = 0;
+        let result = fixture().restore_with(temp.path(), None, |account, value| {
+            if let Some(value) = value {
+                count += 1;
+                if count == 3 {
+                    return Err("模拟拒绝");
+                }
+                if value.is_empty() {
+                    saved.remove(account);
+                } else {
+                    saved.insert(account.to_owned(), value.to_owned());
+                }
+                return Ok(None);
+            }
+            Ok(account.contains("chat").then(|| "previous".to_string()))
+        });
+        assert!(result.is_err());
+        assert_eq!(count, 5);
+        assert_eq!(saved.len(), 1);
+        assert!(saved.values().all(|v| v == "previous"));
+        assert!(db::load(temp.path()).unwrap().config.is_none());
+    }
+}

@@ -74,6 +74,18 @@ fn read(dir: &Path) -> Settings {
 }
 
 impl Settings {
+    pub(super) fn import_patch(&self, same_platform: bool) -> Result<Patch, &'static str> {
+        if same_platform {
+            shortcut(&self.shortcut)?;
+        }
+        Ok(Patch {
+            background: Some(self.background),
+            tray_style: Some(self.tray_style),
+            shortcut: same_platform.then(|| self.shortcut.clone()),
+            hide_dock: (same_platform && cfg!(target_os = "macos")).then_some(self.hide_dock),
+        })
+    }
+
     fn tray_visible(&self) -> bool {
         self.background || (cfg!(target_os = "macos") && self.hide_dock)
     }
@@ -346,6 +358,33 @@ mod tests {
                 .chunks_exact(4)
                 .any(|px| (1..255).contains(&px[3]))
         );
+    }
+
+    #[test]
+    fn migration_preserves_platform_settings_only_on_a_different_system() {
+        let local = Settings {
+            shortcut: "Ctrl+Space".into(),
+            hide_dock: true,
+            ..Default::default()
+        };
+        let source = Settings {
+            background: true,
+            tray_style: TrayStyle::Monochrome,
+            shortcut: "Alt+K".into(),
+            ..Default::default()
+        };
+        let portable = local.patched(source.import_patch(false).unwrap());
+        assert_eq!(portable.shortcut, local.shortcut);
+        assert!(portable.hide_dock && portable.background);
+        assert_eq!(portable.tray_style, TrayStyle::Monochrome);
+        let same = local.patched(source.import_patch(true).unwrap());
+        assert_eq!(same.shortcut, source.shortcut);
+        assert_eq!(same.hide_dock, !cfg!(target_os = "macos"));
+        let invalid = Settings {
+            shortcut: "bad".into(),
+            ..Default::default()
+        };
+        assert!(invalid.import_patch(false).is_ok() && invalid.import_patch(true).is_err());
     }
 
     #[test]

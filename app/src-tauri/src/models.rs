@@ -15,6 +15,15 @@ use tauri::{AppHandle, State, ipc::Channel};
 #[derive(Default)]
 pub struct Transfer(Mutex<Option<Arc<AtomicBool>>>);
 
+impl Transfer {
+    pub(crate) fn idle(&self) -> Result<()> {
+        if self.0.lock().unwrap().is_some() {
+            return Err("请先停止当前模型传输");
+        }
+        Ok(())
+    }
+}
+
 #[derive(Serialize)]
 pub struct Status {
     preferences: Preferences,

@@ -82,14 +82,15 @@ function summary(data: Privacy) {
   label.value = data.policy.image === 'local' && data.policy.pdf === 'local' && !hasApi(data.policy) ? t.local : data.bypass ? t.bypass : t.summary[data.policy.global]
 }
 
-watch(() => !!props.status, async ready => {
-  if (!ready) return
+async function refresh() {
+  if (!props.status) return
   const pending = ++version
   try {
     const data = await backend.privacy()
     if (version === pending) summary(data)
   } catch { label.value = t.unknown }
-}, { immediate: true })
+}
+watch(() => !!props.status, refresh, { immediate: true })
 
 onMounted(() => {
   if (!window.__TAURI__) return
@@ -231,7 +232,7 @@ async function logs() {
   finally { busy.value = false }
 }
 
-defineExpose({ show })
+defineExpose({ show, refresh })
 </script>
 
 <template>

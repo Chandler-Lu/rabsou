@@ -16,7 +16,7 @@ pub fn list_roots(data: &Path) -> Result<Vec<Root>> {
     Reader::open(data)?.roots()
 }
 
-fn location(data: &Path, path: &Path) -> Result<store::projects::Location> {
+pub(super) fn location(data: &Path, path: &Path) -> Result<store::projects::Location> {
     ensure!(path.symlink_metadata()?.is_dir(), "请选择文件夹");
     let path = path.canonicalize()?;
     let super::volumes::Volume { uid, mount, kind } = super::volumes::identify(&path)?;
@@ -89,7 +89,7 @@ pub fn remove_root(data: &Path, id: i64) -> Result<()> {
     catalog::remove(data, id)
 }
 
-pub fn update_excludes(data: &Path, id: i64, patterns: &[String]) -> Result<()> {
+pub(super) fn validate_excludes(patterns: &[String]) -> Result<()> {
     for pattern in patterns {
         ensure!(
             !pattern.is_empty() && !pattern.starts_with('/'),
@@ -97,6 +97,11 @@ pub fn update_excludes(data: &Path, id: i64, patterns: &[String]) -> Result<()> 
         );
         glob::Pattern::new(pattern)?;
     }
+    Ok(())
+}
+
+pub fn update_excludes(data: &Path, id: i64, patterns: &[String]) -> Result<()> {
+    validate_excludes(patterns)?;
     catalog::set_excludes(data, id, patterns)
 }
 

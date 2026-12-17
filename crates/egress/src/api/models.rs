@@ -20,7 +20,7 @@ pub fn credential_saved(slot: KeySlot, policy: Policy) -> Result<bool> {
 }
 
 // 与写入和实际请求共用服务、用途、完整地址的计算规则。这里不读取密钥内容。
-fn key_account(slot: KeySlot, mut policy: Policy) -> Result<Option<String>> {
+pub(crate) fn key_account(slot: KeySlot, mut policy: Policy) -> Result<Option<String>> {
     let (kind, endpoint) = match slot {
         KeySlot::Chat => (Kind::Chat, &policy.chat.endpoint),
         KeySlot::Embedding => (Kind::Embedding, &policy.embedding.endpoint),

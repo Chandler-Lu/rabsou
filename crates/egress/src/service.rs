@@ -147,17 +147,24 @@ pub(super) fn contains(account: &str) -> Result<bool> {
     }
 }
 
+impl Credential {
+    pub(super) fn validate(&self, policy: &Policy, whole: bool) -> Result<()> {
+        if self.key.trim().is_empty()
+            || (!whole && policy.image == Image::Baidu && self.secret.trim().is_empty())
+            || self.key.contains(['\n', '\r'])
+            || self.secret.contains(['\n', '\r'])
+        {
+            return Err(MISSING);
+        }
+        Ok(())
+    }
+}
+
 pub fn set_credential(mut policy: Policy, whole: bool, value: Option<Credential>) -> Result<()> {
     policy.normalize()?;
     let entry = entry(&policy, whole)?;
     if let Some(value) = value {
-        if value.key.trim().is_empty()
-            || (!whole && policy.image == Image::Baidu && value.secret.trim().is_empty())
-            || value.key.contains(['\n', '\r'])
-            || value.secret.contains(['\n', '\r'])
-        {
-            return Err(MISSING);
-        }
+        value.validate(&policy, whole)?;
         entry
             .set_password(&serde_json::to_string(&value).map_err(|_| VAULT)?)
             .map_err(|_| VAULT)

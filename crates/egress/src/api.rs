@@ -392,4 +392,5 @@ mod answer;
 pub use answer::{Answer, Evidence, Reference, answer};
 
 mod models;
+pub(crate) use models::key_account;
 pub use models::{KeySlot, ModelRequest, credential_saved, list_models};

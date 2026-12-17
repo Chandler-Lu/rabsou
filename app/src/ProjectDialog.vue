@@ -5,12 +5,14 @@ import { backend, type Folder, type ProjectEdit, type Status } from './backend'
 import { folderText as t } from './messages'
 import { folderPaths } from './projects'
 
-type Page = 'list' | 'new' | 'add' | 'rename' | 'delete' | 'folder' | 'detach'
+type Page = 'list' | 'new' | 'add' | 'rename' | 'delete' | 'folder' | 'detach' | 'repair' | 'forget'
 const props = defineProps<{ status: Status, blocked: boolean }>()
 const emit = defineEmits<{ closed: [], rebuilding: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const page = ref<Page>('list')
 const active = computed(() => props.status.projects.find(item => item.id === props.status.projectId))
+const missing = computed(() => active.value?.missing ?? [])
+const original = ref('')
 const name = ref('')
 const paths = ref('')
 const folder = ref<Folder>()
@@ -19,7 +21,7 @@ const busy = ref(false)
 const message = ref('')
 const titles: Record<Page, string> = {
   list: t.projects, new: t.create, add: t.add, rename: t.editProject,
-  delete: t.deleteProject, folder: t.edit, detach: t.remove,
+  repair: t.repair, forget: t.remove, delete: t.deleteProject, folder: t.edit, detach: t.remove,
 }
 const folders = computed(() => folderPaths(paths.value))
 const validation = computed(() => {
@@ -36,6 +38,7 @@ const validation = computed(() => {
 const submitLabel = computed(() => {
   switch (page.value) {
     case 'delete': return t.confirmDelete
+    case 'forget':
     case 'detach': return t.confirm
     case 'new': return t.create
     case 'add': return t.add
@@ -44,6 +47,7 @@ const submitLabel = computed(() => {
 })
 const disabled = computed(() => busy.value || !!validation.value
   || ((page.value === 'new' || page.value === 'rename') && !name.value.trim())
+  || (page.value === 'repair' && folders.value.length !== 1)
   || (page.value === 'add' && !folders.value.length))
 
 function go(next: Page, root?: Folder) {
@@ -60,6 +64,11 @@ function go(next: Page, root?: Folder) {
   void nextTick(() => dialog.value?.querySelector<HTMLElement>('input, textarea, [aria-current=true]')?.focus())
 }
 
+function repair(path: string) {
+  original.value = paths.value = path
+  go('repair')
+}
+
 function show(next: 'list' | 'new' | 'add') {
   go(next)
   dialog.value?.showModal()
@@ -67,6 +76,7 @@ function show(next: 'list' | 'new' | 'add') {
 
 function back() {
   if (page.value === 'delete') go('rename')
+  else if (page.value === 'forget') go('repair')
   else if (page.value === 'detach') go('folder')
   else if (active.value) go('list')
   else dialog.value?.close()
@@ -77,7 +87,10 @@ async function choose() {
   message.value = ''
   try {
     const selected = await backend.choose()
-    if (selected.length) paths.value = [...new Set([...folders.value, ...selected])].join('\n')
+    if (page.value === 'repair') {
+      if (selected.length > 1) message.value = t.single
+      else if (selected.length) paths.value = selected[0]
+    } else if (selected.length) paths.value = [...new Set([...folders.value, ...selected])].join('\n')
   } catch {
     message.value = t.chooseFailed
   } finally {
@@ -105,6 +118,9 @@ async function save() {
   const id = active.value?.id
   if (page.value === 'new') return change({ action: 'save', id: null, name: name.value.trim(), paths: folders.value })
   if (id == null) return
+  if (page.value === 'repair' || page.value === 'forget') {
+    return change({ action: 'resolve', project: id, path: original.value, replacement: page.value === 'repair' ? folders.value[0] : null })
+  }
   if (page.value === 'delete') return change({ action: 'delete', id })
   if (page.value === 'detach' && folder.value) return change({ action: 'detach', project: id, root: folder.value.id })
   if (page.value === 'add' || page.value === 'rename') {
@@ -166,7 +182,7 @@ defineExpose({ show })
             <button v-for="item in status.projects" :key="item.id" :title="item.name" :disabled="busy"
               :aria-current="item.id === status.projectId"
               @click="item.id !== status.projectId && change({ action: 'select', id: item.id })">
-              <span>{{ item.name }}</span><small>{{ item.roots.length }}</small>
+              <span>{{ item.name }}</span><small :class="{ unavailable: item.missing?.length }">{{ item.missing?.length ? '⚠ ' : '' }}{{ item.roots.length + (item.missing?.length ?? 0) }}</small>
             </button>
           </div>
           <button class="new-project" :disabled="busy" @click="go('new')">＋ {{ t.create }}</button>
@@ -177,11 +193,16 @@ defineExpose({ show })
             <button :disabled="busy" @click="go('rename')">{{ t.editProject }}</button>
           </div>
           <div class="project-row">
-            <span>{{ t.title }} · {{ status.roots.length }}</span>
+            <span>{{ t.title }} · {{ status.roots.length + missing.length }}<span v-if="missing.length" class="unavailable"> · {{ t.unresolved(missing.length) }}</span></span>
             <button :disabled="busy" @click="go('add')">＋ {{ t.add }}</button>
           </div>
           <div class="project-roots">
-            <p v-if="!status.roots.length">{{ t.noFolders }}</p>
+            <p v-if="!status.roots.length && !missing.length">{{ t.noFolders }}</p>
+            <button v-for="{ path } in missing" :key="path" class="project-entry unavailable" :disabled="busy" @click="repair(path)">
+              <svg viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3ZM12 10v4m0 3v.2"/></svg>
+              <span><strong>{{ t.missing }}</strong><span>{{ path }}</span></span>
+              <small>{{ t.repair }}</small>
+            </button>
             <button v-for="root in status.roots" :key="root.id" class="project-entry" :disabled="busy" @click="go('folder', root)">
               <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
               <span><strong>{{ root.label }}</strong><small v-if="root.offline">{{ t.offlineLabel }}</small>
@@ -208,6 +229,7 @@ defineExpose({ show })
           {{ t.projectName }}
           <input v-model="name" :placeholder="t.nameExample" autocomplete="off" required />
         </label>
+        <strong v-else-if="page === 'repair' || page === 'forget'">{{ original }}</strong>
         <strong v-else>{{ page === 'folder' || page === 'detach' ? folder?.path : active?.name }}</strong>
         <template v-if="page === 'new' || page === 'add'">
           <div class="project-row">
@@ -219,6 +241,15 @@ defineExpose({ show })
             <span>{{ t.multiple }}</span><span>{{ t.pathCount(folders.length) }}</span>
           </div>
         </template>
+        <template v-else-if="page === 'repair'">
+          <div class="project-row">
+            <label for="replacement">{{ t.paths }}</label>
+            <button type="button" :disabled="busy" @click="choose">{{ t.pick }}</button>
+          </div>
+          <input id="replacement" v-model="paths" autocomplete="off" spellcheck="false" required />
+          <p>{{ t.missingHint }}</p>
+        </template>
+        <p v-else-if="page === 'forget'">{{ t.confirmHint }}</p>
         <p v-else-if="page === 'delete'">{{ t.deleteHint }}</p>
         <p v-else-if="page === 'detach'">{{ t.confirmHint }}</p>
         <template v-else-if="page === 'folder'">
@@ -234,6 +265,7 @@ defineExpose({ show })
       </div>
       <p v-if="validation || message" role="alert">{{ validation || message }}</p>
       <div class="project-actions">
+        <button v-if="page === 'repair'" class="remove" type="button" :disabled="busy" @click="go('forget')">{{ t.remove }}</button>
         <button v-if="page === 'folder'" class="remove" type="button" :disabled="busy" @click="go('detach')">{{ t.remove }}</button>
         <button v-if="page === 'rename'" class="remove" type="button" :disabled="busy" @click="go('delete')">{{ t.deleteProject }}</button>
         <button type="button" :disabled="busy" @click="back">{{ t.cancel }}</button>

@@ -119,6 +119,8 @@ export const folderText = {
   duplicate: '这些文件夹已在项目中',
   multiple: '可多选，也可直接输入路径',
   noFolders: '这个项目还没有文件夹',
+  allMissing: '请打开项目，选择这台电脑上的对应文件夹。', repair: '修正路径', missing: '路径不可用', missingHint: '请选择或输入这台电脑上的对应文件夹。原有排除规则会保留。',
+  unresolved: (n: number) => '待修正 ' + n, single: '请选择一个文件夹', missingCount: (n: number) => '有 ' + n + ' 个文件夹的路径不可用。',
   shared: '多个项目共用',
   sharedHint: '其他项目也索引了这个文件夹。修改排除规则会对所有共用的项目生效。',
   offlineLabel: '离线',
@@ -187,6 +189,7 @@ export const previewText = {
 }
 
 export const settingsText = {
+  backup: '设置备份', import: '导入设置', export: '导出设置',
   title: '设置', background: '关闭窗口后在后台运行', shortcut: '全局唤出快捷键',
   tray: '后台继续更新索引，可从托盘打开或退出兔搜。',
   menu: '开启后台运行或隐藏 Dock 图标后，菜单栏会显示兔搜。',
@@ -260,4 +263,20 @@ export const modelText = {
   pick: '将这三个文件下载到同一文件夹，再选择「从文件夹导入」。', one: '请只选一个模型文件夹',
   error: '模型操作失败，请重试', note: '切换档位和下载开关后立即保存。',
   verifying: '正在校验…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
+}
+
+export const backupText = {
+  password: '备份密码', repeat: '确认密码', length: '至少 8 个字符', different: '两次输入的密码不一致',
+  hint: '导出已保存的桌面、OCR、模型和外发设置，以及当前接口的密钥。请单独保管密码，忘记后无法恢复。',
+  unlock: '输入导出时设置的密码。核对备份内容后，再决定是否导入。',
+  paths: '包含项目和文件夹路径', pathHint: '包含排除规则。原文件、索引、模型文件和文件夹授权不会随备份转移。',
+  restore: '导入项目和文件夹路径', merge: '合并同名项目，自动查找并索引对应文件夹。未找到的路径可在项目中修正。',
+  preview: '查看备份', working: '处理中…', apply: '确认导入', failed: '无法完成设置迁移，请重试。',
+  overwrite: '将替换已保存的设置和同一接口的密钥。备份中没有的密钥会保留。请只导入来源可信的备份。',
+  platform: { windows: 'Windows', macos: 'macOS' }, cross: '平台不同，将保留本机的快捷键和 Dock 设置。',
+  network: '识别服务、接口和可信地址', trusted: '可信地址', folders: '查看项目路径',
+  summary: (keys: number) => '含 ' + keys + ' 个密钥',
+  exported: (keys: number) => '已导出加密备份，包含 ' + keys + ' 个密钥。',
+  imported: '设置已导入。', restart: '请重启兔搜以应用更改。',
+  missing: (n: number) => '有 ' + n + ' 个路径待修正，请在项目中查看。',
 }

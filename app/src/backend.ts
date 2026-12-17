@@ -6,13 +6,18 @@ export type Folder = {
   kind?: 'internal' | 'removable' | 'network'
   id: number, label: string, path: string, excludes: string[], shared: boolean, offline: boolean
 }
-export type Project = { id: number, name: string, roots: number[] }
+export type Project = { id: number, name: string, roots: number[], missing?: { path: string }[] }
 export type ProjectEdit =
   | { action: 'save', id: number | null, name: string, paths: string[] }
   | { action: 'select' | 'delete', id: number }
+  | { action: 'resolve', project: number, path: string, replacement: string | null }
   | { action: 'detach', project: number, root: number }
 export type Settings = {
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, warning?: string
+}
+export type BackupPreview = {
+  platform: 'macos' | 'windows', samePlatform: boolean, keys: number, global: Mode,
+  trusted: string[], endpoints: string[], image: Privacy['policy']['image'], pdf: Privacy['policy']['pdf'], projects: [string, string[]][]
 }
 export type Model = 'medium' | 'small'
 export type ModelPreferences = { model: Model, download: boolean }
@@ -179,6 +184,13 @@ export const backend = {
     onEvent.onmessage = receive
     return core().invoke<void>('watch_egress', { onEvent })
   },
+  exportSettings: (password: string, includeProjects: boolean) =>
+    core().invoke<number | null>('export_settings', { password, includeProjects }),
+  selectBackup: () => core().invoke<boolean>('select_backup'),
+  previewBackup: (password: string) => core().invoke<BackupPreview>('preview_backup', { password }),
+  importSettings: (includeProjects: boolean) =>
+    core().invoke<{ missing: number, restart: boolean }>('import_settings', { includeProjects }),
+  cancelBackup: () => core().invoke<void>('cancel_backup'),
   settings: () => core().invoke<Settings>('get_settings'),
   saveSettings: (patch: Settings) => core().invoke<Settings>('set_settings', { patch }),
   catalog: (generation: number, failed: boolean, start: number) =>

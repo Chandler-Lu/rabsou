@@ -1,15 +1,28 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import BackupDialog from './BackupDialog.vue'
 import ModelDialog from './ModelDialog.vue'
 import icon from '../src-tauri/icons/icon.svg'
 import { onMounted, ref } from 'vue'
 import { backend, type Settings } from './backend'
 import { folderText as f, settingsText as t, privacyText, modelText } from './messages'
 
-const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'] }>()
+const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'], imported: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
+const backup = ref<InstanceType<typeof BackupDialog>>()
+const success = ref('')
+
+async function completed(text: string, imported: boolean) {
+  success.value = text
+  message.value = ''
+  if (imported) {
+    emit('imported')
+    emit('warning', '')
+    try { message.value = await load() ?? '' } catch { message.value = t.readFailed }
+  }
+}
 const message = ref('')
 const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false })
 const mac = navigator.platform.includes('Mac')
@@ -33,6 +46,7 @@ onMounted(async () => {
 })
 
 async function show() {
+  success.value = ''
   try {
     message.value = await load() ?? ''
     dialog.value?.showModal()
@@ -118,7 +132,15 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
           {{ privacyText.title }}<span aria-hidden="true">›</span>
         </button>
       </div>
+      <div class="line divider transfer">
+        <span>{{ t.backup }}</span>
+        <div>
+          <button class="link import" @click="backup?.show(false)">{{ t.import }}</button>
+          <button class="link export" @click="backup?.show(true)">{{ t.export }}</button>
+        </div>
+      </div>
     </div>
+    <p v-if="success" role="status">{{ success }}</p>
     <p v-if="message" role="alert">{{ message }}</p>
     <div class="actions">
       <button @click="dialog?.close()">{{ f.cancel }}</button>
@@ -126,9 +148,14 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
     </div>
   </dialog>
   <ModelDialog ref="models" />
+  <BackupDialog ref="backup" @completed="completed" @failed="message = $event; success = ''" />
 </template>
 
 <style scoped>
+.transfer { flex-wrap: wrap; }
+.transfer div { display: flex; gap: 8px; }
+.transfer button { padding: 4px 10px; background: var(--mist); }
+.settings > [role=status] { padding: 8px var(--inset); background: var(--active); color: var(--green); }
 .settings .stack > .line { min-height: var(--control); }
 .switch input { appearance: none; width: 33px; height: 19px; border-radius: 12px; background: var(--edge); padding: 3px; }
 .switch input::after { content: ""; display: block; border-radius: 50%; background: white; width: 13px; height: 13px; box-shadow: 0 1px 2px #0002; }

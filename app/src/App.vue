@@ -311,6 +311,9 @@ onUnmounted(() => {
       <button class="primary" :disabled="deepBusy || paused" @click="deep(true)">{{ f.deep }}</button>
     </aside>
     <aside v-if="needsModel" role="status">{{ modelText.pending }}<button @click="settings?.models()">{{ modelText.manage }}</button></aside>
+    <aside v-if="active?.missing?.length && status?.roots.length" role="status">
+      {{ f.missingCount(active.missing.length) }}<button @click="projects?.show('list')">{{ f.repair }}</button>
+    </aside>
     <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
     <section v-if="hits.length" class="results" :aria-label="t.results">
       <div class="summary" role="status">
@@ -393,6 +396,11 @@ onUnmounted(() => {
         <p>{{ f.formats }}</p>
         <button class="primary" :disabled="!status" @click="projects?.show('new')">{{ f.create }}</button>
       </template>
+      <template v-else-if="!status.roots.length && active.missing?.length">
+        <h2>{{ f.missing }}</h2>
+        <p>{{ f.allMissing }}</p>
+        <button class="primary" @click="projects?.show('list')">{{ f.repair }}</button>
+      </template>
       <template v-else-if="!status.indexed && (!status.failed.length || !query)">
         <h2>{{ pendingFolders.length ? f.pendingTitle : status.failed.length ? f.failed : status.roots.length ? f.empty : f.noFolders }}</h2>
         <p>{{ pendingFolders.length ? f.pendingHint : status.failed.length ? f.failedHint : f.emptyHint }}</p>
@@ -445,5 +453,5 @@ onUnmounted(() => {
   </main>
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />
   <AnswerDialog v-if="status" ref="answers" :status="status" @settings="privacy?.show('chat')" />
-  <SettingsDialog ref="settings" @privacy="privacy?.show($event)" @warning="notice = $event" />
+  <SettingsDialog ref="settings" @privacy="privacy?.show($event)" @imported="privacy?.refresh()" @warning="notice = $event" />
 </template>

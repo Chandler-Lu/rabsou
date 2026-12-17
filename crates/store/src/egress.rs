@@ -71,8 +71,20 @@ pub fn load(dir: &Path) -> Result<Snapshot> {
 }
 
 pub fn save(dir: &Path, config: &str, rules: &[Rule]) -> Result<()> {
+    save_with_projects(dir, config, rules, None)
+}
+
+pub fn save_with_projects(
+    dir: &Path,
+    config: &str,
+    rules: &[Rule],
+    projects: Option<crate::projects::Restore>,
+) -> Result<()> {
     let mut db = connect(&dir.join("main.db"), false)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(projects) = projects {
+        crate::projects::merge(&tx, projects)?;
+    }
     let current = read(&tx)?;
     for rule in rules {
         ensure!(

@@ -12,6 +12,7 @@ serde.workspace = true
 serde_json.workspace = true
 store.workspace = true
 keyring = "4.2"
+zeroize = { version = "1", features = ["serde"] }
 base64 = "0.21"
 blake3.workspace = true
 text.workspace = true

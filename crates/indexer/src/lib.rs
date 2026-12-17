@@ -7,6 +7,7 @@ mod recognize;
 mod scan;
 pub use scan::Report;
 pub type Pages = Vec<Vec<text::OcrLine>>;
+pub mod migration;
 mod roots;
 mod volumes;
 pub use roots::{add_root, document_path, list_roots, remove_root, save_project, update_excludes};

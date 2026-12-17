@@ -1337,3 +1337,100 @@ window.checkCatalogRetry = async (keep = false) => {
     return { pages: 2, calls, offline: 1 }
   } finally { core.invoke = original }
 }
+
+window.checkBackup = async (keep = '') => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = selector => document.querySelector(selector)
+  const click = async selector => { el(selector).click(); await nextFrame() }
+  const fill = async (selector, value) => {
+    el(selector).value = value
+    el(selector).dispatchEvent(new Event('input', { bubbles: true }))
+    await nextFrame()
+  }
+  const checkSize = () => {
+    const sheet = el('.backup[open]') || el('.settings[open]')
+    const scroll = sheet.querySelector('.scroll')
+    if (scroll.clientWidth < scroll.scrollWidth || sheet.scrollHeight > sheet.clientHeight + 1) throw Error('设置内容溢出')
+  }
+  const file = '/sample/备份/旧路径'
+  const paths = [{ path: file }]
+  const demo = '仅供合成测试的密码'
+  const calls = []
+  let imported = 0
+  let failed = 0
+  let repaired = 0
+  const update = () => updateStatus({ ...statusFixture, generation: 17 + repaired,
+    projects: [{ ...statusFixture.projects[0], missing: paths }] })
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_settings' && imported) return { background: true, shortcut: 'Ctrl+K', trayStyle: 'monochrome', hideDock: false }
+    if (cmd === 'export_settings') {
+      if (args.password !== demo) throw Error('备份密码未提交')
+      calls.push(args.includeProjects)
+      return 4
+    }
+    if (cmd === 'select_backup') return true
+    if (cmd === 'cancel_backup') return
+    if (cmd === 'preview_backup') {
+      if (args.password !== demo) { failed++; throw '备份密码错误，或文件已损坏' }
+      return { platform: 'windows', samePlatform: false, keys: 4, global: 'manual', trusted: [], image: 'baidu', pdf: 'mineru',
+        endpoints: ['https://sample.test/v1/responses'], projects: [['研发项目', [file]]] }
+    }
+    if (cmd === 'import_settings') {
+      if (!args.includeProjects || 'password' in args) throw Error('导入参数错误')
+      imported++
+      update()
+      return { missing: 1, restart: false }
+    }
+    if (cmd === 'choose_folders') return ['/sample/新位置']
+    if (cmd === 'change_project') {
+      const edit = args.edit
+      if (edit.action !== 'resolve' || edit.path !== file || edit.project !== 1 || edit.replacement !== '/sample/已修正') throw Error('路径修正串项目')
+      repaired++
+      paths.splice(0)
+      return update()
+    }
+    return original(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    checkSize()
+    if (keep === 'settings') return true
+    for (const include of [false, true]) {
+      await click('.settings .export')
+      checkSize()
+      if (el('.backup input[type=checkbox]').checked) throw Error('默认包含路径')
+      if (keep === 'export') return true
+      await fill('.backup input[type=password]', demo)
+      if (!el('.backup .primary').disabled) throw Error('未确认密码')
+      await fill('.backup label:nth-child(2) input[type=password]', demo)
+      if (include) await click('.backup input[type=checkbox]')
+      await click('.backup .primary')
+      await nextFrame()
+    }
+    if (String(calls) !== 'false,true' || el('.backup input[type=password]').value) throw Error('未清理导出状态')
+    await click('.settings .import')
+    await fill('.backup input[type=password]', '错误密码')
+    await click('.backup .primary')
+    if (imported || !el('.backup [role=alert]')) throw Error('错误密码触发导入')
+    await fill('.backup input[type=password]', demo)
+    await click('.backup .primary')
+    checkSize()
+    if (!el('.backup .cross') || !el('.backup').innerText.includes('Windows') || !el('.backup input[type=checkbox]').checked) throw Error('缺少跨平台提示')
+    if (keep === 'preview') return true
+    await click('.backup .primary')
+    await nextFrame()
+    if (!el('.settings [role=status]').textContent.includes('待修正') || !el('.settings input').checked) throw Error('未刷新导入结果')
+    await click('.settings .actions button')
+    await click('.folder')
+    if (!el('.project-entry.unavailable')?.textContent.includes(file)) throw Error('导入错误路径丢失')
+    if (keep === 'paths') return true
+    await click('.project-entry.unavailable')
+    await click('.project-fields .project-row button')
+    if (el('#replacement').value !== '/sample/新位置') throw Error('没有选择新的文件夹')
+    await fill('#replacement', '/sample/已修正')
+    await click('.projects .primary')
+    if (el('.project-entry.unavailable') || repaired !== 1) throw Error('修正失败')
+    return { exportedWithPaths: calls, failed, imported, repaired }
+  } finally { core.invoke = original }
+}
