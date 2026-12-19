@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { ref, watch } from 'vue'
 import { backend, type ApiKind, type Mode } from './backend'
 import { privacyText as t } from './messages'
@@ -50,7 +51,7 @@ async function fetchModels() {
       </button>
     </div>
   </div>
-  <p v-if="error" class="caution" role="alert">{{ error }}</p>
+  <p v-if="error" class="caution" role="alert">{{ feedback(error) }}</p>
 </template>
 
 <style scoped>

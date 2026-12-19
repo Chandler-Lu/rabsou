@@ -53,7 +53,9 @@ fn wake_ready(state: State<'_, Desktop>) -> Option<u64> {
 }
 
 #[tauri::command]
-fn choose_folders() -> Result<Vec<PathBuf>, &'static str> {
+fn choose_folders(prompt: Option<String>) -> Result<Vec<PathBuf>, &'static str> {
+    #[cfg(not(target_os = "macos"))]
+    let _ = prompt;
     #[cfg(target_os = "macos")]
     {
         use objc2::MainThreadMarker;
@@ -64,7 +66,9 @@ fn choose_folders() -> Result<Vec<PathBuf>, &'static str> {
         panel.setCanChooseFiles(false);
         panel.setCanChooseDirectories(true);
         panel.setAllowsMultipleSelection(true);
-        panel.setPrompt(Some(&NSString::from_str("添加文件夹")));
+        if let Some(prompt) = prompt {
+            panel.setPrompt(Some(&NSString::from_str(&prompt)));
+        }
         if panel.runModal() != NSModalResponseOK {
             return Ok(Vec::new());
         }
@@ -686,6 +690,7 @@ fn main() -> std::process::ExitCode {
             backup::cancel_backup,
             backup::import_settings,
             background::get_settings,
+            background::set_system_language,
             background::get_mcp_settings,
             background::set_settings,
             choose_folders,

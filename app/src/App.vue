@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
-import { appName, modelText, naturalText, answerText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
+import { displayName, locale, modelText, naturalText, answerText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
 import { backend, percent, sizeLabel, type SortKey, type Counts, type VectorProgress } from './backend'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
@@ -22,7 +23,7 @@ import './settings.css'
 import './preview.css'
 
 const {
-  interpret, undoInterpret, previous, fallback, interpreting, expansionNote,
+  interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
   issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
@@ -108,7 +109,8 @@ function focusSearch() {
   }
 }
 const stopped = ref(false)
-const notice = ref('')
+const props = defineProps<{ warning?: string }>()
+const notice = ref(props.warning ?? '')
 const vectorProgress = ref<Record<number, VectorProgress>>({})
 const building = computed(() => status.value?.roots.map(r => vectorProgress.value[r.id])
   .find(item => item && !item.stopped && item.done < item.total))
@@ -134,7 +136,7 @@ async function deep(allow: boolean) {
   finally { deepBusy.value = false }
 }
 const shortcut = ref('⌘ F')
-const date = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
+const date = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }))
 
 function applyFilters(next: Filters) {
   filters.value = next
@@ -152,8 +154,8 @@ function formatBadge(ext: string) {
 }
 
 async function monitor() {
+  if (stopped.value) notice.value = ''
   stopped.value = false
-  notice.value = ''
   function fail(message: string) {
     stopped.value = true
     notice.value = message
@@ -251,7 +253,7 @@ onUnmounted(() => {
 <template>
   <main>
     <header>
-      <img :src="icon" width="34" height="34" :alt="appName" />
+      <img :src="icon" width="34" height="34" :alt="displayName" />
       <div class="searchbox">
         <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         <input ref="input" v-model="query" :placeholder="prompt" :aria-label="prompt"
@@ -288,7 +290,7 @@ onUnmounted(() => {
         <template v-else>
           <span :title="fallback">{{ fallback }}</span>
           <button @click="privacy?.show('chat')">{{ naturalText.settings }}</button>
-          <button :aria-label="naturalText.dismiss" @click="fallback = ''">×</button>
+          <button :aria-label="naturalText.dismiss" @click="dismissFallback">×</button>
         </template>
       </div>
       <div v-if="labels.length" class="applied" role="group" :aria-label="filterText.active">
@@ -303,7 +305,7 @@ onUnmounted(() => {
       @rebuilding="rebuilding = status.projectId" @closed="input?.focus()" />
     <FilterDialog v-if="status && active" ref="filterDialog" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
-    <aside v-if="notice" role="alert">{{ notice }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
+    <aside v-if="notice" role="alert">{{ feedback(notice) }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
     <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
     <aside v-if="waiting.length && !indexing.running" class="deep-prompt" role="status">
       <div><strong>{{ f.deepQuestion }}</strong><span>{{ waitingText }} · {{ f.deepHint }}</span></div>
@@ -319,7 +321,7 @@ onUnmounted(() => {
       <div class="summary" role="status">
         {{ t.found(hits.length) }} <span v-if="pending">{{ progress }}</span>
         <span v-else-if="elapsed != null">{{ t.elapsed(elapsed) }}</span>
-        <span v-if="problem" role="alert">{{ problem }}</span>
+        <span v-if="problem" role="alert">{{ feedback(problem) }}</span>
         <div class="ordering">
           <select :value="order.sort" :aria-label="t.sort" :disabled="pending || sorting || composing" @change="selectSort">
             <option value="score">{{ t.score }}</option>
@@ -405,7 +407,7 @@ onUnmounted(() => {
         <p>{{ pendingFolders.length ? f.pendingHint : status.failed.length ? f.failedHint : f.emptyHint }}</p>
         <button class="primary" @click="projects?.show('add')">{{ f.add }}</button>
       </template>
-      <template v-else-if="problem"><h2>{{ t.invalid }}</h2><p>{{ problem }}</p></template>
+      <template v-else-if="problem"><h2>{{ t.invalid }}</h2><p>{{ feedback(problem) }}</p></template>
       <template v-else-if="pending"><p>{{ progress }}</p></template>
       <template v-else-if="options.regex ? query : query.trim()">
         <h2>{{ t.noMatch }}</h2>

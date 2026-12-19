@@ -68,21 +68,21 @@ export function folderLabels(roots: Folder[]) {
     seen.add(root.label)
   }
   return roots.map(root => ({
-    id: root.id, label: duplicates.has(root.label) ? root.label + '（' + root.id + '）' : root.label,
+    id: root.id, label: duplicates.has(root.label) ? t.duplicate(root.label, root.id) : root.label,
   }))
 }
 
 export function filterLabels(f: Filters, roots: Folder[]) {
   const list: { group: FilterGroup, text: string }[] = []
   const names = folderLabels(roots).filter(root => f.roots.includes(root.id)).map(root => root.label)
-  if (names.length) list.push({ group: 'roots', text: names.join('、') })
+  if (names.length) list.push({ group: 'roots', text: names.join(t.separator) })
   const types = extensions(f.types).map(ext => ext.toUpperCase())
   if (f.noExtension) types.push(t.noExtension)
-  if (types.length) list.push({ group: 'types', text: types.join('、') })
+  if (types.length) list.push({ group: 'types', text: types.join(t.separator) })
   if (f.since || f.until) list.push({
     group: 'date', text: f.since && f.until
       ? f.since === f.until ? f.since : f.since + ' – ' + f.until
-      : f.since ? f.since + t.sinceLabel : f.until + t.untilLabel,
+      : f.since ? t.sinceLabel(f.since) : t.untilLabel(f.until),
   })
   if (f.min || f.max) list.push({
     group: 'size', text: (f.min && f.max ? f.min + ' – ' + f.max : f.min ? '≥ ' + f.min : '≤ ' + f.max) + ' ' + f.unit,

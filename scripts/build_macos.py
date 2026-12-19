@@ -127,7 +127,8 @@ def main():
             "CFBundleVersion": version,
             "CFBundleIconFile": "icon.icns",
             "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleDevelopmentRegion": "zh_CN",
+            "CFBundleDevelopmentRegion": "en",
+            "CFBundleLocalizations": ["zh-Hans", "zh-Hant", "en", "ja"],
             "LSMinimumSystemVersion": minimum,
             "NSHighResolutionCapable": True,
         }

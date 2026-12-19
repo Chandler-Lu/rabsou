@@ -1,12 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { sourceLabel } from './preview'
+import { feedback } from './locales/feedback'
 import { detectProtocol, protocolEndpoint, type Protocol } from './protocol'
 import { useKeyStatus } from './keyStatus'
 import ModelName from './ModelName.vue'
 import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backend, type ApiKind, type KeySlot, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
-import { folderText as f, privacyText as t } from './messages'
+import { locale, folderText as f, privacyText as t } from './messages'
 
 const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
 const emit = defineEmits<{ warning: [message: string], editing: [] }>()
@@ -25,7 +27,11 @@ function signature(data: Privacy) {
 }
 const unsaved = computed(() => !rules.value || signature(rules.value) !== savedRules.value
   || trusted.value !== rules.value.policy.trusted.join('\n') || !!keys.value.embedding.key || keys.value.embedding.remove)
-const label = ref(t.unknown)
+const mode = ref<keyof typeof t.summary | 'unknown' | 'local' | 'bypass'>('unknown')
+const label = computed(() => {
+  const key = mode.value
+  return key === 'unknown' || key === 'local' || key === 'bypass' ? t[key] : t.summary[key]
+})
 const message = ref('')
 const empty = () => ({ key: '', secret: '', remove: false })
 const emptyKeys = () => ({ image: empty(), pdf: empty(), chat: empty(), embedding: empty() })
@@ -79,7 +85,7 @@ const folders = computed(() => (props.status?.roots ?? []).flatMap(folder => {
 }))
 let version = 0
 function summary(data: Privacy) {
-  label.value = data.policy.image === 'local' && data.policy.pdf === 'local' && !hasApi(data.policy) ? t.local : data.bypass ? t.bypass : t.summary[data.policy.global]
+  mode.value = data.policy.image === 'local' && data.policy.pdf === 'local' && !hasApi(data.policy) ? 'local' : data.bypass ? 'bypass' : data.policy.global
 }
 
 async function refresh() {
@@ -88,7 +94,7 @@ async function refresh() {
   try {
     const data = await backend.privacy()
     if (version === pending) summary(data)
-  } catch { label.value = t.unknown }
+  } catch { mode.value = 'unknown' }
 }
 watch(() => !!props.status, refresh, { immediate: true })
 
@@ -233,11 +239,19 @@ async function logs() {
   finally { busy.value = false }
 }
 
+// 问答确认的第一项是操作名，后续项才是带编号、文件名和位置的引用。
+function transferLabel(purpose: Outbound['purpose'], name: string, index: number) {
+  if (purpose !== 'chat' && purpose !== 'query') return name
+  if (!index) return feedback(name)
+  const split = name.lastIndexOf(' · ')
+  return split < 0 ? name : name.slice(0, split + 3) + sourceLabel(name.slice(split + 3))
+}
+
 defineExpose({ show, refresh })
 </script>
 
 <template>
-  <button class="local" :class="{ automatic: label === t.summary.auto }" :title="t.title" @click="show()"><i></i>{{ label }}</button>
+  <button class="local" :class="{ automatic: mode === 'auto' }" :title="t.title" @click="show()"><i></i>{{ label }}</button>
   <Teleport to="body">
     <dialog class="privacy sheet" ref="sheet" @close="opened = false; keys = emptyKeys()" aria-labelledby="privacy-heading">
       <div class="line heading">
@@ -249,9 +263,9 @@ defineExpose({ show, refresh })
         <p v-if="!history.length">{{ t.noRecords }}</p>
         <article v-for="log in history" :key="log.id">
           <div class="line"><strong>{{ t.purpose[log.purpose] }} · {{ t.modes[log.mode] }}</strong>
-            <time>{{ new Date(log.at).toLocaleString() }}</time></div>
+            <time>{{ new Date(log.at).toLocaleString(locale) }}</time></div>
           <div class="line"><bdi>{{ log.endpoint }}</bdi><span :class="{ caution: !log.ok }">{{ log.ok ? t.success : t.failure }}</span></div>
-          <p v-for="(file, i) in log.files" :key="i">{{ file.path }} · {{ t.counts(file.pages, file.chars) }}</p>
+          <p v-for="(file, i) in log.files" :key="i">{{ file.path.startsWith('#') ? file.path : feedback(file.path) }} · {{ t.counts(file.pages, file.chars) }}</p>
         </article>
         <button v-if="more" :disabled="busy" @click="logs">{{ t.more }}</button>
       </div>
@@ -305,7 +319,7 @@ defineExpose({ show, refresh })
           </label>
           <p v-if="rules.policy.pdf === 'pages'">{{ t.page }}</p>
           <template v-if="whole">
-            <p class="caution">{{ t.entire }}{{ rules.policy.pdf === 'mineru' ? t.mineru : t.uni }}</p>
+            <p class="caution">{{ t.entire }} {{ rules.policy.pdf === 'mineru' ? t.mineru : t.uni }}</p>
             <div class="keys stack">
               <label class="line">{{ rules.policy.pdf === 'mineru' ? t.token : t.api }}
                 <input type="password" autocomplete="new-password" v-model="keys.pdf.key" :disabled="keys.pdf.remove"
@@ -354,7 +368,7 @@ defineExpose({ show, refresh })
               <input type="radio" v-model="rules.policy.global" :value="mode" name="privacy" :disabled="!enabled || busy" />{{ text }}
             </label>
           </div>
-          <p>{{ enabled ? t.info[rules.policy.global] + (tab === 'ocr' ? t.apply : '') : t.empty }}</p>
+          <p>{{ enabled ? t.info[rules.policy.global] + (tab === 'ocr' ? ' ' + t.apply : '') : t.empty }}</p>
         </div>
         <section v-if="folders.length" class="stack divider">
           <strong>{{ t.folders }}</strong>
@@ -376,7 +390,7 @@ defineExpose({ show, refresh })
           <textarea :aria-label="t.trusted" v-model="trusted" :disabled="busy" rows="2" spellcheck="false" />
         </details>
       </div>
-      <p v-if="message" role="alert" class="caution">{{ message }}</p>
+      <p v-if="message" role="alert" class="caution">{{ feedback(message) }}</p>
       <div class="actions">
         <button @click="sheet?.close()">{{ history ? t.close : f.cancel }}</button>
         <button v-if="!history" class="primary" :disabled="busy" @click="save()">{{ f.save }}</button>
@@ -387,10 +401,10 @@ defineExpose({ show, refresh })
         <div class="heading"><h2 id="consent-heading">{{ t.confirm }} · {{ first.probe ? t.probeTitle : t.purpose[first.purpose] }}</h2></div>
         <div class="scroll">
           <bdi class="target">{{ first.endpoint }}</bdi>
-          <p v-if="first.purpose === 'pdf'" class="caution">{{ t.entire }}{{ first.endpoint.startsWith('https://mineru.net/') ? t.mineru : t.uni }}</p>
+          <p v-if="first.purpose === 'pdf'" class="caution">{{ t.entire }} {{ first.endpoint.startsWith('https://mineru.net/') ? t.mineru : t.uni }}</p>
           <p v-if="!first.probe && first.purpose === 'embedding'" class="caution">{{ t.embedding }}</p>
           <article v-for="(file, i) in first.files" :key="i">
-            <div class="line"><bdi>{{ file.name }}</bdi><span v-if="file.pages.length">{{ first.purpose === 'pdf' ? t.whole(file.pages[0]) : t.pages(file.pages) }}</span></div>
+            <div class="line"><bdi>{{ transferLabel(first.purpose, file.name, i) }}</bdi><span v-if="file.pages.length">{{ first.purpose === 'pdf' ? t.whole(file.pages[0]) : t.pages(file.pages) }}</span></div>
             <p v-if="file.text">{{ file.text }}</p>
           </article>
           <p>{{ t.once }}</p>

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { computed, nextTick, ref } from 'vue'
 import { backend, type Folder, type ProjectEdit, type Status } from './backend'
 import { folderText as t } from './messages'
@@ -19,10 +20,10 @@ const folder = ref<Folder>()
 const rules = ref('')
 const busy = ref(false)
 const message = ref('')
-const titles: Record<Page, string> = {
+const titles = computed<Record<Page, string>>(() => ({
   list: t.projects, new: t.create, add: t.add, rename: t.editProject,
   repair: t.repair, forget: t.remove, delete: t.deleteProject, folder: t.edit, detach: t.remove,
-}
+}))
 const folders = computed(() => folderPaths(paths.value))
 const validation = computed(() => {
   if (page.value === 'new' || page.value === 'rename') {
@@ -86,7 +87,7 @@ async function choose() {
   busy.value = true
   message.value = ''
   try {
-    const selected = await backend.choose()
+    const selected = await backend.choose(page.value === 'repair' ? t.repair : t.add)
     if (page.value === 'repair') {
       if (selected.length > 1) message.value = t.single
       else if (selected.length) paths.value = selected[0]
@@ -213,7 +214,7 @@ defineExpose({ show })
           </div>
         </div>
       </div>
-      <p v-if="message" role="alert">{{ message }}</p>
+      <p v-if="message" role="alert">{{ feedback(message) }}</p>
       <div class="project-actions">
         <button class="rebuild" :disabled="busy || blocked || !status.roots.some(root => !root.offline)"
           :title="t.rebuildHint" @click="rebuild">
@@ -263,7 +264,7 @@ defineExpose({ show })
           <p>{{ t.rulesHint }}</p>
         </template>
       </div>
-      <p v-if="validation || message" role="alert">{{ validation || message }}</p>
+      <p v-if="validation || message" role="alert">{{ validation || feedback(message) }}</p>
       <div class="project-actions">
         <button v-if="page === 'repair'" class="remove" type="button" :disabled="busy" @click="go('forget')">{{ t.remove }}</button>
         <button v-if="page === 'folder'" class="remove" type="button" :disabled="busy" @click="go('detach')">{{ t.remove }}</button>

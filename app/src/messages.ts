@@ -1,311 +1,59 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { computed, ref, shallowReactive, watchSyncEffect } from 'vue'
 import { app, productName } from '../src-tauri/tauri.conf.json'
+import * as simplified from './locales/zh-CN'
+import * as traditional from './locales/zh-TW'
+import * as english from './locales/en'
+import * as japanese from './locales/ja'
 
 export const appName = app.windows[0].title
 export const product = productName
-
-export const answerText = {
-  run: '资料问答', hint: '有搜索结果时直接总结命中文件，否则在当前项目中查找依据。按外发规则发送问题和相关段落。',
-  results: '从本次结果中按相关性选取最多 50 份资料，摘取最多 8 段总结', reused: '已复用上次回答，本次未外发', regenerate: '重新生成',
-  blockedFiles: (n: number) => '根据外发设置，已排除 ' + n + ' 个文件。',
-  rewriting: '正在提取检索条件…', searching: '正在查找资料…', embedding: '正在检索相关段落…',
-  answering: '正在核对资料并生成回答…', cancel: '停止', retry: '重新提问', close: '关闭',
-  keywords: '关键词检索', combined: '关键词与向量检索', sources: '出处', unsupported: '无出处',
-  blocked: (n: number) => '根据外发设置，已排除 ' + n + ' 个段落。',
-  source: (n: number) => '查看出处 ' + n, open: '打开原文件', back: '返回回答',
-  failed: '无法完成问答，请检查模型设置。', invalid: '模型返回的检索条件无效',
-  fallback: '未能提取条件，已用原问题查找资料。', settings: '模型设置',
-  disclaimer: '编号指向本次发送的原文片段。请核对原文后再采用结论。',
+export const languageNames = { 'zh-CN': '简体中文', 'zh-TW': '繁體中文', en: 'English', ja: '日本語' }
+export type Locale = keyof typeof languageNames
+export type Language = 'system' | Locale
+type Messages = typeof simplified
+export const catalogs: Record<Locale, Messages> = {
+  'zh-CN': simplified, 'zh-TW': traditional, en: english, ja: japanese,
 }
 
-export const naturalText = {
-  run: '智能找文件', hint: '扩展中英文同义词和拼音首字母。按外发设置向对话模型发送问题和日期，核对缩写时可发送缩写和最多 4 段命中原文。普通搜索在本机完成。',
-  checking: '正在核对缩写和拼音首字母', updated: '已补搜项目中的相关名称', unchanged: '未确认全称，已保留原词',
-  pending: '转换中…', undo: '撤销转换', applied: '已转换为可编辑的检索条件',
-  fallback: '已按原句进行关键词检索', failed: '无法连接对话模型', settings: '模型设置', dismiss: '收起提示',
+export function resolveLanguage(languages: readonly string[]): Locale {
+  for (const tag of languages) {
+    try {
+      const { language, script, region } = new Intl.Locale(tag.replaceAll('_', '-'))
+      if (language === 'zh') {
+        if (script === 'Hans') return 'zh-CN'
+        return script === 'Hant' || ['TW', 'HK', 'MO'].includes(region ?? '') ? 'zh-TW' : 'zh-CN'
+      }
+      if (language === 'en' || language === 'ja') return language
+    } catch { /* 跳过无效的系统语言标签。 */ }
+  }
+  return 'en'
 }
 
-export const regexHelp = {
-  hint: '正则中的 . 默认不匹配换行。在开头加 (?s) 可以跨行匹配。',
-  sameLine: '默认情况下，.* 不跨行，两个词需要按输入顺序出现在同一行。',
-  ordered: '按原顺序跨行搜',
-  either: '不限顺序跨行搜',
-  noMatch: '文件名和正文分别匹配。请检查词序、空格和换行。',
+export const preference = ref<Language>('system')
+export const systemLocale = ref<Locale>('zh-CN')
+export const locale = computed(() => preference.value === 'system' ? systemLocale.value : preference.value)
+export const displayName = computed(() => locale.value.startsWith('zh') ? appName : product)
+
+// 保持各组件持有的文案对象引用，切换语言时只更新显示，保留正在执行的搜索和预览。
+function section<K extends keyof Messages>(key: K): Messages[K] {
+  const group = shallowReactive({ ...simplified[key] })
+  watchSyncEffect(() => { Object.assign(group, catalogs[locale.value][key]) })
+  return group
 }
 
-export const filterText = {
-  open: '筛选', heading: '筛选文件', close: '关闭筛选', clear: '清空筛选', reset: '重置',
-  apply: '应用筛选', cancel: '取消', remove: '移除筛选', active: '已选筛选条件',
-  folders: '文件夹', all: '可多选，默认搜索全部', types: '文件类型', noExtension: '无扩展名',
-  extensions: '扩展名', placeholder: '输入扩展名，用逗号分隔，如 md, csv',
-  date: '修改时间', since: '起始日期', until: '结束日期', through: '至', local: '包含起止两天',
-  size: '文件大小', min: '最小值', max: '最大值', units: '大小单位',
-  invalidDate: '请填写有效的日期', dateOrder: '结束日期不能早于起始日期',
-  sizeOrder: '最大值不能小于最小值', invalidSize: '请填写有效的非负大小，可保留小数',
-  invalidExt: '请填写扩展名，如 pdf 或 docx，多个扩展名用逗号分隔',
-  noMatch: '试试移除部分筛选条件，或清空筛选后重新搜索。',
-  sinceLabel: '起', untilLabel: '及以前',
-}
-
-export const failureText: Record<string, string> = {
-  deferred: '待深度解析', password: '需要密码', corrupt: '文件损坏', timeout: '解析超时', crashed: '解析进程异常',
-  imagelimit: '图片分辨率过高或解码内存超限，请缩小图片后重试', ocr: '文字识别失败，请重试',
-  unsupported: '不支持该格式或无法加载解析库', empty: '没有可检索的文字', io: '无法读取',
-}
-
-export const searchText = {
-  desktop: '请在兔搜桌面应用中打开',
-  searching: '正在搜索…',
-  verified: '已核对',
-  regularName: '用正则表达式搜索文件名',
-  regularContent: '用正则表达式搜索文件名和正文',
-  namePrompt: '搜索文件名，例如 *.docx',
-  contentPrompt: '搜索文件名和正文',
-  clear: '清空搜索',
-  options: '搜索选项',
-  regex: '正则表达式',
-  word: '全词',
-  caseSensitive: '区分大小写',
-  nameHint: '只搜索文件名和扩展名，关闭正则后可用 * 和 ?',
-  nameOnly: '仅文件名',
-  results: '搜索结果',
-  sort: '排序方式',
-  score: '匹配度',
-  size: '文件大小',
-  mtime: '修改时间',
-  type: '文件类型',
-  ascend: '切换为升序',
-  descend: '切换为降序',
-  desc: '降序',
-  asc: '升序',
-  nameHit: '文件名命中',
-  scoreHint: '本次得分除以最高得分，只能在本次搜索中比较',
-  verifying: '核对中',
-  offline: '文件已离线',
-  invalid: '请修改搜索条件',
-  noMatch: '没有找到匹配的文件',
-  retry: '试试缩短关键词，或取消搜索选项。',
-  regexGuide: '整个输入作为一条正则表达式，不能匹配空内容。',
-  nameGuide: '用 * 匹配任意多个字符，用 ? 匹配一个字符。例如 预算?.xlsx',
-  textGuide: '空格表示同时包含，OR 表示任选其一，减号排除关键词。用双引号搜索短语。',
-  local: '仅本机',
-  wake: (ms: number) => '唤出 ' + ms + ' ms',
-  wakeHint: '从显示窗口指令到搜索框恢复焦点并绘制',
-  startupHint: '从主程序入口到搜索框首次可输入',
-  stale: '结果已更新',
-  sortFailed: '排序失败，请重试',
-  searchFailed: '搜索失败，请重试',
-  openFailed: '无法打开原文件',
-  found: (count: number) => `找到 ${count} 个文件`,
-  elapsed: (ms: number) => `用时 ${ms} 毫秒`,
-  matches: (count: number) => `正文 ${count} 次`,
-  ready: (count: number) => `可以搜索 ${count} 个文件了`,
-  startup: (ms: number) => `启动 ${ms} ms`,
-}
-
-export const folderText = {
-  create: '新建项目',
-  projectName: '项目名称',
-  nameExample: '如 年度报告',
-  nameTaken: '项目名称已存在，请换一个名称',
-  manage: '切换或管理项目', manageProjects: '管理项目', switchFailed: '切换项目失败，请重试。',
-  projects: '项目',
-  editProject: '编辑项目',
-  deleteProject: '删除项目',
-  confirmDelete: '确认删除',
-  deleteHint: '删除后将移除这个项目，其他项目使用的索引和原文件都会保留。',
-  pick: '从文件管理器选择',
-  chooseFailed: '无法打开文件管理器，请直接填写路径',
-  paths: '文件夹路径',
-  pathHint: '每行填写一个完整路径，可粘贴多行',
-  pathCount: (n: number) => n + ' 个路径',
-  duplicate: '这些文件夹已在项目中',
-  multiple: '可多选，也可直接输入路径',
-  noFolders: '这个项目还没有文件夹',
-  allMissing: '请打开项目，选择这台电脑上的对应文件夹。', repair: '修正路径', missing: '路径不可用', missingHint: '请选择或输入这台电脑上的对应文件夹。原有排除规则会保留。',
-  unresolved: (n: number) => '待修正 ' + n, single: '请选择一个文件夹', missingCount: (n: number) => '有 ' + n + ' 个文件夹的路径不可用。',
-  shared: '多个项目共用',
-  sharedHint: '其他项目也索引了这个文件夹。修改排除规则会对所有共用的项目生效。',
-  offlineLabel: '离线',
-  closeProject: '关闭项目窗口',
-  startFailed: '无法启动索引进程，请检查应用数据目录权限',
-  saveFailed: '保存失败，请重试',
-  retry: '重试',
-  dismiss: '知道了',
-  adding: '索引未完成，结果可能不全。',
-  preparing: '正在扫描文件夹', committing: '正在保存索引', paused: '索引已暂停',
-  pause: '暂停索引', resume: '继续索引', rescan: '重新扫描', rescanFailed: '无法重新扫描',
-  controlFailed: '操作失败，请稍后重试', retrying: '重试中…', allDone: '没有未索引文件',
-  list: '已索引的文件', listError: '无法读取文件清单', listEmpty: '还没有已索引文件',
-  partialFile: '部分正文', next: '下一页', prev: '上一页',
-  deep: '深度解析', later: '稍后', retryAll: '一键重试', rebuild: '清理缓存并重建',
-  retryHint: '重试所有分页中的在线文件，跳过离线文件。',
-  rebuildHint: '重新索引本项目的在线文件夹，共用文件夹同步更新。保留原文件，图片和扫描件需重新确认深度解析。',
-  deepHint: '按当前 OCR 和外发设置处理，云端服务可能收费。',
-  deepCount: (images: number, scans: number) => [images ? images + ' 张图片' : '', scans ? scans + ' 份含扫描页的 PDF' : ''].filter(Boolean).join('、'),
-  deepQuestion: '首轮索引完成，是否深度解析？', pendingTitle: '还有文件等待深度解析',
-  pendingHint: '点击底部的“未索引”，可重试待识别文件。',
-  removable: '移动硬盘', network: '网络盘',
-  externalHint: '重新连接时自动核对，以后每 30 分钟检查一次。也可以立即重扫。',
-  indexing: '正在建立索引',
-  queryHint: '可以先输入关键词，建好后会自动搜索。',
-  start: '从一个项目开始',
-  formats: '一个项目可以索引多个文件夹，索引保存在本机。',
-  failed: '正文暂时无法检索',
-  empty: '文件夹里没有支持的文件',
-  failedHint: '仍可搜索文件名。点击底部的未索引数量，查看失败原因。',
-  emptyHint: '可以放入文档、文本或代码，或再添加一个文件夹。',
-  add: '添加文件夹',
-  cancel: '取消',
-  title: '索引文件夹',
-  edit: '管理文件夹',
-  done: '完成',
-  confirmHint: '仅从当前项目中移除。其他项目使用的索引和原文件都会保留。',
-  rules: '排除规则，每行一条',
-  rulesExample: '草稿/**\n*.tmp.pdf',
-  rulesHint: '可填写文件名或相对路径。* 匹配一层，** 匹配多层。',
-  remove: '移除文件夹',
-  confirm: '确认移除',
-  save: '保存',
-  unindexed: '未索引的文件',
-  parseFailed: '解析失败',
-  close: '关闭',
-  offline: (count: number) => `${count} 个文件夹暂时无法读取，仍可检索上次保存的内容。`,
-  indexed: (count: number) => `已索引 ${count}`,
-  failedCount: (count: number) => `未索引 ${count}`,
-  partial: (count: number) => `部分索引 ${count}`,
-  number: (id: number) => `编号 ${id}`,
-}
-
-export const previewText = {
-  text: '文本', pdf: '原页', picture: '原图', pageView: '原页预览', uncertain: '识别结果可能不准',
-  uncertainPages: (pages: number[]) => '第 ' + pages.map(i => i + 1).join('、') + ' 页识别结果可能不准', previousPage: '上一页', nextPage: '下一页',
-  zoomIn: '放大', zoomOut: '缩小', fit: '适应宽度', pageFailed: '无法显示页面',
-  page: (n: number) => '第 ' + n + ' 页',
-  title: '正文预览', toggle: '预览', resize: '调整预览宽度',
-  open: '打开原文件', reveal: '在文件夹中显示', copy: '复制路径', copied: '已复制路径',
-  copyFailed: '无法复制路径', revealFailed: '无法在文件夹中显示',
-  previous: '上一处命中', next: '下一处命中', before: '载入前文', after: '载入后文',
-  loading: '正在读取预览…', readFailed: '无法读取预览', retry: '重试',
-  noText: '没有可预览的正文', nameOnly: '仅文件名命中', partial: '部分正文',
-  offline: '离线预览', line: (n: string) => `第 ${n} 行`, match: '正文命中',
-}
-
-export const mcpText = {
-  enable: '开启 MCP', project: '允许读取的项目', selected: (n: number) => '已选 ' + n + ' 个',
-  pick: '请选择至少一个项目，或关闭 MCP。',
-  hint: '让本机 AI 客户端搜索已索引的材料，读取原文和出处。',
-  empty: '请先创建项目，再开启 MCP。', missing: '未找到 MCP 程序，请安装完整的兔搜。',
-  failed: '无法读取 MCP 设置，请重新打开设置。',
-  privacy: '客户端可读取所选项目的全部索引正文，包括后续加入的资料。取消授权在保存后生效，新增授权需重连。使用云端模型时，资料可能发给模型服务商。',
-  connect: '接入客户端', codex: 'Codex 命令', json: '通用 JSON',
-  terminal: '保存后，在终端运行以下命令，再重新连接 Codex。',
-  powershell: '保存后，在 PowerShell 运行以下命令，再重新连接 Codex。',
-  config: '保存后，将以下配置合并到客户端的 MCP 配置中，再重新连接。',
-  copy: '复制', copied: '已复制', copyFailed: '请选中上方文字手动复制。',
-}
-
-export const aboutText = {
-  author: '作者', project: '开源项目', source: 'GitHub 源码', illustration: '小兔和小猫一起看书',
-  check: '检查更新', checking: '正在检查…', current: '已是最新版本。',
-  available: (tag: string) => '发现新版本 ' + tag,
-  unpublished: '暂未找到正式发布的版本。', releases: '查看发布页',
-  failed: '检查失败，请稍后重试。', openFailed: '无法打开网页，请检查默认浏览器。',
-  disabled: '更新检查已关闭。', saveFirst: '保存设置后即可检查更新。',
-}
-
-export const settingsText = {
-  allowUpdates: '允许手动检查更新',
-  backup: '设置备份', import: '导入设置', export: '导出设置',
-  title: '设置', background: '关闭窗口后在后台运行', shortcut: '全局唤出快捷键',
-  tray: '后台继续更新索引，可从托盘打开或退出兔搜。',
-  menu: '开启后台运行或隐藏 Dock 图标后，菜单栏会显示兔搜。',
-  hideDock: '隐藏 Dock 图标', menuIcon: '菜单栏图标', trayIcon: '托盘图标',
-  color: '彩色', monochrome: '黑白',
-  proxy: '使用系统代理', proxyHint: '保存后，外发 API、模型下载和更新检查将跟随系统代理设置。本机地址始终直连。',
-  prompt: '点击并按下组合键', clear: '清除', invalid: '请搭配 Ctrl、Alt 或系统键使用字母、数字或空格。',
-  hint: '兔搜运行时，按下组合键即可回到搜索框。',
-  readFailed: '无法读取设置', saveFailed: '无法保存设置', saved: '设置已保存',
-}
-
-export const privacyText = {
-  title: '内容外发', logs: '外发记录', close: '关闭', settings: '返回设置',
-  image: '图片 OCR', pdf: 'PDF 解析', vision: '基础地址或完整的视觉接口地址',
-  images: { local: '本地识别', baidu: '百度通用文字识别', http: '通用 HTTP', vision: '视觉大模型' },
-  pdfs: { local: '本地解析', pages: '扫描页使用图片 OCR', mineru: 'MinerU', uniparser: 'UniParser' },
-  baidu: '仅发送图片，百度标准版的结果定位到页。', page: '先在本机提取文字，仅发送需要识别的页面。',
-  entire: '将上传整份 PDF，包括已有文字的页面。服务商可能按页计费。', whole: (n: number) => '整份 PDF · ' + n + ' 页',
-  mineru: 'MinerU 通过阿里云临时地址接收文件，再从结果地址下载解析包。', uni: 'UniParser 解析成功后可能扣费。',
-  apply: 'OCR 被拒绝或失败后转为本地处理。',
-  tabs: { ocr: '图片与 PDF', chat: '对话模型', embedding: '向量模型' },
-  modelApi: '模型 API', apiAddress: '接口地址', apiModel: '模型名称',
-  protocol: '接口协议', protocols: { chat: 'Chat Completions', responses: 'Responses' },
-  chatHint: '用于找文件和问答。可填基础地址，粘贴完整地址会自动选择协议。',
-  embeddingHint: '填写基础地址或完整的 /embeddings 地址。保存接口不会上传文件夹，也不会自动启用向量化。',
-  pair: '请填写接口地址和模型名称，或同时留空以停用。',
-  probe: '保存并测试', probing: '正在测试…', probeTitle: '接口连通测试',
-  probeNote: '保存本页设置并发送测试短句，不含文档。服务商可能收费。',
-  visionProbe: '保存本页设置并发送测试短句和合成白图。服务商可能收费。',
-  connected: (ms: number, dim: number | null) => '连接成功 · ' + ms + ' ms' + (dim ? ' · ' + dim + ' 维' : ''),
-  keep: '留空沿用系统凭据库中的密钥。', remove: '删除此服务的密钥',
-  fetch: '获取模型', fetching: '获取中…', enterModel: '手动输入', fetchFailed: '获取失败，可手动输入模型名称。',
-  pickModel: (n: number) => '请选择模型（' + n + '）', customModel: '手动填写',
-  keySaved: '••••••••  已保存', keyAbsent: '未设置（可选）', keyMissing: '未设置',
-  keyLoading: '正在检查…', keyUnavailable: '状态未知', keyRemoving: '保存后删除',
-  api: 'API Key', token: 'API Token', secret: 'Secret Key', incomplete: '请填写完整的密钥',
-  endpoint: '外部 OCR 地址', placeholder: 'https://ocr.example.org/recognize',
-  modes: { off: '关闭', manual: '每次确认', auto: '自动发送' },
-  info: { off: '只允许本机和可信地址。', manual: '发送问题或文件前，先由你确认内容和目标地址。', auto: '发送问题、文档或图片前不再要求确认。' },
-  summary: { off: '外发关闭', manual: '外发需确认', auto: '自动外发' },
-  unknown: '外发设置', local: '仅本机', bypass: '本机或可信', global: '全局规则',
-  empty: '未设置接口时，文件内容留在本机。地址中请勿填写密钥。',
-  folders: '当前项目的文件夹', strict: '以较严格的规则为准。共享文件夹的规则对所有项目生效。',
-  inherit: '跟随全局', trusted: '可信地址', trustHint: '每行一个地址，只填协议、主机和端口。本机和可信地址始终允许发送，即使已关闭外发。',
-  noRecords: '暂无外发记录', more: '加载更早的记录', error: '无法读取外发设置，请重新打开', failed: '无法完成操作，请重试',
-  success: '成功', failure: '未成功', confirm: '确认发送内容', deny: '不发送', allow: '仅允许这一次',
-  purpose: { query: '语义检索问题', pdf: '整份 PDF 解析', ocr: '文字识别', chat: '对话模型', embedding: '全文向量化' },
-  embedding: '向量服务会收到文件夹中的全文。请核对目标地址。',
-  counts: (pages: number, chars: number) => pages ? pages + ' 页' : chars + ' 字',
-  pages: (pages: number[]) => '第 ' + pages.map(n => n + 1).join('、') + ' 页',
-  once: '关闭或跳过本次确认后，这些内容不会发送。',
-  insecure: 'HTTP 连接未加密，请确认目标地址和网络环境。',
-}
-
-export const vectorText = {
-  title: '文件夹向量化', enable: '启用向量化', pause: '暂停', resume: '继续', disable: '停用',
-  explain: '逐个文件夹启用，操作立即生效。进度按去重后的正文统计。',
-  save: '请先保存接口和外发规则，再启用文件夹。',
-  confirm: '确认发送文件夹全文', yes: '确认启用',
-  warning: '这个文件夹当前及后续新增、更新的可检索正文都会分批发送到以下模型，服务商可能收费。请确认文件夹及目标地址。',
-  paused: '已暂停', changed: '模型已更改，需要重新确认', waiting: '等待处理', off: '未启用',
-  progress: (done: number, total: number, parts: number) => done + ' / ' + total + ' 份正文 · ' + parts + ' 段',
-}
-
-export const modelText = {
-  building: (done: number, total: number) => '向量化 ' + done + '/' + total,
-  title: '本地 OCR', pending: '部分图片或扫描页等待识别，请检查本地模型。', manage: '管理模型', high: '高精度', light: '轻量', installed: '已校验', missing: '未安装或不完整',
-  get: '下载模型', cancel: '停止', retry: '重新下载',
-  import: '从文件夹导入', loading: '正在校验本地模型…', done: '模型已就绪', stop: '正在停止…',
-  manual: '手动下载', page: '打开下载页面', files: '查看所需文件',
-  pick: '将这三个文件下载到同一文件夹，再选择「从文件夹导入」。', one: '请只选一个模型文件夹',
-  error: '模型操作失败，请重试',
-  verifying: '正在校验…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
-}
-
-export const backupText = {
-  password: '备份密码', repeat: '确认密码', length: '至少 8 个字符', different: '两次输入的密码不一致',
-  hint: '导出桌面、OCR、模型和外发设置。请妥善保管备份密码，忘记后无法恢复。',
-  keys: '包含当前接口密钥', withoutKeys: '此次导出不会读取系统凭据，导入时会保留本机密钥。',
-  keychain: '仅导出当前接口已保存的密钥，最多读取一次系统钥匙串。',
-  unlock: '输入导出时设置的密码。核对备份内容后，再决定是否导入。',
-  paths: '包含项目和文件夹路径', pathHint: '包含排除规则。原文件、索引、模型文件和文件夹授权不会随备份转移。',
-  restore: '导入项目和文件夹路径', merge: '合并同名项目，自动查找并索引对应文件夹。未找到的路径可在项目中修正。',
-  preview: '查看备份', working: '处理中…', apply: '确认导入', failed: '无法完成设置迁移，请重试。',
-  overwrite: '将替换已保存的设置和同一接口的密钥。备份中没有的密钥会保留。请只导入来源可信的备份。',
-  platform: { windows: 'Windows', macos: 'macOS' }, cross: '平台不同，将保留本机的快捷键和 Dock 设置。',
-  network: '识别服务、接口和可信地址', trusted: '可信地址', folders: '查看项目路径',
-  summary: (keys: number) => '含 ' + keys + ' 个密钥',
-  exported: (keys: number) => '已导出加密备份，包含 ' + keys + ' 个密钥。',
-  imported: '设置已导入。', restart: '请重启兔搜以应用更改。',
-  missing: (n: number) => '有 ' + n + ' 个路径待修正，请在项目中查看。',
-}
+export const answerText = section('answerText')
+export const naturalText = section('naturalText')
+export const regexHelp = section('regexHelp')
+export const filterText = section('filterText')
+export const failureText: Record<string, string> = section('failureText')
+export const searchText = section('searchText')
+export const folderText = section('folderText')
+export const previewText = section('previewText')
+export const mcpText = section('mcpText')
+export const aboutText = section('aboutText')
+export const settingsText = section('settingsText')
+export const privacyText = section('privacyText')
+export const vectorText = section('vectorText')
+export const modelText = section('modelText')
+export const backupText = section('backupText')

@@ -19,6 +19,9 @@
   --line: #dce7e4;
   --mist: #f4f8f7;
 }
+:root:lang(zh-TW) { font-family: "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif; }
+:root:lang(ja) { font-family: "Hiragino Sans", "Yu Gothic UI", system-ui, sans-serif; }
+:root:lang(en) { font-family: system-ui, sans-serif; }
 * { box-sizing: border-box; }
 body, h2, p, button, fieldset { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; padding: 0; border: 0; background: none; }
@@ -291,4 +294,13 @@ footer svg { width: 17px; }
   .searchbox { gap: 5px; padding-inline: 9px; }
   .interpret svg { display: none; }
   .searchbox :is(.interpret, .ask) { padding-inline: 7px; }
+}
+
+/* 长标签在窄窗口中换行，保留项目菜单和设置入口。 */
+nav, footer, .summary { flex-wrap: wrap; row-gap: 7px; }
+nav .folder { min-width: 76px; }
+nav .folder span { min-width: 0; }
+@media (max-width: 800px) {
+  nav { column-gap: 9px; }
+  footer { column-gap: 12px; }
 }

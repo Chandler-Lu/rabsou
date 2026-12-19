@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { searchText as t } from './messages'
+import { folderText, searchText as t, type Language, type Locale } from './messages'
 
 export type Folder = {
   images?: number, scans?: number
@@ -15,6 +15,7 @@ export type ProjectEdit =
 export type McpSettings = { projectIds: number[], command: string | null }
 export type ReleaseCheck = { status: 'available', tag: string } | { status: 'current' | 'unpublished' }
 export type Settings = {
+  language: Language
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean,
   disableUpdateChecks: boolean, warning?: string
 }
@@ -199,6 +200,7 @@ export const backend = {
   importSettings: (includeProjects: boolean) =>
     core().invoke<{ missing: number, restart: boolean }>('import_settings', { includeProjects }),
   cancelBackup: () => core().invoke<void>('cancel_backup'),
+  systemLanguage: (language: Locale) => core().invoke<void>('set_system_language', { language }),
   settings: () => core().invoke<Settings>('get_settings'),
   mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
   saveSettings: (patch: Settings & { mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),
@@ -212,7 +214,7 @@ export const backend = {
   rescan: (rootId: number) => core().invoke<void>('rescan', { rootId }),
   wake: () => core().invoke<number | null>('wake_ready'),
   ready: () => core().invoke<number>('input_ready'),
-  choose: () => core().invoke<string[]>('choose_folders'),
+  choose: (prompt = folderText.add) => core().invoke<string[]>('choose_folders', { prompt }),
   changeProject: (edit: ProjectEdit) => core().invoke<void>('change_project', { edit }),
   exclude: (id: number, excludes: string[]) => core().invoke<void>('update_root', { id, excludes }),
   monitor(receive: Channel<Update>['onmessage']) {

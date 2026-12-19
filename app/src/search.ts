@@ -3,7 +3,8 @@ import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, t
 import { backend, type Hit, type Snippet, type SortOrder, type Status } from './backend'
 import { applyPlan, localDay } from './answers'
 import { compileFilters, emptyFilters, filterLabels } from './filters'
-import { naturalText, searchText as t } from './messages'
+import { feedback } from './locales/feedback'
+import { locale, naturalText, searchText as t } from './messages'
 
 export function useSearch() {
   const status = shallowRef<Status>()
@@ -18,7 +19,13 @@ export function useSearch() {
   }, { flush: 'sync' })
   const options = reactive({ regex: false, word: false, caseSensitive: false, nameOnly: false })
   const interpreting = ref(false)
-  const fallback = ref('')
+  const reason = ref<string>()
+  const fallback = computed(() => {
+    if (reason.value === undefined) return ''
+    const message = feedback(reason.value) || naturalText.failed
+    return message + (locale.value === 'zh-CN' ? '，' : ' ') + naturalText.fallback
+  })
+  function dismissFallback() { reason.value = undefined }
   const previous = shallowRef<{ question: string, filters: typeof filters.value, options: typeof options }>()
   const expansion = ref<'checking' | 'updated' | 'unchanged'>()
   const expansionNote = computed(() => expansion.value ? naturalText[expansion.value] : '')
@@ -30,7 +37,7 @@ export function useSearch() {
     expansion.value = undefined
     interpreting.value = false
     previous.value = undefined
-    fallback.value = ''
+    dismissFallback()
   }
   watch([query, options, filters, composing], resetInterpretation, { flush: 'sync' })
   // 单独比较项目编号。同一项目发布新索引时只重跑本地检索，保留在途的模型回复和撤销记录。
@@ -44,7 +51,7 @@ export function useSearch() {
     const current = ++turn
     const today = localDay()
     interpreting.value = true
-    fallback.value = ''
+    dismissFallback()
     try {
       const plan = await backend.interpret(question, today, true)
       if (turn !== current) return
@@ -72,7 +79,7 @@ export function useSearch() {
       if (turn !== current) return
       interpreting.value = false
       options.regex = false
-      fallback.value = (typeof e === 'string' ? e : naturalText.failed) + '，' + naturalText.fallback
+      reason.value = typeof e === 'string' ? e : ''
       schedule()
     }
   }
@@ -272,7 +279,7 @@ export function useSearch() {
   watch([query, options, status, composing, filters], schedule, { flush: 'sync' })
   onScopeDispose(() => { turn++; cancel() })
   return {
-    interpret, undoInterpret, previous, fallback, interpreting, expansionNote,
+    interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
     issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { computed, ref, watch } from 'vue'
 import { backend, type CatalogItem, type Status } from './backend'
 import { folderText as t, failureText, previewText } from './messages'
@@ -81,7 +82,7 @@ defineExpose({ show })
     <div class="heading">
       <h2 id="catalog-label" tabindex="-1">{{ failed ? t.unindexed : t.list }} · {{ total }}</h2>
       <button v-if="failed && total" class="retry-all" :disabled="busy || paused || waiting != null"
-        :title="t.retryHint + t.deepHint" @click="retry('all')">
+        :title="t.retryHint + ' ' + t.deepHint" @click="retry('all')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
         {{ waiting === 'all' ? t.retrying : t.retryAll }}
       </button>
@@ -89,7 +90,7 @@ defineExpose({ show })
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
       </button>
     </div>
-    <p v-if="message" role="alert">{{ message }}</p>
+    <p v-if="message" role="alert">{{ feedback(message) }}</p>
     <div ref="list" class="catalog-list" :aria-busy="busy">
       <p v-if="!items.length && !message">{{ busy ? previewText.loading : failed ? t.allDone : t.listEmpty }}</p>
       <article v-for="item in items" :key="item.id">

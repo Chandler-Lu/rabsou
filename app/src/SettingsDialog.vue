@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import AboutSection from './AboutSection.vue'
 import BackupDialog from './BackupDialog.vue'
 import ModelDialog from './ModelDialog.vue'
 import icon from '../src-tauri/icons/icon.svg'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { mcpConfig, mcpPatch } from './mcp'
 import { backend, type McpSettings, type Project, type Settings } from './backend'
-import { folderText as f, settingsText as t, mcpText as m, privacyText, modelText } from './messages'
+import { languageNames, preference, systemLocale, folderText as f, settingsText as t, mcpText as m, privacyText, modelText } from './messages'
 
 const props = defineProps<{ projects: Project[], activeId: number | null }>()
 const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'], imported: [] }>()
@@ -16,9 +17,9 @@ const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
 const shown = ref(false)
 const backup = ref<InstanceType<typeof BackupDialog>>()
-const success = ref('')
+const success = ref<(() => string) | null>(null)
 
-async function completed(text: string, imported: boolean) {
+async function completed(text: () => string, imported: boolean) {
   success.value = text
   message.value = ''
   if (imported) {
@@ -29,7 +30,7 @@ async function completed(text: string, imported: boolean) {
 }
 const message = ref('')
 const checksDisabled = ref(false)
-const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
+const draft = ref<Settings>({ language: 'system', background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
 const mac = navigator.platform.includes('Mac')
 const mcp = ref<McpSettings>()
 const mcpProjects = ref<number[]>([])
@@ -64,8 +65,9 @@ const display = (s: string) => mac ? s.replace('Meta', '⌘').replace('Alt', '�
 async function load() {
   const value = await backend.settings()
   checksDisabled.value = value.disableUpdateChecks ?? false
+  preference.value = value.language ?? 'system'
   draft.value = {
-    background: value.background, shortcut: value.shortcut,
+    language: preference.value, background: value.background, shortcut: value.shortcut,
     trayStyle: value.trayStyle ?? 'color', hideDock: value.hideDock ?? false,
     systemProxy: value.systemProxy ?? false,
     disableUpdateChecks: checksDisabled.value,
@@ -73,16 +75,8 @@ async function load() {
   return value.warning
 }
 
-onMounted(async () => {
-  if (!window.__TAURI__) return
-  try {
-    const warning = await load()
-    if (warning) emit('warning', warning)
-  } catch { emit('warning', t.readFailed) }
-})
-
 async function show() {
-  success.value = ''
+  success.value = null
   try {
     message.value = await load() ?? ''
     await loadMcp()
@@ -113,7 +107,8 @@ async function save() {
   if (enabled.value && !selected.value.length) return
   saving.value = true
   try {
-    await backend.saveSettings({ ...draft.value, ...mcpPatch(mcp.value, enabled.value ? selected.value : []) })
+    const saved = await backend.saveSettings({ ...draft.value, ...mcpPatch(mcp.value, enabled.value ? selected.value : []) })
+    preference.value = saved.language
     emit('warning', '')
     dialog.value?.close()
   } catch (e) {
@@ -129,6 +124,12 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
     <div class="heading"><h2 id="settings-heading">{{ t.title }}</h2></div>
     <div class="scroll">
       <div class="stack">
+        <label class="line language">{{ t.language }}
+          <select id="language" v-model="draft.language" :disabled="saving">
+            <option value="system">{{ t.system }} · {{ languageNames[systemLocale] }}</option>
+            <option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option>
+          </select>
+        </label>
         <label class="line switch">{{ t.background }}<input type="checkbox" v-model="draft.background" /></label>
         <label v-if="mac" class="line switch dock">{{ t.hideDock }}<input type="checkbox" v-model="draft.hideDock" /></label>
         <div class="line tray-style" role="group" :aria-label="mac ? t.menuIcon : t.trayIcon">
@@ -225,15 +226,15 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
       </div>
       <AboutSection v-if="shown" :disabled="draft.disableUpdateChecks" :pending-enable="checksDisabled" />
     </div>
-    <p v-if="success" role="status">{{ success }}</p>
-    <p v-if="message" role="alert">{{ message }}</p>
+    <p v-if="success" role="status">{{ success() }}</p>
+    <p v-if="message" role="alert">{{ feedback(message) }}</p>
     <div class="actions">
       <button @click="dialog?.close()">{{ f.cancel }}</button>
       <button class="primary" :disabled="saving || (enabled && !selected.length)" @click="save">{{ f.save }}</button>
     </div>
   </dialog>
   <ModelDialog ref="models" />
-  <BackupDialog ref="backup" @completed="completed" @failed="message = $event; success = ''" />
+  <BackupDialog ref="backup" @completed="completed" @failed="message = $event; success = null" />
 </template>
 
 <style scoped>
@@ -254,6 +255,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
 .switch input::after { content: ""; display: block; border-radius: 50%; background: white; width: 13px; height: 13px; box-shadow: 0 1px 2px #0002; }
 .switch input:checked { background: var(--accent); }
 .switch input:checked::after { transform: translateX(14px); }
+.language select { min-width: 47%; cursor: pointer; }
 .tray-style strong { font-weight: 400; }
 .choice label { white-space: nowrap; }
 .choice svg { stroke-width: 9; width: 19px; color: var(--ink); }

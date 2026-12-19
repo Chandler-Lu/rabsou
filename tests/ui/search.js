@@ -34,7 +34,8 @@ window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   if (command === 'confirm_egress') { decisions.push([args.requestId, args.allow]); return true }
   if (command === 'wake_ready') return 42
   if (command === 'input_ready') return 210
-  if (command === 'get_settings') return { background: false, shortcut: '', trayStyle: 'color', hideDock: false }
+  if (command === 'set_system_language') return
+  if (command === 'get_settings') return { language: 'zh-CN', background: false, shortcut: '', trayStyle: 'color', hideDock: false }
   if (command === 'index_status') {
     sendIndex = (event, data) => args.onEvent.onmessage({ event, data })
     updateStatus = data => sendIndex('ready', data)
@@ -252,6 +253,7 @@ window.checkProjects = async () => {
   }
   try {
     await click('.folder')
+    await click('.project-menu .manage')
     await click('.new-project')
     await type('.project-fields input', project.name)
     await type('#paths', '"/sample/甲 组"\n/sample/乙\n/sample/乙')
@@ -260,6 +262,7 @@ window.checkProjects = async () => {
     await click('.project-actions .primary')
     if (el('.folder span').innerText !== project.name || !el('footer').innerText.includes('9')) throw Error('项目切换失败')
     await click('.folder')
+    await click('.project-menu .manage')
     if (document.querySelectorAll('.project-entry').length !== 3 || !el('.project-roots').innerText.includes('甲 组')) throw Error('文件夹清单错误')
     await click('.project-list button')
     if (!el('.project-roots').innerText.includes('项目文档') || el('.project-roots').innerText.includes('甲 组')) throw Error('项目切换串目录')
@@ -560,7 +563,7 @@ window.checkDesktop = async () => {
     updateStatus({ ...statusFixture, ...data, generation: generation() })
     await wait()
   }
-  let saved = { background: false, shortcut: '' }
+  let saved = { language: 'zh-CN', background: false, shortcut: '' }
   let attempts = 0
   let controls = 0
   let searches = 0
@@ -916,6 +919,8 @@ window.checkDepth = async () => {
     await nextFrame()
     if (el('.deep-prompt') || requests.length) throw Error('稍后不应发起任务')
     el('.folder').click()
+    await nextFrame()
+    el('.project-menu .manage').click()
     await nextFrame()
     if (el('.retry-folder') || el('.project-roots').innerText.includes('重试')) throw Error('文件夹仍有重试入口')
     el('.project-actions .rebuild').click()
@@ -1479,7 +1484,7 @@ window.checkBackup = async (keep = '') => {
   const update = () => updateStatus({ ...statusFixture, generation: 17 + repaired,
     projects: [{ ...statusFixture.projects[0], missing: paths }] })
   core.invoke = async (cmd, args) => {
-    if (cmd === 'get_settings' && imported) return { background: true, shortcut: 'Ctrl+K', trayStyle: 'monochrome', hideDock: false }
+    if (cmd === 'get_settings' && imported) return { language: 'zh-CN', background: true, shortcut: 'Ctrl+K', trayStyle: 'monochrome', hideDock: false }
     if (cmd === 'export_settings') {
       if (args.password !== demo) throw Error('备份密码未提交')
       calls.push([args.includeProjects, args.includeKeys])
@@ -1543,6 +1548,7 @@ window.checkBackup = async (keep = '') => {
     if (!el('.settings [role=status]').textContent.includes('待修正') || !el('.settings input').checked) throw Error('未刷新导入结果')
     await click('.settings .actions button')
     await click('.folder')
+    await click('.project-menu .manage')
     if (!el('.project-entry.unavailable')?.textContent.includes(file)) throw Error('导入错误路径丢失')
     if (keep === 'paths') return true
     await click('.project-entry.unavailable')
@@ -1685,5 +1691,91 @@ window.checkUpdates = async (keep = false) => {
   } finally {
     if (!keep) el('.settings').close()
     core.invoke = original
+  }
+}
+
+// 使用已选中的第二份文件验证切换文案不重跑检索，也不更改用户内容。
+window.checkLanguages = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const initial = Object.getOwnPropertyDescriptor(navigator, 'languages')
+  const el = selector => document.querySelector(selector)
+  const click = async selector => { el(selector).click(); await nextFrame(); await nextFrame() }
+  const system = async tag => {
+    Object.defineProperty(navigator, 'languages', { configurable: true, value: [tag] })
+    window.dispatchEvent(new Event('languagechange'))
+    await nextFrame()
+  }
+  let saved = await original('get_settings')
+  let fail = false
+  let searches = 0
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_settings') return { ...saved }
+    if (cmd === 'set_settings') {
+      if (fail) throw '无法保存设置，请检查数据目录权限'
+      return saved = { ...args.patch }
+    }
+    if (cmd === 'get_mcp_settings') return { projectIds: [], command: 'rabsou-mcp' }
+    if (cmd === 'search') {
+      searches++
+      args.onEvent.onmessage({ event: 'batch', data: { hits: rows.slice(0, 2), verified: 2 } })
+      args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1, 2], scores: [2, 1], elapsedMs: 5 } })
+      return
+    }
+    return original(cmd, args)
+  }
+  const select = async (language, cancel = false) => {
+    await click('.show-settings')
+    checkInsets('.settings')
+    const dropdown = el('#language')
+    if (dropdown.options.length !== 5 || dropdown.value !== saved.language) throw Error('语言选项或回显错误')
+    dropdown.value = language
+    dropdown.dispatchEvent(new Event('change', { bubbles: true }))
+    await click(cancel ? '.settings .actions button' : '.settings .primary')
+  }
+  const check = (language, prompt, paragraph) => {
+    if (document.documentElement.lang !== language || el('.searchbox input').placeholder !== prompt
+      || document.title !== (language.startsWith('zh') ? '兔搜' : 'RabSou')
+      || el('.preview-tools > span').title !== paragraph) throw Error('界面语言错误 ' + language)
+    if (el('.current .filename strong').title !== rows[1].name || el('.reader mark.focus').textContent !== '预算'
+      || el('.searchbox input').value !== '预算' || searches !== 1) throw Error('切换语言打断了搜索或预览')
+    for (const selector of ['header', 'nav', 'footer', '.summary', '.preview-tools']) {
+      const item = el(selector)
+      if (item.scrollWidth > item.clientWidth + 1) throw Error('界面溢出 ' + selector)
+    }
+  }
+  try {
+    const field = el('.searchbox input')
+    field.value = '预算'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await pause(300)
+    await click('.result[data-index="1"]')
+    await select('ja', true)
+    check('zh-CN', '搜索文件名和正文', '第 3 段')
+    await select('en')
+    check('en', 'Search file names and contents', 'Paragraph 3')
+    fail = true
+    await select('ja')
+    if (!el('.settings[open] [role=alert]')?.textContent.includes('permissions')) throw Error('保存失败提示未翻译')
+    await click('.settings .actions button')
+    check('en', 'Search file names and contents', 'Paragraph 3')
+    fail = false
+    await select('zh-TW')
+    check('zh-TW', '搜尋檔名和內文', '第 3 段')
+    await select('ja')
+    await system('zh-HK')
+    check('ja', 'ファイル名と本文を検索', '第 3 段落')
+    await select('system')
+    check('zh-TW', '搜尋檔名和內文', '第 3 段')
+    await system('en-GB')
+    check('en', 'Search file names and contents', 'Paragraph 3')
+    await select('zh-CN')
+    check('zh-CN', '搜索文件名和正文', '第 3 段')
+    return { languages: 4, system: true, cancel: true, failedSave: true, searches }
+  } finally {
+    core.invoke = original
+    if (initial) Object.defineProperty(navigator, 'languages', initial)
+    else delete navigator.languages
+    window.dispatchEvent(new Event('languagechange'))
   }
 }

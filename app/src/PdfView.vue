@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { backend, type PageMark } from './backend'
 import { previewText as t } from './messages'
@@ -80,7 +81,7 @@ onBeforeUnmount(() => { serial++; clear() })
     </button>
   </div>
   <div ref="viewport" class="pdf-viewport" tabindex="0" :aria-label="t.pageView" :aria-busy="!src && !error">
-    <div v-if="error" class="preview-error" role="alert">{{ error }} <button @click="render">{{ t.retry }}</button></div>
+    <div v-if="error" class="preview-error" role="alert">{{ feedback(error) }} <button @click="render">{{ t.retry }}</button></div>
     <p v-else-if="!src">{{ t.loading }}</p>
     <div v-else class="pdf-paper" :style="{ width: zoom + '%' }">
       <img :src="src" :alt="t.page(page + 1)" @load="center" @error="error = t.pageFailed" />

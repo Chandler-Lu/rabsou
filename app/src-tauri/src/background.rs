@@ -13,7 +13,7 @@ use std::{
 use tauri::{
     AppHandle, Manager, State,
     image::Image,
-    menu::MenuBuilder,
+    menu::{Menu, MenuBuilder},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
@@ -30,9 +30,50 @@ enum TrayStyle {
     Monochrome,
 }
 
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Language {
+    #[serde(rename = "zh-CN")]
+    Simplified,
+    #[serde(rename = "zh-TW")]
+    Traditional,
+    En,
+    Ja,
+    #[default]
+    #[serde(other)]
+    System,
+}
+
+impl Language {
+    fn title(self) -> &'static str {
+        match self {
+            Self::En | Self::Ja => "RabSou",
+            _ => "兔搜",
+        }
+    }
+
+    fn menu(self, app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+        let (show, exit) = match self {
+            Self::Traditional => ("顯示兔搜", "結束兔搜"),
+            Self::En => ("Show RabSou", "Quit RabSou"),
+            Self::Ja => ("RabSou を表示", "RabSou を終了"),
+            _ => ("显示兔搜", "退出兔搜"),
+        };
+        MenuBuilder::new(app)
+            .text("show_search", show)
+            .separator()
+            .text("exit_search", exit)
+            .build()
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Settings {
+    language: Language,
+    // 由 WebView 报告的系统语言只在本次运行中有效。
+    #[serde(skip)]
+    system_language: Language,
     background: bool,
     tray_style: TrayStyle,
     hide_dock: bool,
@@ -46,6 +87,7 @@ pub(super) struct Settings {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Patch {
+    language: Option<Language>,
     mcp: Option<McpEdit>,
     background: Option<bool>,
     tray_style: Option<TrayStyle>,
@@ -126,11 +168,19 @@ fn read(dir: &Path) -> Settings {
 }
 
 impl Settings {
+    fn locale(&self) -> Language {
+        match self.language {
+            Language::System => self.system_language,
+            other => other,
+        }
+    }
+
     pub(super) fn import_patch(&self, same_platform: bool) -> Result<Patch, &'static str> {
         if same_platform {
             shortcut(&self.shortcut)?;
         }
         Ok(Patch {
+            language: Some(self.language),
             mcp: None,
             background: Some(self.background),
             system_proxy: Some(self.system_proxy),
@@ -147,6 +197,8 @@ impl Settings {
 
     fn patched(&self, patch: Patch) -> Self {
         Self {
+            language: patch.language.unwrap_or(self.language),
+            system_language: self.system_language,
             background: patch.background.unwrap_or(self.background),
             system_proxy: patch.system_proxy.unwrap_or(self.system_proxy),
             disable_update_checks: patch
@@ -194,25 +246,24 @@ fn tray(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
     let icon = app
         .default_window_icon()
         .ok_or_else(|| std::io::Error::other("未找到图标"))?;
+    let language = settings.locale();
+    let menu = language.menu(app)?;
     if let Some(tray) = existing {
+        tray.set_menu(Some(menu))?;
+        tray.set_tooltip(Some(language.title()))?;
         match settings.tray_style {
             TrayStyle::Color => tray.set_icon(Some(icon.clone()))?,
             TrayStyle::Monochrome => tray.set_icon_templated(Some(monochrome(icon)))?,
         }
         return tray.set_visible(true);
     }
-    let menu = MenuBuilder::new(app)
-        .text("show_search", "显示兔搜")
-        .separator()
-        .text("exit_search", "退出兔搜")
-        .build()?;
     let builder = TrayIconBuilder::with_id(TRAY);
     let builder = match settings.tray_style {
         TrayStyle::Color => builder.icon(icon.clone()),
         TrayStyle::Monochrome => builder.icon_templated(monochrome(icon)),
     };
     builder
-        .tooltip("兔搜")
+        .tooltip(language.title())
         .menu(&menu)
         .show_menu_on_left_click(false)
         .show_menu_on_right_click(true)
@@ -237,7 +288,13 @@ fn apply_icons(app: &AppHandle, old: &Settings, new: &Settings) -> Result<(), &'
         app.set_dock_visibility(true)
             .map_err(|_| "无法恢复 Dock 图标")?;
     }
-    if old.tray_visible() != new.tray_visible() || old.tray_style != new.tray_style {
+    let changed = old.locale() != new.locale();
+    if changed && let Some(window) = app.get_webview_window("main") {
+        window
+            .set_title(new.locale().title())
+            .map_err(|_| "无法更新窗口标题")?;
+    }
+    if changed || old.tray_visible() != new.tray_visible() || old.tray_style != new.tray_style {
         tray(app, new).map_err(|_| "无法更新菜单栏或托盘图标")?;
     }
     #[cfg(target_os = "macos")]
@@ -353,6 +410,20 @@ pub(super) fn shutdown(app: &AppHandle) {
 }
 
 #[tauri::command]
+pub(super) fn set_system_language(
+    app: AppHandle,
+    state: State<'_, Mutex<Background>>,
+    language: Language,
+) -> Result<(), &'static str> {
+    let mut state = state.lock().unwrap();
+    let mut next = state.settings.clone();
+    next.system_language = language;
+    apply_icons(&app, &state.settings, &next)?;
+    state.settings = next;
+    Ok(())
+}
+
+#[tauri::command]
 pub(super) fn get_settings(state: State<'_, Mutex<Background>>) -> Settings {
     state.lock().unwrap().settings.clone()
 }
@@ -441,6 +512,26 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_defaults_to_system_and_follows_portable_settings() {
+        let mut old: Settings = serde_json::from_str(r#"{"background":true}"#).unwrap();
+        assert_eq!(old.language, Language::System);
+        old.system_language = Language::Ja;
+        assert_eq!(old.locale(), Language::Ja);
+        let explicit = old.patched(serde_json::from_str(r#"{"language":"zh-TW"}"#).unwrap());
+        assert_eq!(explicit.locale(), Language::Traditional);
+        assert_eq!(explicit.locale().title(), "兔搜");
+        let data = serde_json::to_value(&explicit).unwrap();
+        assert_eq!(data["language"], "zh-TW");
+        assert!(data.get("systemLanguage").is_none());
+        let restored = old.patched(explicit.import_patch(false).unwrap());
+        assert_eq!(restored.locale(), Language::Traditional);
+        let auto = restored.patched(serde_json::from_str(r#"{"language":"system"}"#).unwrap());
+        assert_eq!(auto.locale(), Language::Ja);
+        assert_eq!(auto.locale().title(), "RabSou");
+        assert!(auto.background);
+    }
 
     #[test]
     fn only_left_release_opens_search() {
@@ -593,6 +684,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()), Settings::default());
         let settings = Settings {
+            language: Language::Ja,
+            system_language: Language::System,
             background: true,
             system_proxy: true,
             disable_update_checks: true,

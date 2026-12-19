@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { computed, ref } from 'vue'
 import { backend, type Model, type ModelProgress, type Models } from './backend'
 import { modelText as t, privacyText } from './messages'
@@ -40,7 +41,7 @@ async function install(local: boolean) {
   active.value = true
   stopping.value = false
   try {
-    const paths = local ? await backend.choose() : []
+    const paths = local ? await backend.choose(t.import) : []
     if (local && !paths.length) return
     if (paths.length > 1) { error.value = t.one; return }
     status.value = await backend.installModel(status.value.preferences.model, paths[0] ?? null, data => { progress.value = data })
@@ -103,7 +104,7 @@ defineExpose({ show, need })
         </div>
       </template>
     </div>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert">{{ feedback(error) }}</p>
     <template v-if="status">
       <div v-if="active" class="actions transfer" role="status">
         <div>

@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { NaturalPlan } from './backend'
+import { backend, type NaturalPlan } from './backend'
 import type { Filters } from './filters'
+
+// 模型转换失败时仅对核心的这一种错误回退，拒绝外发等错误仍交给用户处理。
+export async function questionPlan(text: string, today: string) {
+  try {
+    return { plan: await backend.interpret(text, today), fallback: false }
+  } catch (error) {
+    if (error !== '模型返回的检索条件无效') throw error
+    return { plan: { text, nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null }, fallback: true }
+  }
+}
 
 export function localDay(now = new Date()) {
   const pad = (n: number) => String(n).padStart(2, '0')

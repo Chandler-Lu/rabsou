@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createPinia } from 'pinia'
-import { createApp } from 'vue'
+import { createApp, watchEffect } from 'vue'
 import App from './App.vue'
-import { appName } from './messages'
+import { backend } from './backend'
+import { displayName, locale, preference, resolveLanguage, settingsText, systemLocale } from './messages'
 
 // 文本输入框在鼠标点击时也可能匹配 :focus-visible。设置页只给键盘导航显示焦点环。
 window.addEventListener('pointerdown', () => document.documentElement.removeAttribute('data-keyboard'), true)
@@ -10,5 +11,26 @@ window.addEventListener('keydown', event => {
   if (event.key === 'Tab' || event.key.startsWith('Arrow')) document.documentElement.setAttribute('data-keyboard', '')
 }, true)
 
-document.title = appName
-createApp(App).use(createPinia()).mount('#app')
+function readSystemLanguage() {
+  systemLocale.value = resolveLanguage(navigator.languages?.length ? navigator.languages : [navigator.language])
+  if (window.__TAURI__) void backend.systemLanguage(systemLocale.value).catch(() => {})
+}
+
+async function start() {
+  readSystemLanguage()
+  window.addEventListener('languagechange', readSystemLanguage)
+  let warning = ''
+  if (window.__TAURI__) {
+    try {
+      const settings = await backend.settings()
+      preference.value = settings.language ?? 'system'
+      warning = settings.warning ?? ''
+    } catch { warning = settingsText.readFailed }
+  }
+  watchEffect(() => {
+    document.documentElement.lang = locale.value
+    document.title = displayName.value
+  })
+  createApp(App, { warning }).use(createPinia()).mount('#app')
+}
+void start()

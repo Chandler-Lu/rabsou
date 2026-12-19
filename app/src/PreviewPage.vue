@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Preview } from './backend'
-import { previewRows } from './preview'
+import { locationLabel, previewRows } from './preview'
 
 const props = defineProps<{ page: Preview, current: number, ext: string }>()
 const rows = computed(() => previewRows(props.page, props.current, props.ext))
@@ -12,7 +12,7 @@ const gutter = computed(() => Math.max(4.5, (props.page.locs.at(-1)?.label.lengt
 <template>
   <div class="preview-page" :data-offset="page.offset" :style="{ '--gutter': gutter }" :role="ext === 'xlsx' ? 'table' : undefined">
     <template v-for="row in rows" :key="row.loc.start">
-      <div v-if="row.heading" class="page-label">{{ row.loc.label }}</div>
+      <div v-if="row.heading" class="page-label">{{ locationLabel(row.loc) }}</div>
       <div class="reading-row" :class="row.loc.kind" :role="row.loc.kind === 'cell' ? 'row' : undefined">
         <span v-if="row.loc.kind === 'line'" aria-hidden="true" class="line-number">{{ row.loc.label }}</span>
         <span v-if="row.loc.kind === 'cell'" class="address" role="rowheader">{{ row.loc.label }}</span>

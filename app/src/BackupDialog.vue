@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { computed, nextTick, ref } from 'vue'
 import { backend, type BackupPreview } from './backend'
 import { backupText as t, folderText, privacyText, settingsText } from './messages'
 
-const emit = defineEmits<{ completed: [text: string, imported: boolean], failed: [message: string] }>()
+const emit = defineEmits<{ completed: [text: () => string, imported: boolean], failed: [message: string] }>()
 const dialog = ref<HTMLDialogElement>()
 const exporting = ref(false)
 const preview = ref<BackupPreview>()
@@ -50,7 +51,7 @@ async function submit() {
     if (exporting.value) {
       const count = await backend.exportSettings(password.value, includeProjects.value, includeKeys.value)
       if (count === null) return
-      emit('completed', t.exported(count), false)
+      emit('completed', () => t.exported(count), false)
     } else if (!preview.value) {
       preview.value = await backend.previewBackup(password.value)
       password.value = ''
@@ -60,7 +61,7 @@ async function submit() {
       return
     } else {
       const result = await backend.importSettings(includeProjects.value)
-      emit('completed', t.imported + (result.missing ? t.missing(result.missing) : '') + (result.restart ? t.restart : ''), true)
+      emit('completed', () => [t.imported, result.missing && t.missing(result.missing), result.restart && t.restart].filter(Boolean).join(' '), true)
     }
     dialog.value?.close()
   } catch (e) {
@@ -128,7 +129,7 @@ defineExpose({ show })
         </div>
       </template>
     </form>
-    <p v-if="error" role="alert">{{ error }}</p>
+    <p v-if="error" role="alert">{{ feedback(error) }}</p>
     <div class="actions">
       <button type="button" :disabled="busy" @click="dialog?.close()">{{ folderText.cancel }}</button>
       <button form="backup-form" class="primary" :disabled="disabled">

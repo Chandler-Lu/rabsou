@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { backend, type Hit, type Preview, type PreviewRequest } from './backend'
 import { previewText as t } from './messages'
@@ -158,7 +159,7 @@ defineExpose({ jump })
       </div>
     </div>
     <div v-if="first?.lowConfidence?.length" class="preview-error" role="status" :title="t.uncertainPages(first.lowConfidence)">{{ t.uncertain }}</div>
-    <div v-if="error" class="preview-error" role="alert">{{ error }} <button @click="read(retry)">{{ t.retry }}</button></div>
+    <div v-if="error" class="preview-error" role="alert">{{ feedback(error) }} <button @click="read(retry)">{{ t.retry }}</button></div>
     <PdfView v-if="original" :file-id="hit.fileId" :query-id="queryId" :current="current"
       :target="location?.page" :loading="loading" />
     <div v-show="!original" ref="reader" class="reader" tabindex="0" :aria-busy="loading" @scroll.passive="scroll">

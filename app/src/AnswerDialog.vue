@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { feedback } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { backend, type Answer, type NaturalPlan, type Status } from './backend'
-import { applyPlan, citations, localDay } from './answers'
+import { applyPlan, citations, localDay, questionPlan } from './answers'
 import { compileFilters, type Filters } from './filters'
+import { sourceLabel } from './preview'
 import { answerText as t } from './messages'
 
 const props = defineProps<{ status: Status, queryId?: number, pending: boolean, matched: boolean }>()
@@ -21,7 +23,12 @@ const reused = ref(false)
 const fromResults = ref(false)
 const selected = ref(0)
 const reference = computed(() => answer.value?.sources[selected.value - 1])
-const rows = computed(() => answer.value ? citations(answer.value.text, answer.value.sources.length) : [])
+const rows = computed(() => {
+  if (!answer.value) return []
+  const { text, sources } = answer.value
+  if (/^没有找到依据[。.]?$/.test(text.trim())) return [{ parts: [t.noEvidence], missing: false }]
+  return citations(text, sources.length)
+})
 let next = Date.now() * 1000
 let current = 0
 let generation = 0
@@ -90,13 +97,10 @@ async function run(fresh = false) {
       plan = previous.plan
     } else {
       phase.value = t.rewriting
-      try { plan = await backend.interpret(text, today) }
-      catch (error) {
-        if (error !== t.invalid) throw error
-        if (id !== current) return
-        warning.value = t.fallback
-        plan = { text, nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null }
-      }
+      const result = await questionPlan(text, today)
+      if (id !== current) return
+      if (result.fallback) warning.value = t.fallback
+      plan = result.plan
     }
     if (id !== current) return
     keywords.value = plan.text
@@ -152,7 +156,7 @@ defineExpose({ show, forget })
       <template v-if="reference">
         <div class="stack">
           <strong>{{ reference.name }}</strong>
-          <small>{{ reference.location }}</small>
+          <small>{{ sourceLabel(reference.location) }}</small>
         </div>
         <div class="excerpt">{{ reference.before }}<mark>{{ reference.body }}</mark>{{ reference.after }}</div>
       </template>
@@ -177,18 +181,18 @@ defineExpose({ show, forget })
           </div>
           <p v-if="answer.blocked" class="caution blocked">{{ t.blocked(answer.blocked) }}</p>
           <p v-if="answer.blockedFiles" class="caution blocked">{{ t.blockedFiles(answer.blockedFiles) }}</p>
-          <p v-if="warning || answer.warning" class="caution">{{ warning }}{{ answer.warning }}</p>
+          <p v-if="warning || answer.warning" class="caution">{{ warning }}{{ feedback(answer.warning ?? '') }}</p>
           <div v-if="answer.sources.length" class="stack divider">
             <strong>{{ t.sources }}</strong>
             <button v-for="(source, i) in answer.sources" :key="i" class="line source" @click="jump(i + 1)">
-              <bdi>[{{ i + 1 }}] {{ source.name }}</bdi><small>{{ source.location }} ›</small>
+              <bdi>[{{ i + 1 }}] {{ source.name }}</bdi><small>{{ sourceLabel(source.location) }} ›</small>
             </button>
             <p>{{ t.disclaimer }}</p>
           </div>
         </template>
       </template>
     </div>
-    <p v-if="message" role="alert">{{ message }}</p>
+    <p v-if="message" role="alert">{{ feedback(message) }}</p>
     <div v-if="reference" class="actions">
       <button class="back" @click="jump(0)">{{ t.back }}</button>
       <button class="primary" @click="openFile">{{ t.open }}</button>

@@ -4,7 +4,7 @@ import { computed, nextTick, ref } from 'vue'
 import { version } from '../package.json'
 import companions from './settings-companions.png'
 import { backend, type ReleaseCheck } from './backend'
-import { aboutText as t, appName } from './messages'
+import { aboutText as t, displayName } from './messages'
 
 const props = defineProps<{ disabled: boolean, pendingEnable: boolean }>()
 const author = 'https://www.yeslu.cn/'
@@ -42,12 +42,12 @@ async function check() {
 </script>
 
 <template>
-  <section class="about divider" :aria-label="appName">
+  <section class="about divider" :aria-label="displayName">
     <img :src="companions" width="150" height="100" :alt="t.illustration" />
     <div class="details">
       <div class="line">
         <div class="version">
-          <strong>{{ appName }}</strong>
+          <strong>{{ displayName }}</strong>
           <small :class="{ available: hasUpdate }">v{{ version }}</small>
           <a v-if="hasUpdate" :href="latest" @click.prevent="openPage(latest)">{{ t.releases }}</a>
         </div>

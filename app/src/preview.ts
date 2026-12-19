@@ -3,7 +3,27 @@ import type { Location, Preview } from './backend'
 import { previewText as t } from './messages'
 
 export function locationLabel(loc?: Location) {
-  return loc?.kind === 'line' ? t.line(loc.label) : loc?.label || t.title
+  if (!loc) return t.title
+  if (loc.kind === 'line') return t.line(loc.label)
+  if (loc.kind === 'cell') return loc.label
+  return sourceLabel(loc.label) || t.title
+}
+
+// 只处理核心生成的位置标签，保留工作表名、文件名和原文。
+export function sourceLabel(label: string) {
+  if (label === '正文') return t.body
+  const cell = /^工作表 (\d+) · 第 (\d+) 行第 (\d+) 列$/.exec(label)
+  if (cell) return t.cell(cell[1], cell[2], cell[3])
+  const match = /^第 (\d+) (行|段|页|张幻灯片|张幻灯片备注|张 · 备注)$/.exec(label)
+  if (!match) return label
+  const [, n, kind] = match
+  switch (kind) {
+    case '行': return t.line(n)
+    case '段': return t.paragraph(n)
+    case '页': return t.page(Number(n))
+    case '张幻灯片': return t.slide(n)
+    default: return t.notes(n)
+  }
 }
 
 // 只给原文片段附加样式，标签和脚本始终按普通字符串渲染。
