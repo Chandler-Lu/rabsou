@@ -52,7 +52,8 @@ pub struct LocRange {
 }
 
 impl Engine {
-    pub(super) fn read_preview<T>(
+    /// 在核对命中的同一事务内读取原文和出处。
+    pub fn read_preview<T>(
         &self,
         id: i64,
         read: impl FnOnce(&store::Reader, i64) -> Result<T>,
@@ -159,6 +160,111 @@ fn byte_at(text: &str, units: usize) -> usize {
     text.len()
 }
 
+// 桌面预览使用窗口内的 UTF-16 位置，按段引用使用全文字节位置。
+fn locations(
+    doc: &CanonicalText,
+    start: usize,
+    end: usize,
+    offset: impl Fn(usize) -> usize,
+) -> Vec<LocRange> {
+    let source = &doc.text;
+    let mut locs: Vec<LocRange> = Vec::new();
+    let first = doc
+        .spans
+        .partition_point(|s| s.start as usize <= start)
+        .saturating_sub(1);
+    for (i, span) in doc.spans.iter().enumerate().skip(first) {
+        let a = (span.start as usize).max(start);
+        if a >= end {
+            break;
+        }
+        let b = doc
+            .spans
+            .get(i + 1)
+            .map_or(end, |s| (s.start as usize).min(end));
+        if let Some(last) = locs.last_mut() {
+            // 换行由规范文本单列；PDF 同一页的连续位置可能被拆成许多小片段。
+            if span.loc == Loc::Whole && &source[a..b] == "\n"
+                || matches!(span.loc, Loc::Pdf {page,..} | Loc::Ocr {page,..} if last.kind == "page" && last.page == Some(page))
+            {
+                last.end = offset(b);
+                continue;
+            }
+        }
+        locs.push(describe(span.loc, &doc.sheet_names, offset(a), offset(b)));
+    }
+    if locs.is_empty() && start < end {
+        locs.push(describe(Loc::Whole, &[], offset(start), offset(end)));
+    }
+    locs
+}
+
+#[derive(Serialize)]
+pub struct Part<'a> {
+    location: String,
+    text: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Passage<'a> {
+    offset: usize,
+    next_offset: Option<usize>,
+    parts: Vec<Part<'a>>,
+}
+
+/// 有查询时从首处正文命中前取一小段。续读使用全文 UTF-16 码元偏移。
+pub fn passage<'a>(
+    doc: &'a CanonicalText,
+    query: Option<&Query>,
+    offset: usize,
+    limit: usize,
+) -> Result<Passage<'a>> {
+    ensure!(limit > 0, "长度必须大于零");
+    let text = &doc.text;
+    let from = byte_at(text, offset);
+    ensure!(text[..from].encode_utf16().count() == offset, "偏移无效");
+    let start = if let Some(q) = query {
+        let hit = q
+            .preview_ranges(text, &AtomicBool::new(false))
+            .find(|range| range.start >= from)
+            .ok_or_else(|| anyhow::anyhow!("找不到该命中"))?;
+        let mut start = hit.start;
+        for (pos, _) in text[from..hit.start]
+            .char_indices()
+            .rev()
+            .take((limit / 4).min(60))
+        {
+            start = from + pos;
+        }
+        start
+    } else {
+        from
+    };
+    let actual = offset + text[from..start].encode_utf16().count();
+    let end = start
+        + text[start..]
+            .char_indices()
+            .nth(limit)
+            .map_or(text.len() - start, |(i, _)| i);
+    let parts = locations(doc, start, end, |byte| byte)
+        .into_iter()
+        .map(|loc| Part {
+            location: match loc.kind {
+                "line" => format!("第 {} 行", loc.label),
+                "text" => "全文".to_owned(),
+                _ => loc.label,
+            },
+            text: &text[loc.start..loc.end],
+        })
+        .collect();
+    Ok(Passage {
+        offset: actual,
+        next_offset: (end < text.len()).then(|| actual + text[start..end].encode_utf16().count()),
+        parts,
+    })
+}
+
 fn window(
     doc: &CanonicalText,
     query: &Query,
@@ -248,34 +354,7 @@ fn window(
         }
     }
 
-    let mut locs: Vec<LocRange> = Vec::new();
-    let first = doc
-        .spans
-        .partition_point(|s| s.start as usize <= start)
-        .saturating_sub(1);
-    for (i, span) in doc.spans.iter().enumerate().skip(first) {
-        let a = (span.start as usize).max(start);
-        if a >= end {
-            break;
-        }
-        let b = doc
-            .spans
-            .get(i + 1)
-            .map_or(end, |s| (s.start as usize).min(end));
-        if let Some(last) = locs.last_mut() {
-            // 换行由规范文本单列；PDF 同一页的连续位置可能被拆成许多小片段。
-            if span.loc == Loc::Whole && &source[a..b] == "\n"
-                || matches!(span.loc, Loc::Pdf {page,..} | Loc::Ocr {page,..} if last.kind == "page" && last.page == Some(page))
-            {
-                last.end = offset(b);
-                continue;
-            }
-        }
-        locs.push(describe(span.loc, &doc.sheet_names, offset(a), offset(b)));
-    }
-    if locs.is_empty() && !part.is_empty() {
-        locs.push(describe(Loc::Whole, &[], 0, n as usize));
-    }
+    let locs = locations(doc, start, end, offset);
     Ok(Preview {
         text: part.to_owned(),
         offset: source[..start].encode_utf16().count(),

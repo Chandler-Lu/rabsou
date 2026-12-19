@@ -13,16 +13,6 @@ pub enum Operation {
     Status,
 }
 
-pub(super) fn default_dir() -> Result<PathBuf> {
-    #[cfg(target_os = "macos")]
-    let path = std::env::home_dir().map(|h| h.join("Library/Application Support"));
-    #[cfg(not(target_os = "macos"))]
-    let path = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    Ok(path
-        .ok_or_else(|| anyhow::anyhow!("缺少数据目录"))?
-        .join("io.github.chandler-lu.rabsou"))
-}
-
 fn show(report: &Report, json: bool) {
     if json {
         println!("{}", json!(report));
@@ -42,7 +32,7 @@ fn show(report: &Report, json: bool) {
 pub fn run(op: Operation, dir: Option<PathBuf>, json: bool) -> Result<()> {
     let data = match dir {
         Some(p) => p,
-        None => default_dir()?,
+        None => rabsou_cli::default_dir()?,
     };
     match op {
         Operation::Add(path) => {

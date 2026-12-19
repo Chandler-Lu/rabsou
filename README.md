@@ -64,6 +64,32 @@
 
 <img src="assets/screenshots/answers.png" width="650" alt="资料问答对比两组样品的容量保持率，列出 PDF 页码和 Word 段落作为出处">
 
+## 让 agent 查资料并引用原文
+
+先在兔搜里为要用的材料建立项目，等索引完成。独立程序 `rabsou-mcp` 通过标准输入输出（stdio）提供两个只读工具。查看上次索引的文字时可以退出兔搜，原文件所在的磁盘也可以离线。
+
+**选择要交给客户端的资料。** 客户端能读取指定项目下所有已索引的正文，包括后续加入该项目的文件夹。服务本身仅在本机运行。若客户端使用云端模型，返回的资料可能随对话发给模型服务商，客户端的发送行为由其自身设置控制。建议为写作单独建一个项目，只放允许该客户端读取的资料。
+
+在仓库根目录编译。下面按 [Codex CLI 的 MCP 接入方式](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)举例，把「电池材料研究」换成兔搜里的项目名。
+
+```sh
+cargo build --locked --release -p rabsou-cli --bin rabsou-mcp
+codex mcp add rabsou -- "$PWD/target/release/rabsou-mcp" --project "电池材料研究"
+```
+
+Windows PowerShell 使用 `"$PWD\target\release\rabsou-mcp.exe"`。其他支持 stdio 的客户端将命令设为该程序的绝对路径，参数填 `["--project", "电池材料研究"]`。默认读取桌面端索引。自建索引可追加 `--data <索引库目录>`，目录内应有 `main.db` 和 `index`。省略 `--project` 时固定使用服务启动时选中的项目，切换项目后需重启服务。
+
+接入后可以这样提问。
+
+> 用兔搜查“高温 电解液 -草稿”。对照两份报告，写一段复测结果。逐项核对样品、温度和循环次数，给每个数字标明文件名和页码。缺少依据的地方列为待核实。
+
+| 工具 | 用法 |
+| --- | --- |
+| `rabsou_search` | 传入 `query`，可用 `exts` 筛选文件类型。按匹配度返回文件相对路径、文件夹编号、正文命中次数、出处编号 `sourceId` 和最多 240 字的摘录。默认返回 5 个文件，最多 20 个。将顶层 `nextOffset` 传入 `offset` 翻页 |
+| `rabsou_read` | 传入 `sourceId`，可用 `find` 跳到文件中的关键词。将 `passage.offset` 传入 `offset` 从摘录开头扩读，或用 `passage.nextOffset` 续读。默认读 1,600 字，最多 4,000 字。每段都有 `location` 和原文 `text` |
+
+引用时按 `relative` 和 `location` 标出来源。同名文件可用 `rootId` 区分。文件名命中且 `count` 为 0 时，摘录来自文件开头。若 `partial` 为真，索引只覆盖部分内容。索引中的原文版本变化后，请重新搜索取得新的 `sourceId`。
+
 ## 数据与隐私
 
 - **内容外发**可选「关闭」「每次确认」「自动发送」。全局和文件夹规则取较严格的一项。

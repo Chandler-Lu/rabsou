@@ -372,3 +372,35 @@ impl Batch<'_> {
         Ok(ids.len())
     }
 }
+
+/// 同一文件被重新解析后，原文编号可能不变，用原文的提交序号识别新版本。
+pub struct Source {
+    pub root: i64,
+    pub relative: String,
+    pub text_id: i64,
+    pub revision: i64,
+    pub partial: bool,
+}
+
+impl Reader {
+    pub fn source(&self, file_id: i64) -> Result<Option<Source>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT f.root_id,f.rel_path,t.id,t.seq,f.status='partial'
+             FROM files f JOIN texts t ON f.text_id=t.id
+             WHERE f.id=?1 AND f.status IN ('ok','partial')",
+                [file_id],
+                |row| {
+                    Ok(Source {
+                        root: row.get(0)?,
+                        relative: row.get(1)?,
+                        text_id: row.get(2)?,
+                        revision: row.get(3)?,
+                        partial: row.get(4)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+}

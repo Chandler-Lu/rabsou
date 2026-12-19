@@ -4,7 +4,7 @@ mod initials;
 mod pdf;
 pub use pdf::PdfRun;
 mod preview;
-pub use preview::{Direction, Preview, PreviewRequest};
+pub use preview::{Direction, Preview, PreviewRequest, passage};
 mod query;
 mod rank;
 mod stream;

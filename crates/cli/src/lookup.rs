@@ -72,7 +72,7 @@ impl Lookup {
         };
         let dir = match dir {
             Some(path) => path,
-            None => super::catalog::default_dir()?,
+            None => rabsou_cli::default_dir()?,
         };
         let db = store::Reader::open(&dir)?;
         if let Some(date) = self.since {
