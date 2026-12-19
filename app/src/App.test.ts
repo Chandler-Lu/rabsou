@@ -30,3 +30,12 @@ test('按 UTF-16 范围高亮摘要，正文中的标签只显示为文字', asy
   expect(html).toContain('&lt;script&gt;')
   expect(html).not.toContain('<script>')
 })
+
+test('首页当前项目是下拉菜单入口，长项目名按纯文本显示', async () => {
+  const { default: ProjectMenu } = await import('./ProjectMenu.vue')
+  const active = { id: 1, name: '项目<示例>', roots: [] }
+  const html = await renderToString(createSSRApp(ProjectMenu, { active, projects: [active] }))
+  expect(html).toContain('aria-haspopup="menu"')
+  expect(html).toContain('aria-expanded="false"')
+  expect(html).toContain('项目&lt;示例&gt;')
+})

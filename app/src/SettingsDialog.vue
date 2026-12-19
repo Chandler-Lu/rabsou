@@ -29,19 +29,14 @@ const message = ref('')
 const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false })
 const mac = navigator.platform.includes('Mac')
 const mcp = ref<McpSettings>()
-const mcpProject = ref<number | null>(null)
+const mcpProjects = ref<number[]>([])
+const enabled = ref(false)
 const asJson = ref(false)
 const copyMessage = ref('')
 const windows = navigator.platform.startsWith('Win')
-const selected = computed(() => props.projects.find(p => p.id === mcpProject.value))
-const enabled = computed({
-  get: () => mcpProject.value !== null,
-  set: (on: boolean) => {
-    mcpProject.value = on ? props.activeId ?? props.projects[0]?.id ?? null : null
-  },
-})
-const config = computed(() => mcp.value?.command && selected.value
-  ? mcpConfig(mcp.value.command, selected.value.name, asJson.value, windows) : '')
+const selected = computed(() => props.projects.filter(p => mcpProjects.value.includes(p.id)).map(p => p.id))
+const config = computed(() => mcp.value?.command && selected.value.length
+  ? mcpConfig(mcp.value.command, asJson.value, windows) : '')
 watch(config, () => { copyMessage.value = '' })
 
 async function copyConfig() {
@@ -54,7 +49,9 @@ async function copyConfig() {
 
 async function loadMcp() {
   mcp.value = await backend.mcpSettings().catch(() => undefined)
-  mcpProject.value = mcp.value?.projectId ?? null
+  const ids = mcp.value?.projectIds ?? []
+  enabled.value = ids.length > 0
+  mcpProjects.value = ids.length ? [...ids] : props.activeId === null ? [] : [props.activeId]
   asJson.value = false
   copyMessage.value = ''
 }
@@ -107,9 +104,10 @@ function record(event: KeyboardEvent) {
 }
 
 async function save() {
+  if (enabled.value && !selected.value.length) return
   saving.value = true
   try {
-    await backend.saveSettings({ ...draft.value, ...mcpPatch(mcp.value, mcpProject.value) })
+    await backend.saveSettings({ ...draft.value, ...mcpPatch(mcp.value, enabled.value ? selected.value : []) })
     emit('warning', '')
     dialog.value?.close()
   } catch (e) {
@@ -167,11 +165,16 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
         <p id="mcp-hint" v-else-if="!projects.length">{{ m.empty }}</p>
         <p id="mcp-hint" v-else-if="!enabled">{{ m.hint }}</p>
         <template v-else>
-          <label class="line">{{ m.project }}
-            <select v-model="mcpProject" :disabled="saving">
-              <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
-            </select>
-          </label>
+          <fieldset class="mcp-projects" :disabled="saving">
+            <legend>{{ m.project }} · {{ m.selected(selected.length) }}</legend>
+            <div>
+              <label v-for="p in projects" :key="p.id">
+                <input type="checkbox" v-model="mcpProjects" :value="p.id" />
+                <span :title="p.name">{{ p.name }}</span>
+              </label>
+            </div>
+          </fieldset>
+          <p v-if="!selected.length" class="caution" role="alert">{{ m.pick }}</p>
           <p id="mcp-hint">{{ m.privacy }}</p>
           <details v-if="config">
             <summary>{{ m.connect }}</summary>
@@ -217,7 +220,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
     <p v-if="message" role="alert">{{ message }}</p>
     <div class="actions">
       <button @click="dialog?.close()">{{ f.cancel }}</button>
-      <button class="primary" :disabled="saving" @click="save">{{ f.save }}</button>
+      <button class="primary" :disabled="saving || (enabled && !selected.length)" @click="save">{{ f.save }}</button>
     </div>
   </dialog>
   <ModelDialog ref="models" />
@@ -225,7 +228,12 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
 </template>
 
 <style scoped>
-.mcp select { max-width: 60%; flex: 1; }
+.mcp-projects legend { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.mcp-projects > div { max-height: 150px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.mcp-projects label { display: flex; align-items: center; gap: 9px; padding: 7px 10px; }
+.mcp-projects label:hover { background: var(--mist); }
+.mcp-projects label:has(:checked) { color: var(--green); background: var(--active); }
+.mcp-projects span { overflow-wrap: anywhere; }
 .mcp textarea { font: 12px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; user-select: text; }
 .mcp .link { background: var(--mist); padding-inline: 14px; }
 .transfer { flex-wrap: wrap; }

@@ -2,26 +2,23 @@
 import { expect, test } from 'vitest'
 import { mcpConfig, mcpPatch } from './mcp'
 
-test('只提交用户更改的授权，读取失败时保留已有权限', () => {
-  const off = { command: 'rabsou-mcp', projectId: null }
-  const on = { ...off, projectId: 3 }
-  expect(mcpPatch(undefined, null)).toEqual({})
-  expect(mcpPatch(off, null)).toEqual({})
-  expect(mcpPatch(off, 3)).toEqual({ mcp: { projectId: 3 } })
-  expect(mcpPatch(on, 3)).toEqual({})
-  expect(mcpPatch(on, 4)).toEqual({ mcp: { projectId: 4 } })
-  expect(mcpPatch(on, null)).toEqual({ mcp: { projectId: null } })
+test('按集合提交多项目授权，顺序变化和读取失败时保留已有权限', () => {
+  const off = { command: 'rabsou-mcp', projectIds: [] }
+  const on = { ...off, projectIds: [1, 3] }
+  expect(mcpPatch(undefined, [])).toEqual({})
+  expect(mcpPatch(off, [])).toEqual({})
+  expect(mcpPatch(off, [1, 3, 1])).toEqual({ mcp: { projectIds: [1, 3] } })
+  expect(mcpPatch(on, [3, 1])).toEqual({})
+  expect(mcpPatch(on, [3])).toEqual({ mcp: { projectIds: [3] } })
+  expect(mcpPatch(on, [])).toEqual({ mcp: { projectIds: [] } })
 })
 
-test('配置中的项目名和程序路径是独立参数，保留空格、引号和变量符号', () => {
-  const command = 'Rab Sou/rabsou-mcp'
-  const project = "O'Brien $A"
-  expect(mcpConfig(command, project, false, false))
-    .toBe("codex mcp add rabsou -- 'Rab Sou/rabsou-mcp' --project 'O'\\''Brien $A'")
-  expect(mcpConfig(command, project, false, true))
-    .toBe("codex mcp add rabsou -- 'Rab Sou/rabsou-mcp' --project 'O''Brien $A'")
+test('接入配置使用全部获准项目，程序路径保留空格、引号和变量符号', () => {
+  const command = "Rab Sou/O'Brien $A/rabsou-mcp"
+  expect(mcpConfig(command, false, false)).toBe("codex mcp add rabsou -- 'Rab Sou/O'\\''Brien $A/rabsou-mcp'")
+  expect(mcpConfig(command, false, true)).toBe("codex mcp add rabsou -- 'Rab Sou/O''Brien $A/rabsou-mcp'")
   const path = 'C:\\Rab Sou\\rabsou-mcp.exe'
-  expect(JSON.parse(mcpConfig(path, project, true, true))).toEqual({
-    mcpServers: { rabsou: { command: path, args: ['--project', project] } },
+  expect(JSON.parse(mcpConfig(path, true, true))).toEqual({
+    mcpServers: { rabsou: { command: path, args: [] } },
   })
 })

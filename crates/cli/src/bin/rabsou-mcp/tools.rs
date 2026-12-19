@@ -3,8 +3,8 @@
 use search::{Engine, Flags, SortKey, SortOrder};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::path::PathBuf;
-use store::{Reader, catalog::Source, projects::Project};
+use std::{collections::BTreeMap, path::PathBuf};
+use store::{Reader, catalog::Source};
 
 const INDEX: &str = "无法读取索引，请确认兔搜已完成索引，或等更新提交后重试。";
 const STALE: &str = "出处已变更或不在授权项目内，请重新搜索。";
@@ -17,9 +17,10 @@ fn list() -> Value {
     json!({"tools":[
         {
             "name":"rabsou_search",
-            "description":"在兔搜已索引的单个项目中按匹配度搜索。空格表示同时包含，OR 表示任选，-词 排除，双引号表示短语。返回相对路径、命中次数、带位置的首段摘录和 sourceId。正文命中为零时展示文件开头。用 nextOffset 翻页。",
+            "description":"按匹配度搜索兔搜已授权的项目，省略 project 时跨项目检索，共用文件夹的命中只返回一次。空格表示同时包含，OR 表示任选，-词 排除，双引号表示短语。返回相对路径、命中次数、带位置的首段摘录和 sourceId。正文命中为零时展示文件开头。用 nextOffset 翻页。",
             "annotations":hints,
             "inputSchema":{"type":"object","required":["query"],"additionalProperties":false,"properties":{
+                "project":{"type":"string","minLength":1,"description":"可选，仅搜索此名称的授权项目"},
                 "query":{"type":"string","minLength":1,"maxLength":MAX_QUERY},
                 "exts":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"maxItems":20,"description":"扩展名，例如 pdf、docx"},
                 "limit":{"type":"integer","minimum":1,"maximum":MAX_FILES,"default":5},
@@ -43,6 +44,7 @@ fn list() -> Value {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Search {
+    project: Option<String>,
     query: String,
     #[serde(default)]
     exts: Vec<String>,
@@ -63,33 +65,59 @@ struct Read {
 
 pub struct Library {
     dir: PathBuf,
-    project: Option<(i64, String)>,
+    // 连接启动时固定可见范围。撤销立即生效，新增授权在重连时纳入。
+    projects: BTreeMap<i64, String>,
 }
 
 type Result<T> = std::result::Result<T, &'static str>;
 
+#[derive(PartialEq)]
+struct Scope {
+    names: Vec<String>,
+    by_root: BTreeMap<i64, Vec<String>>,
+}
+
 impl Library {
     pub fn open(dir: PathBuf, name: Option<String>) -> Self {
-        let project = Reader::open(&dir).ok().and_then(|db| {
-            let id = db.mcp_project().ok()??;
-            let selected = db.projects().ok()?.items.into_iter().find(|p| p.id == id)?;
-            if name.is_some_and(|value| value != selected.name) {
-                return None;
-            }
-            Some((id, selected.name))
-        });
-        Self { dir, project }
+        let projects = Reader::open(&dir)
+            .and_then(|db| {
+                let allowed = db.mcp_projects()?;
+                Ok(db
+                    .projects()?
+                    .items
+                    .into_iter()
+                    .filter(|p| {
+                        allowed.contains(&p.id) && name.as_ref().is_none_or(|n| n == &p.name)
+                    })
+                    .map(|p| (p.id, p.name))
+                    .collect())
+            })
+            .unwrap_or_default();
+        Self { dir, projects }
     }
 
-    fn authorized(&self) -> Result<Reader> {
-        let Some((id, _)) = &self.project else {
+    fn authorized(&self) -> Result<(Reader, Scope)> {
+        if self.projects.is_empty() {
             return Err("请在兔搜设置中开启 MCP，核对授权项目后重新连接。");
-        };
+        }
         let db = Reader::open(&self.dir).map_err(|_| INDEX)?;
-        if db.mcp_project().map_err(|_| INDEX)? != Some(*id) {
+        let allowed = db.mcp_projects().map_err(|_| INDEX)?;
+        let mut scope = Scope {
+            names: vec![],
+            by_root: BTreeMap::new(),
+        };
+        for p in db.projects().map_err(|_| INDEX)?.items {
+            if allowed.contains(&p.id) && self.projects.get(&p.id) == Some(&p.name) {
+                for root in p.roots {
+                    scope.by_root.entry(root).or_default().push(p.name.clone());
+                }
+                scope.names.push(p.name);
+            }
+        }
+        if scope.names.is_empty() {
             return Err("MCP 已关闭或授权项目已变更，请核对设置后重新连接。");
         }
-        Ok(db)
+        Ok((db, scope))
     }
 
     pub fn tools(&self) -> Value {
@@ -101,33 +129,28 @@ impl Library {
     }
 
     pub fn call(&self, name: &str, args: Value) -> Result<Value> {
-        let db = self.authorized()?;
-        let (id, name_at_start) = self.project.as_ref().ok_or(STALE)?;
-        let projects = db.projects().map_err(|_| INDEX)?;
-        let project = projects
-            .items
-            .iter()
-            .find(|p| p.id == *id && p.name == *name_at_start)
-            .ok_or("项目已删除或更名，请核对项目并重启 MCP。")?;
+        let (db, scope) = self.authorized()?;
         let result = match name {
             "rabsou_search" => self.search(
                 db,
-                project,
+                &scope,
                 serde_json::from_value(args).map_err(|_| "请检查搜索参数。")?,
             ),
             "rabsou_read" => read(
                 &db,
-                project,
+                &scope,
                 serde_json::from_value(args).map_err(|_| "请检查读取参数。")?,
             ),
             _ => Err("未知工具"),
         }?;
         // 查询可能耗时较长，返回资料前用新的读事务复核开关。
-        self.authorized()?;
+        if self.authorized()?.1 != scope {
+            return Err(STALE);
+        }
         Ok(result)
     }
 
-    fn search(&self, db: Reader, project: &Project, args: Search) -> Result<Value> {
+    fn search(&self, db: Reader, scope: &Scope, args: Search) -> Result<Value> {
         let limit = args.limit.unwrap_or(5);
         if !(1..=MAX_FILES).contains(&limit)
             || args.query.chars().count() > MAX_QUERY
@@ -141,9 +164,23 @@ impl Library {
         }
         let query = search::parse(&args.query, Flags::default())
             .map_err(|_| "请至少提供一个有效的非排除词。")?;
+        if args
+            .project
+            .as_ref()
+            .is_some_and(|name| !scope.names.contains(name))
+        {
+            return Err("项目不存在或未授权。");
+        }
         let mut files = indexer::files(&db).map_err(|_| INDEX)?;
         // 空项目也必须保持空集。FileFilter 的空 root_ids 语义是全库。
-        files.retain(|f| f.text_id.is_some() && project.roots.contains(&f.root));
+        files.retain(|f| {
+            f.text_id.is_some()
+                && scope.by_root.get(&f.root).is_some_and(|names| {
+                    args.project
+                        .as_ref()
+                        .is_none_or(|name| names.contains(name))
+                })
+        });
         let filter = indexer::FileFilter {
             exts: args
                 .exts
@@ -171,14 +208,20 @@ impl Library {
             let excerpt = search::passage(&doc, (hit.count > 0).then_some(&query), 0, 240)
                 .map_err(|_| INDEX)?;
             results.push(json!({
+                "projects":scope.by_root.get(&source.root),
                 "sourceId":source_id(file.id, &source), "relative":source.relative, "rootId":source.root,
                 "partial":source.partial || doc.partial, "count":hit.count, "nameHit":hit.name_hit,
                 "passage":excerpt
             }));
         }
         let end = args.offset.saturating_add(results.len());
+        let project = args
+            .project
+            .as_ref()
+            .or_else(|| (scope.names.len() == 1).then(|| &scope.names[0]));
         Ok(
-            json!({"project":project.name,"total":total,"nextOffset":(end<total).then_some(end),"hits":results}),
+            json!({"project":project,"projects":scope.names,"total":total,
+            "nextOffset":(end<total).then_some(end),"hits":results}),
         )
     }
 }
@@ -187,7 +230,7 @@ fn source_id(id: i64, source: &Source) -> String {
     format!("{id}:{}:{}", source.root, source.revision)
 }
 
-fn read(db: &Reader, project: &Project, args: Read) -> Result<Value> {
+fn read(db: &Reader, scope: &Scope, args: Read) -> Result<Value> {
     let limit = args.limit.unwrap_or(1600);
     if !(1..=MAX_CHARS).contains(&limit) || args.source_id.len() > 100 {
         return Err("请检查出处编号和读取长度。");
@@ -195,7 +238,8 @@ fn read(db: &Reader, project: &Project, args: Read) -> Result<Value> {
     let (id, _) = args.source_id.split_once(':').ok_or(STALE)?;
     let id = id.parse().map_err(|_| STALE)?;
     let source = db.source(id).map_err(|_| INDEX)?.ok_or(STALE)?;
-    if !project.roots.contains(&source.root) || source_id(id, &source) != args.source_id {
+    let names = scope.by_root.get(&source.root).ok_or(STALE)?;
+    if source_id(id, &source) != args.source_id {
         return Err(STALE);
     }
     let doc = db.document(source.text_id).map_err(|_| INDEX)?;
@@ -212,7 +256,7 @@ fn read(db: &Reader, project: &Project, args: Read) -> Result<Value> {
     let passage = search::passage(&doc, query.as_ref(), args.offset, limit)
         .map_err(|_| "请检查段落偏移量，或确认该位置之后还有相应关键词。")?;
     Ok(
-        json!({"project":project.name,"sourceId":args.source_id,"rootId":source.root,
+        json!({"project":(names.len()==1).then(|| &names[0]),"projects":names,"sourceId":args.source_id,"rootId":source.root,
         "relative":source.relative,"partial":source.partial || doc.partial,"passage":passage}),
     )
 }

@@ -141,14 +141,14 @@ fn fixture() -> tempfile::TempDir {
     project(path, "乙", &["二"]);
     save(path, 2, "记录.txt", Input::plain("电解液乙项目专用"));
     search::synchronize(path).unwrap();
-    projects::set_mcp_project(path, Some(2)).unwrap();
+    projects::set_mcp_projects(path, &[2]).unwrap();
     dir
 }
 
 #[test]
 fn stdio_search_read_and_resume_offline() {
     let dir = fixture();
-    projects::set_mcp_project(dir.path(), Some(1)).unwrap();
+    projects::set_mcp_projects(dir.path(), &[1]).unwrap();
     let mut c = Client::start(dir.path(), &["--project", "甲"]);
     let tools = c.rpc("tools/list", json!({}));
     let tools = tools["tools"].as_array().unwrap();
@@ -201,11 +201,11 @@ fn stdio_search_read_and_resume_offline() {
 fn scope_is_pinned_and_rechecked_on_every_read() {
     let dir = fixture();
     let mut c = Client::start(dir.path(), &[]);
-    projects::set_mcp_project(dir.path(), Some(1)).unwrap();
+    projects::set_mcp_projects(dir.path(), &[1]).unwrap();
     let mut other = Client::start(dir.path(), &["--project", "甲"]);
     let response = other.data("rabsou_search", json!({"query":"复测"}));
     let outside = &response["hits"][0]["sourceId"];
-    projects::set_mcp_project(dir.path(), Some(2)).unwrap();
+    projects::set_mcp_projects(dir.path(), &[2]).unwrap();
     projects::change(dir.path(), Change::Select(1)).unwrap();
     assert_eq!(
         c.tool("rabsou_read", json!({"sourceId":outside}))["isError"],
@@ -231,7 +231,7 @@ fn scope_is_pinned_and_rechecked_on_every_read() {
         c.data("rabsou_search", json!({"query":"电解液"}))["total"],
         0
     );
-    projects::set_mcp_project(dir.path(), Some(1)).unwrap();
+    projects::set_mcp_projects(dir.path(), &[1]).unwrap();
     let mut input = Input::plain("😀样本\n电解液复测\n条件说明");
     input.version += 1;
     save(dir.path(), 1, "报告.txt", input);
@@ -367,9 +367,12 @@ fn switch_denies_new_and_existing_clients_and_restricts_project() {
     wrong.finish();
     let hit = c.data("rabsou_search", json!({"query":"电解液"}));
     let id = &hit["hits"][0]["sourceId"];
-    assert!(projects::set_mcp_project(path, Some(99)).is_err());
-    assert_eq!(Reader::open(path).unwrap().mcp_project().unwrap(), Some(2));
-    projects::set_mcp_project(path, None).unwrap();
+    assert!(projects::set_mcp_projects(path, &[99]).is_err());
+    assert_eq!(
+        Reader::open(path).unwrap().mcp_projects().unwrap(),
+        [2].into()
+    );
+    projects::set_mcp_projects(path, &[]).unwrap();
     assert_eq!(c.rpc("tools/list", json!({}))["tools"], json!([]));
     assert_eq!(
         c.tool("rabsou_read", json!({"sourceId":id}))["isError"],
@@ -386,12 +389,73 @@ fn switch_denies_new_and_existing_clients_and_restricts_project() {
         true
     );
     off.finish();
-    projects::set_mcp_project(path, Some(1)).unwrap();
+    projects::set_mcp_projects(path, &[1]).unwrap();
     assert_eq!(
         c.tool("rabsou_search", json!({"query":"电解液"}))["isError"],
         true
     );
     projects::change(path, Change::Delete(1)).unwrap();
-    assert_eq!(Reader::open(path).unwrap().mcp_project().unwrap(), None);
+    assert!(
+        Reader::open(path)
+            .unwrap()
+            .mcp_projects()
+            .unwrap()
+            .is_empty()
+    );
+    c.finish();
+}
+
+#[test]
+fn multiple_projects_share_one_ranking_and_revoke_independently() {
+    let dir = fixture();
+    let path = dir.path();
+    project(path, "共享", &["一"]);
+    project(path, "未授权", &["二"]);
+    projects::set_mcp_projects(path, &[2, 1, 3, 3]).unwrap();
+    let mut c = Client::start(path, &[]);
+    let all = c.data("rabsou_search", json!({"query":"电解液"}));
+    assert_eq!(all["projects"], json!(["甲", "乙", "共享"]));
+    assert_eq!(all["total"], 3);
+    assert!(!all.to_string().contains("未授权"));
+    let shared = c.data("rabsou_search", json!({"query":"复测","project":"共享"}));
+    assert_eq!(shared["total"], 1);
+    assert_eq!(shared["hits"][0]["projects"], json!(["甲", "共享"]));
+    let shared_id = &shared["hits"][0]["sourceId"];
+    let second = c.data("rabsou_search", json!({"query":"电解液","project":"乙"}));
+    let id = &second["hits"][0]["sourceId"];
+    assert_eq!(second["total"], 1);
+    assert_eq!(
+        c.tool(
+            "rabsou_search",
+            json!({"query":"电解液","project":"未授权"})
+        )["isError"],
+        true
+    );
+    let mut single = Client::start(path, &["--project", "甲"]);
+    assert_eq!(
+        single.data("rabsou_search", json!({"query":"电解液"}))["total"],
+        2
+    );
+    assert_eq!(
+        single.tool("rabsou_read", json!({"sourceId":id}))["isError"],
+        true
+    );
+    single.finish();
+    projects::set_mcp_projects(path, &[1, 3, 4]).unwrap();
+    assert_eq!(
+        c.tool("rabsou_read", json!({"sourceId":id}))["isError"],
+        true
+    );
+    projects::change(path, Change::Delete(1)).unwrap();
+    assert_eq!(
+        Reader::open(path).unwrap().mcp_projects().unwrap(),
+        [3, 4].into()
+    );
+    let remaining = c.data("rabsou_read", json!({"sourceId":shared_id}));
+    assert_eq!(remaining["projects"], json!(["共享"]));
+    assert_eq!(
+        c.data("rabsou_search", json!({"query":"电解液"}))["total"],
+        2
+    );
     c.finish();
 }

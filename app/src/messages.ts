@@ -108,7 +108,7 @@ export const folderText = {
   projectName: '项目名称',
   nameExample: '如 年度报告',
   nameTaken: '项目名称已存在，请换一个名称',
-  manage: '切换或管理项目',
+  manage: '切换或管理项目', manageProjects: '管理项目', switchFailed: '切换项目失败，请重试。',
   projects: '项目',
   editProject: '编辑项目',
   deleteProject: '删除项目',
@@ -192,11 +192,12 @@ export const previewText = {
 }
 
 export const mcpText = {
-  enable: '开启 MCP', project: '允许读取的项目',
+  enable: '开启 MCP', project: '允许读取的项目', selected: (n: number) => '已选 ' + n + ' 个',
+  pick: '请选择至少一个项目，或关闭 MCP。',
   hint: '让本机 AI 客户端搜索已索引的材料，读取原文和出处。',
   empty: '请先创建项目，再开启 MCP。', missing: '未找到 MCP 程序，请安装完整的兔搜。',
   failed: '无法读取 MCP 设置，请重新打开设置。',
-  privacy: '客户端可读取该项目的全部索引正文，包括以后加入的资料。使用云端模型时，客户端可能将内容发给模型服务商。',
+  privacy: '客户端可读取所选项目的全部索引正文，包括后续加入的资料。取消授权在保存后生效，新增授权需重连。使用云端模型时，资料可能发给模型服务商。',
   connect: '接入客户端', codex: 'Codex 命令', json: '通用 JSON',
   terminal: '保存后，在终端运行以下命令，再重新连接 Codex。',
   powershell: '保存后，在 PowerShell 运行以下命令，再重新连接 Codex。',

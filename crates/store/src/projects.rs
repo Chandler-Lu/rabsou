@@ -31,16 +31,8 @@ pub struct Location {
 
 impl Reader {
     /// 授权随项目保存在本机索引库，旧库默认关闭，设置备份不携带授权。
-    pub fn mcp_project(&self) -> Result<Option<i64>> {
-        let value: Option<String> = self
-            .0
-            .query_row(
-                "SELECT value FROM meta WHERE key='mcp_project'",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(value.map(|v| v.parse()).transpose()?)
+    pub fn mcp_projects(&self) -> Result<BTreeSet<i64>> {
+        mcp_projects(&self.0)
     }
 
     pub fn projects(&self) -> Result<Projects> {
@@ -48,23 +40,42 @@ impl Reader {
     }
 }
 
-/// 在同一事务里检查项目是否仍然存在，再替换本机 MCP 的授权。
-pub fn set_mcp_project(dir: &Path, project: Option<i64>) -> Result<()> {
+fn mcp_projects(db: &Connection) -> Result<BTreeSet<i64>> {
+    // 旧版只存一个十进制编号。首次修改授权时在同一事务中迁移。
+    let value: String = db.query_row(
+        "SELECT COALESCE((SELECT value FROM meta WHERE key='mcp_projects'),
+                         (SELECT '[' || value || ']' FROM meta WHERE key='mcp_project'), '[]')",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&value)?)
+}
+
+fn save_mcp_projects(db: &Connection, ids: &BTreeSet<i64>) -> Result<()> {
+    db.execute("DELETE FROM meta WHERE key='mcp_project'", [])?;
+    db.execute(
+        "INSERT INTO meta(key,value) VALUES('mcp_projects',?1)
+         ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [serde_json::to_string(ids)?],
+    )?;
+    Ok(())
+}
+
+/// 在同一事务里检查所有项目，任一编号无效都保留原授权。
+pub fn set_mcp_projects(dir: &Path, projects: &[i64]) -> Result<()> {
     let mut db = connect(&dir.join("main.db"), false)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if let Some(id) = project {
+    let ids: BTreeSet<_> = projects.iter().copied().collect();
+    if !ids.is_empty() {
         let data = load(&tx)?;
-        ensure!(data.items.iter().any(|p| p.id == id), "找不到项目");
+        ensure!(
+            ids.is_subset(&data.items.iter().map(|p| p.id).collect()),
+            "找不到项目"
+        );
         // 旧版的默认项目是动态生成的，授权前须固定它的编号。
         data.persist(&tx)?;
-        tx.execute(
-            "INSERT INTO meta(key,value) VALUES('mcp_project',?1)
-             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            [id.to_string()],
-        )?;
-    } else {
-        tx.execute("DELETE FROM meta WHERE key='mcp_project'", [])?;
     }
+    save_mcp_projects(&tx, &ids)?;
     tx.commit()?;
     Ok(())
 }
@@ -338,10 +349,10 @@ pub fn change(dir: &Path, change: Change) -> Result<()> {
                 .position(|p| p.id == id)
                 .ok_or_else(|| anyhow::anyhow!("找不到项目"))?;
             removed = data.items.remove(index).roots;
-            tx.execute(
-                "DELETE FROM meta WHERE key='mcp_project' AND value=?1",
-                [id.to_string()],
-            )?;
+            let mut allowed = mcp_projects(&tx)?;
+            if allowed.remove(&id) {
+                save_mcp_projects(&tx, &allowed)?;
+            }
             if data.active == Some(id) {
                 data.active = data.items.first().map(|p| p.id);
             }
@@ -355,4 +366,26 @@ pub fn change(dir: &Path, change: Change) -> Result<()> {
     data.persist(&tx)?;
     tx.commit()?;
     Ok(())
+}
+
+#[test]
+fn single_mcp_grant_survives_upgrade_and_cannot_reappear_after_revocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    drop(crate::Writer::create(path).unwrap());
+    let db = connect(&path.join("main.db"), false).unwrap();
+    db.execute("INSERT INTO meta VALUES ('mcp_project', '7')", [])
+        .unwrap();
+    assert_eq!(mcp_projects(&db).unwrap(), [7].into());
+    set_mcp_projects(path, &[]).unwrap();
+    assert!(mcp_projects(&db).unwrap().is_empty());
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM meta WHERE key='mcp_project'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
 }

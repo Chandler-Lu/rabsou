@@ -35,7 +35,7 @@ header { display: grid; grid-template-columns: max-content minmax(0,1fr); align-
 .searchbox input::placeholder { color: #728481; }
 kbd { font: inherit; font-size: 12px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 5px; background: var(--mist); color: var(--muted); }
 .clear { font-size: 21px; width: 25px; }
-nav { grid-column: 2; color: var(--muted); gap: clamp(10px, 2.3vw, 21px); min-height: 28px; font-size: 13px; white-space: nowrap; }
+nav { position: relative; grid-column: 2; color: var(--muted); gap: clamp(10px, 2.3vw, 21px); min-height: 28px; font-size: 13px; white-space: nowrap; }
 nav label { gap: 6px; }
 .filter-toggle { display: flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 7px; color: var(--green); font-weight: 550; }
 .filter-toggle svg { width: 16px; }

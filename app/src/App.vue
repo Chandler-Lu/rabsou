@@ -13,6 +13,7 @@ import SettingsDialog from './SettingsDialog.vue'
 import AnswerDialog from './AnswerDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
+import ProjectMenu from './ProjectMenu.vue'
 import FilterDialog from './FilterDialog.vue'
 import { clearGroup, emptyFilters, type Filters } from './filters'
 import TextPreview from './TextPreview.vue'
@@ -276,11 +277,8 @@ onUnmounted(() => {
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
           {{ filterText.open }}<span v-if="labels.length">{{ labels.length }}</span>
         </button>
-        <button v-if="active" class="folder" :aria-label="f.manage + ' ' + active.name"
-          :title="active.name" aria-haspopup="dialog" @click="projects?.show('list')">
-          <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
-          <span>{{ active.name }}</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
+        <ProjectMenu v-if="active && status" :active="active" :projects="status.projects"
+          @manage="projects?.show('list')" @selected="input?.focus()" @failed="notice = $event" />
       </nav>
       <div v-if="previous || fallback" class="applied interpreted" role="status">
         <template v-if="previous">

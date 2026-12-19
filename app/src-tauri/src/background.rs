@@ -53,16 +53,16 @@ pub(super) struct Patch {
     shortcut: Option<String>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct McpEdit {
-    project_id: Option<i64>,
+    project_ids: Vec<i64>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct McpSettings {
-    project_id: Option<i64>,
+    project_ids: Vec<i64>,
     command: Option<String>,
 }
 
@@ -77,15 +77,15 @@ fn mcp_command() -> Option<String> {
 #[tauri::command]
 pub(super) fn get_mcp_settings(app: AppHandle) -> Result<McpSettings, &'static str> {
     let dir = super::data_dir(&app)?;
-    let project_id = if dir.join("main.db").is_file() {
+    let project_ids = if dir.join("main.db").is_file() {
         store::Reader::open(&dir)
-            .and_then(|db| db.mcp_project())
+            .and_then(|db| db.mcp_projects())
             .map_err(|_| "无法读取 MCP 授权")?
     } else {
-        None
+        Default::default()
     };
     Ok(McpSettings {
-        project_id,
+        project_ids: project_ids.into_iter().collect(),
         command: mcp_command(),
     })
 }
@@ -373,7 +373,7 @@ fn persist(
         save(dir, new)?;
     }
     if let Some(edit) = mcp
-        && store::projects::set_mcp_project(dir, edit.project_id).is_err()
+        && store::projects::set_mcp_projects(dir, &edit.project_ids).is_err()
     {
         if new != old {
             save(dir, old)?;
@@ -383,12 +383,16 @@ fn persist(
     Ok(())
 }
 
-fn apply_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str> {
+fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static str> {
     let dir = super::data_dir(&app)?;
     let state = app.state::<Mutex<Background>>();
     let mut state = state.lock().unwrap();
-    let mcp = patch.mcp;
-    if mcp.is_some_and(|edit| edit.project_id.is_some()) && mcp_command().is_none() {
+    let mcp = patch.mcp.take();
+    if mcp
+        .as_ref()
+        .is_some_and(|edit| !edit.project_ids.is_empty())
+        && mcp_command().is_none()
+    {
         return Err("未找到 MCP 程序，请重新安装完整的兔搜。");
     }
     let settings = state.settings.patched(patch);
@@ -529,15 +533,15 @@ mod tests {
         let path = dir.path();
         drop(store::Writer::create(path).unwrap());
         store::catalog::register(path, "sample", "disk", "reports", 1).unwrap();
-        let grant = || store::Reader::open(path).unwrap().mcp_project().unwrap();
-        assert_eq!(grant(), None);
+        let grant = || store::Reader::open(path).unwrap().mcp_projects().unwrap();
+        assert!(grant().is_empty());
         let old = Settings::default();
-        let patch: Patch =
-            serde_json::from_str(r#"{"background":true,"mcp":{"projectId":1}}"#).unwrap();
-        let edit = patch.mcp;
+        let mut patch: Patch =
+            serde_json::from_str(r#"{"background":true,"mcp":{"projectIds":[1]}}"#).unwrap();
+        let edit = patch.mcp.take();
         let new = old.patched(patch);
         persist(path, &old, &new, edit).unwrap();
-        assert_eq!(grant(), Some(1));
+        assert_eq!(grant(), [1].into());
         assert_eq!(read(path), new);
         assert!(new.import_patch(true).unwrap().mcp.is_none());
         assert!(
@@ -546,15 +550,23 @@ mod tests {
                 &new,
                 &old,
                 Some(McpEdit {
-                    project_id: Some(99)
+                    project_ids: vec![1, 99]
                 })
             )
             .is_err()
         );
         assert_eq!(read(path), new);
-        assert_eq!(grant(), Some(1));
-        persist(path, &new, &new, Some(McpEdit { project_id: None })).unwrap();
-        assert_eq!(grant(), None);
+        assert_eq!(grant(), [1].into());
+        persist(
+            path,
+            &new,
+            &new,
+            Some(McpEdit {
+                project_ids: vec![],
+            }),
+        )
+        .unwrap();
+        assert!(grant().is_empty());
     }
 
     #[test]
