@@ -1316,6 +1316,7 @@ dependencies = [
  "reqwest",
  "security-framework",
  "security-framework-sys",
+ "semver",
  "serde",
  "serde_json",
  "store",

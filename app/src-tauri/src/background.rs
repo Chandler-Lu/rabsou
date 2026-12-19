@@ -37,6 +37,7 @@ pub(super) struct Settings {
     tray_style: TrayStyle,
     hide_dock: bool,
     system_proxy: bool,
+    disable_update_checks: bool,
     shortcut: String,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     warning: Option<&'static str>,
@@ -50,6 +51,7 @@ pub(super) struct Patch {
     tray_style: Option<TrayStyle>,
     hide_dock: Option<bool>,
     system_proxy: Option<bool>,
+    disable_update_checks: Option<bool>,
     shortcut: Option<String>,
 }
 
@@ -132,6 +134,7 @@ impl Settings {
             mcp: None,
             background: Some(self.background),
             system_proxy: Some(self.system_proxy),
+            disable_update_checks: Some(self.disable_update_checks),
             tray_style: Some(self.tray_style),
             shortcut: same_platform.then(|| self.shortcut.clone()),
             hide_dock: (same_platform && cfg!(target_os = "macos")).then_some(self.hide_dock),
@@ -146,6 +149,9 @@ impl Settings {
         Self {
             background: patch.background.unwrap_or(self.background),
             system_proxy: patch.system_proxy.unwrap_or(self.system_proxy),
+            disable_update_checks: patch
+                .disable_update_checks
+                .unwrap_or(self.disable_update_checks),
             tray_style: patch.tray_style.unwrap_or(self.tray_style),
             hide_dock: patch.hide_dock.unwrap_or(self.hide_dock),
             shortcut: patch.shortcut.unwrap_or_else(|| self.shortcut.clone()),
@@ -352,6 +358,18 @@ pub(super) fn get_settings(state: State<'_, Mutex<Background>>) -> Settings {
 }
 
 #[tauri::command]
+pub(super) async fn check_update(
+    state: State<'_, Mutex<Background>>,
+) -> Result<egress::update::Update, &'static str> {
+    if state.lock().unwrap().settings.disable_update_checks {
+        return Err("已关闭更新检查");
+    }
+    tauri::async_runtime::spawn_blocking(|| egress::update::check(env!("CARGO_PKG_VERSION")))
+        .await
+        .map_err(|_| "检查更新失败")?
+}
+
+#[tauri::command]
 pub(super) fn set_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str> {
     let (tx, rx) = mpsc::sync_channel(1);
     let handle = app.clone();
@@ -457,7 +475,7 @@ mod tests {
     fn old_settings_and_partial_edits_preserve_shortcut() {
         let old: Settings =
             serde_json::from_str(r#"{"background":true,"shortcut":"Alt+Space"}"#).unwrap();
-        assert!(!old.hide_dock && !old.system_proxy);
+        assert!(!old.hide_dock && !old.system_proxy && !old.disable_update_checks);
         assert_eq!(old.tray_style, TrayStyle::Color);
         let next = old.patched(
             serde_json::from_str(
@@ -508,6 +526,7 @@ mod tests {
         let source = Settings {
             background: true,
             system_proxy: true,
+            disable_update_checks: true,
             tray_style: TrayStyle::Monochrome,
             shortcut: "Alt+K".into(),
             ..Default::default()
@@ -517,7 +536,7 @@ mod tests {
         assert!(portable.hide_dock && portable.background && portable.system_proxy);
         assert_eq!(portable.tray_style, TrayStyle::Monochrome);
         let same = local.patched(source.import_patch(true).unwrap());
-        assert!(same.system_proxy);
+        assert!(same.system_proxy && same.disable_update_checks);
         assert_eq!(same.shortcut, source.shortcut);
         assert_eq!(same.hide_dock, !cfg!(target_os = "macos"));
         let invalid = Settings {
@@ -576,6 +595,7 @@ mod tests {
         let settings = Settings {
             background: true,
             system_proxy: true,
+            disable_update_checks: true,
             tray_style: TrayStyle::Monochrome,
             hide_dock: true,
             shortcut: "Alt+Space".into(),

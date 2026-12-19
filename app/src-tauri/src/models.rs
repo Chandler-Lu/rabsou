@@ -114,42 +114,7 @@ pub async fn install_model(
     result.map_err(|_| "模型传输意外停止，请重试")?
 }
 
-/// 只向系统浏览器交付固定的模型发布页，界面不能指定 URL。
 #[tauri::command]
 pub fn open_model_page() -> Result<()> {
-    #[cfg(target_os = "macos")]
-    {
-        use objc2_app_kit::NSWorkspace;
-        use objc2_foundation::{NSString, NSURL};
-        let page = NSString::from_str(egress::download::RELEASE_PAGE);
-        if NSURL::URLWithString(&page)
-            .is_some_and(|url| NSWorkspace::sharedWorkspace().openURL(&url))
-        {
-            return Ok(());
-        }
-    }
-    #[cfg(target_os = "windows")]
-    {
-        use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-        use windows::core::{PCWSTR, w};
-        let page: Vec<u16> = egress::download::RELEASE_PAGE
-            .encode_utf16()
-            .chain([0])
-            .collect();
-        // 页地址在调用期间有效，操作和参数均由程序固定。
-        let result = unsafe {
-            ShellExecuteW(
-                None,
-                w!("open"),
-                PCWSTR(page.as_ptr()),
-                PCWSTR::null(),
-                PCWSTR::null(),
-                SW_SHOWNORMAL,
-            )
-        };
-        if result.0 as isize > 32 {
-            return Ok(());
-        }
-    }
-    Err("无法打开模型下载页面，请检查默认浏览器")
+    super::pages::open(egress::download::RELEASE_PAGE)
 }

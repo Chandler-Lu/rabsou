@@ -5,6 +5,7 @@ mod answers;
 mod background;
 mod backup;
 mod models;
+mod pages;
 mod privacy;
 use rabsou::{SearchEvent, SearchRequest, Session, Snippet, Status};
 use std::{
@@ -657,6 +658,8 @@ fn main() -> std::process::ExitCode {
         .setup(background::setup)
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            pages::open_project_page,
+            background::check_update,
             models::open_model_page,
             models::ocr_models,
             models::set_ocr_model,

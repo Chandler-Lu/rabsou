@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import AboutSection from './AboutSection.vue'
 import BackupDialog from './BackupDialog.vue'
 import ModelDialog from './ModelDialog.vue'
 import icon from '../src-tauri/icons/icon.svg'
@@ -13,6 +14,7 @@ const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'], 
 const dialog = ref<HTMLDialogElement>()
 const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
+const shown = ref(false)
 const backup = ref<InstanceType<typeof BackupDialog>>()
 const success = ref('')
 
@@ -26,7 +28,8 @@ async function completed(text: string, imported: boolean) {
   }
 }
 const message = ref('')
-const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false })
+const checksDisabled = ref(false)
+const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
 const mac = navigator.platform.includes('Mac')
 const mcp = ref<McpSettings>()
 const mcpProjects = ref<number[]>([])
@@ -60,10 +63,12 @@ const display = (s: string) => mac ? s.replace('Meta', 'âŒ˜').replace('Alt', 'âŒ
 
 async function load() {
   const value = await backend.settings()
+  checksDisabled.value = value.disableUpdateChecks ?? false
   draft.value = {
     background: value.background, shortcut: value.shortcut,
     trayStyle: value.trayStyle ?? 'color', hideDock: value.hideDock ?? false,
     systemProxy: value.systemProxy ?? false,
+    disableUpdateChecks: checksDisabled.value,
   }
   return value.warning
 }
@@ -81,6 +86,7 @@ async function show() {
   try {
     message.value = await load() ?? ''
     await loadMcp()
+    shown.value = true
     dialog.value?.showModal()
   } catch { emit('warning', t.readFailed) }
 }
@@ -119,7 +125,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
 </script>
 
 <template>
-  <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading">
+  <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading" @close="shown = false">
     <div class="heading"><h2 id="settings-heading">{{ t.title }}</h2></div>
     <div class="scroll">
       <div class="stack">
@@ -152,8 +158,10 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
         <!-- <p>{{ t.hint }}</p> -->
       </div>
       <div class="stack divider">
-        <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" aria-describedby="proxy-hint" /></label>
-        <!-- <p id="proxy-hint">{{ t.proxyHint }}</p> -->
+        <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" /></label>
+        <label class="line switch updates">{{ t.allowUpdates }}
+          <input type="checkbox" v-model="draft.disableUpdateChecks" :true-value="false" :false-value="true" />
+        </label>
       </div>
       <div class="stack divider mcp">
         <label class="line switch">{{ m.enable }}
@@ -215,6 +223,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
           <button class="link export" @click="backup?.show(true)">{{ t.export }}</button>
         </div>
       </div>
+      <AboutSection v-if="shown" :disabled="draft.disableUpdateChecks" :pending-enable="checksDisabled" />
     </div>
     <p v-if="success" role="status">{{ success }}</p>
     <p v-if="message" role="alert">{{ message }}</p>

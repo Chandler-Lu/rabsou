@@ -205,14 +205,24 @@ export const mcpText = {
   copy: '复制', copied: '已复制', copyFailed: '请选中上方文字手动复制。',
 }
 
+export const aboutText = {
+  author: '作者', project: '开源项目', source: 'GitHub 源码', illustration: '小兔和小猫一起看书',
+  check: '检查更新', checking: '正在检查…', current: '已是最新版本。',
+  available: (tag: string) => '发现新版本 ' + tag, latest: '查看新版发布页',
+  unpublished: '暂未找到正式发布的版本。', releases: '查看发布页',
+  failed: '检查失败，请稍后重试。', openFailed: '无法打开网页，请检查默认浏览器。',
+  disabled: '更新检查已关闭。', saveFirst: '保存设置后即可检查更新。',
+}
+
 export const settingsText = {
+  allowUpdates: '允许手动检查更新',
   backup: '设置备份', import: '导入设置', export: '导出设置',
   title: '设置', background: '关闭窗口后在后台运行', shortcut: '全局唤出快捷键',
   tray: '后台继续更新索引，可从托盘打开或退出兔搜。',
   menu: '开启后台运行或隐藏 Dock 图标后，菜单栏会显示兔搜。',
   hideDock: '隐藏 Dock 图标', menuIcon: '菜单栏图标', trayIcon: '托盘图标',
   color: '彩色', monochrome: '黑白',
-  proxy: '使用系统代理', proxyHint: '保存后，外发 API 和模型下载将跟随系统代理设置。本机地址始终直连。',
+  proxy: '使用系统代理', proxyHint: '保存后，外发 API、模型下载和更新检查将跟随系统代理设置。本机地址始终直连。',
   prompt: '点击并按下组合键', clear: '清除', invalid: '请搭配 Ctrl、Alt 或系统键使用字母、数字或空格。',
   hint: '兔搜运行时，按下组合键即可回到搜索框。',
   readFailed: '无法读取设置', saveFailed: '无法保存设置', saved: '设置已保存',

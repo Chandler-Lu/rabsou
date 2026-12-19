@@ -1611,3 +1611,67 @@ window.checkExpansion = async () => {
     return { searches: queries.map(q => q.text), checks, undo: true }
   } finally { core.invoke = original }
 }
+
+// 只模拟主进程消息，检查版本提示和默认浏览器的目标地址。
+window.checkUpdates = async (keep = false) => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const opened = []
+  let checks = 0, finish
+  let settings = await original('get_settings')
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_settings') return settings
+    if (cmd === 'set_settings') return settings = args.patch
+    if (cmd === 'get_mcp_settings') return { projectIds: [], command: 'rabsou-mcp' }
+    if (cmd === 'open_project_page') { opened.push(args.url); return }
+    if (cmd === 'check_update') {
+      checks++
+      if (args !== undefined) throw Error('检查更新携带了本机数据')
+      if (checks === 1) return new Promise(resolve => { finish = resolve })
+      if (checks === 2) return { status: 'unpublished' }
+      if (checks === 3) throw Error('模拟断网')
+      return { status: 'available', tag: 'v0.10' }
+    }
+    return original(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    const button = '.check-update'
+    const toggle = '.updates input'
+    const notice = '.about .notice'
+    if (checks || opened.length || !el(toggle).checked) throw Error('打开设置时发生联网或开关默认值错误')
+    await el('.about img').decode()
+    await click('.about a')
+    await click('.about .details div:last-child a')
+    await click(toggle)
+    await click('.settings .primary')
+    await click('.show-settings')
+    if (el(toggle).checked || !el(button).disabled) throw Error('关闭更新检查后仍可检查')
+    await click(toggle)
+    await click('.settings .primary')
+    await click('.show-settings')
+    await click(button)
+    await click(button)
+    if (checks !== 1 || !el(button).disabled) throw Error('重复检查更新')
+    finish({ status: 'current' })
+    await nextFrame()
+    for (const text of ['已是最新版本', '暂未找到', '检查失败', '发现新版本 v0.10']) {
+      if (!el(notice)?.textContent.includes(text) || el(button).disabled) throw Error('缺少更新提示 ' + text)
+      if (text === '检查失败') await click(notice + ' a')
+      if (checks < 4) await click(button)
+    }
+    checkInsets('.settings')
+    if (opened.length !== 3) throw Error('自动打开了网页')
+    await click(notice + ' a')
+    const repo = 'https://github.com/Chandler-Lu/rabsou'
+    if (opened.join() !== ['https://www.yeslu.cn/', repo, repo + '/releases', repo + '/releases/latest'].join()) {
+      throw Error('网页地址错误')
+    }
+    return { checks, opened, disabled: true }
+  } finally {
+    if (!keep) el('.settings').close()
+    core.invoke = original
+  }
+}

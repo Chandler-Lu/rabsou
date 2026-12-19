@@ -9,6 +9,7 @@ pub mod download;
 pub mod recognition;
 mod send;
 mod service;
+pub mod update;
 pub use consent::{Confirmations, Notice};
 pub use send::{Body, Item, Payload, Purpose, Response, send};
 use serde::{Deserialize, Serialize};

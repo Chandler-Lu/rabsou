@@ -13,8 +13,10 @@ export type ProjectEdit =
   | { action: 'resolve', project: number, path: string, replacement: string | null }
   | { action: 'detach', project: number, root: number }
 export type McpSettings = { projectIds: number[], command: string | null }
+export type ReleaseCheck = { status: 'available', tag: string } | { status: 'current' | 'unpublished' }
 export type Settings = {
-  background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean, warning?: string
+  background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean,
+  disableUpdateChecks: boolean, warning?: string
 }
 export type BackupPreview = {
   platform: 'macos' | 'windows', samePlatform: boolean, keys: number, global: Mode,
@@ -150,6 +152,8 @@ function core() {
 }
 
 export const backend = {
+  openProjectPage: (url: string) => core().invoke<void>('open_project_page', { url }),
+  checkUpdate: () => core().invoke<ReleaseCheck>('check_update'),
   openModelPage: () => core().invoke<void>('open_model_page'),
   models: () => core().invoke<Models>('ocr_models'),
   setModel: (preferences: ModelPreferences) => core().invoke<void>('set_ocr_model', { preferences }),
