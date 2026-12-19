@@ -191,6 +191,19 @@ export const previewText = {
   offline: '离线预览', line: (n: string) => `第 ${n} 行`, match: '正文命中',
 }
 
+export const mcpText = {
+  enable: '开启 MCP', project: '允许读取的项目',
+  hint: '让本机 AI 客户端搜索已索引的材料，读取原文和出处。',
+  empty: '请先创建项目，再开启 MCP。', missing: '未找到 MCP 程序，请安装完整的兔搜。',
+  failed: '无法读取 MCP 设置，请重新打开设置。',
+  privacy: '客户端可读取该项目的全部索引正文，包括以后加入的资料。使用云端模型时，客户端可能将内容发给模型服务商。',
+  connect: '接入客户端', codex: 'Codex 命令', json: '通用 JSON',
+  terminal: '保存后，在终端运行以下命令，再重新连接 Codex。',
+  powershell: '保存后，在 PowerShell 运行以下命令，再重新连接 Codex。',
+  config: '保存后，将以下配置合并到客户端的 MCP 配置中，再重新连接。',
+  copy: '复制', copied: '已复制', copyFailed: '请选中上方文字手动复制。',
+}
+
 export const settingsText = {
   backup: '设置备份', import: '导入设置', export: '导出设置',
   title: '设置', background: '关闭窗口后在后台运行', shortcut: '全局唤出快捷键',

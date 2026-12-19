@@ -87,7 +87,7 @@ fn dispatch(req: Value, phase: &mut Phase, library: &Library) -> Option<Value> {
         }
         "ping" => json!({}),
         _ if *phase != Phase::Ready => return Some(error(id, -32002, "请先完成初始化")),
-        "tools/list" => tools::list(),
+        "tools/list" => library.tools(),
         "tools/call" => {
             let Some(name @ ("rabsou_search" | "rabsou_read")) = params["name"].as_str() else {
                 return invalid();

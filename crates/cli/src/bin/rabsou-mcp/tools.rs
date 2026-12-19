@@ -12,7 +12,7 @@ const MAX_QUERY: usize = 512;
 const MAX_FILES: usize = 20;
 const MAX_CHARS: usize = 4000;
 
-pub fn list() -> Value {
+fn list() -> Value {
     let hints = json!({"readOnlyHint":true,"destructiveHint":false,"openWorldHint":false});
     json!({"tools":[
         {
@@ -70,31 +70,46 @@ type Result<T> = std::result::Result<T, &'static str>;
 
 impl Library {
     pub fn open(dir: PathBuf, name: Option<String>) -> Self {
-        let project = Reader::open(&dir)
-            .and_then(|db| db.projects())
-            .ok()
-            .and_then(|projects| {
-                let selected = match name {
-                    Some(name) => projects.items.iter().find(|p| p.name == name),
-                    None => projects.current(),
-                }?;
-                Some((selected.id, selected.name.clone()))
-            });
+        let project = Reader::open(&dir).ok().and_then(|db| {
+            let id = db.mcp_project().ok()??;
+            let selected = db.projects().ok()?.items.into_iter().find(|p| p.id == id)?;
+            if name.is_some_and(|value| value != selected.name) {
+                return None;
+            }
+            Some((id, selected.name))
+        });
         Self { dir, project }
     }
 
-    pub fn call(&self, name: &str, args: Value) -> Result<Value> {
-        let Some((id, name_at_start)) = &self.project else {
-            return Err("启动时未找到项目。请核对数据目录和项目名，完成索引后重启 MCP。");
+    fn authorized(&self) -> Result<Reader> {
+        let Some((id, _)) = &self.project else {
+            return Err("请在兔搜设置中开启 MCP，核对授权项目后重新连接。");
         };
         let db = Reader::open(&self.dir).map_err(|_| INDEX)?;
+        if db.mcp_project().map_err(|_| INDEX)? != Some(*id) {
+            return Err("MCP 已关闭或授权项目已变更，请核对设置后重新连接。");
+        }
+        Ok(db)
+    }
+
+    pub fn tools(&self) -> Value {
+        if self.authorized().is_ok() {
+            list()
+        } else {
+            json!({"tools":[]})
+        }
+    }
+
+    pub fn call(&self, name: &str, args: Value) -> Result<Value> {
+        let db = self.authorized()?;
+        let (id, name_at_start) = self.project.as_ref().ok_or(STALE)?;
         let projects = db.projects().map_err(|_| INDEX)?;
         let project = projects
             .items
             .iter()
             .find(|p| p.id == *id && p.name == *name_at_start)
             .ok_or("项目已删除或更名，请核对项目并重启 MCP。")?;
-        match name {
+        let result = match name {
             "rabsou_search" => self.search(
                 db,
                 project,
@@ -106,7 +121,10 @@ impl Library {
                 serde_json::from_value(args).map_err(|_| "请检查读取参数。")?,
             ),
             _ => Err("未知工具"),
-        }
+        }?;
+        // 查询可能耗时较长，返回资料前用新的读事务复核开关。
+        self.authorized()?;
+        Ok(result)
     }
 
     fn search(&self, db: Reader, project: &Project, args: Search) -> Result<Value> {

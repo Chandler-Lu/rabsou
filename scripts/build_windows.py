@@ -55,11 +55,13 @@ def main():
     static = source.parent / "static"
     static.mkdir(parents=True, exist_ok=True)
     shutil.copy(unwind, static)
-    run("cargo", "rustc", "--release", "--locked", "--target", TARGET, "--bin", "rabsou",
-        "--features", "tauri/custom-protocol", "-p", "rabsou", "--", "-L", f"native={static.resolve()}")
-    imports = subprocess.check_output([prefix + "objdump", "-p", source / "rabsou.exe"])
-    if b"libunwind.dll" in imports.lower():
-        raise ValueError("未能静态链接 Windows 展开库")
+    for package, binary in (("rabsou", "rabsou"), ("rabsou-cli", "rabsou-mcp")):
+        features = ["--features", "tauri/custom-protocol"] if package == "rabsou" else []
+        run("cargo", "rustc", "--release", "--locked", "--target", TARGET, "--bin", binary,
+            *features, "-p", package, "--", "-L", f"native={static.resolve()}")
+        imports = subprocess.check_output([prefix + "objdump", "-p", source / f"{binary}.exe"])
+        if b"libunwind.dll" in imports.lower():
+            raise ValueError(f"{binary} 未能静态链接 Windows 展开库")
 
     output = BUNDLE / "windows"
     output.mkdir(parents=True, exist_ok=True)
@@ -68,6 +70,7 @@ def main():
         payload = Path(stage) / "RabSou"
         payload.mkdir()
         copy_x64(source / "rabsou.exe", payload)
+        copy_x64(source / "rabsou-mcp.exe", payload)
         copy_x64(source / "WebView2Loader.dll", payload)
         copy_x64(library, payload)
         for name in ("onnxruntime.dll", "onnxruntime_providers_shared.dll"):

@@ -12,6 +12,7 @@ export type ProjectEdit =
   | { action: 'select' | 'delete', id: number }
   | { action: 'resolve', project: number, path: string, replacement: string | null }
   | { action: 'detach', project: number, root: number }
+export type McpSettings = { projectId: number | null, command: string | null }
 export type Settings = {
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean, warning?: string
 }
@@ -195,7 +196,8 @@ export const backend = {
     core().invoke<{ missing: number, restart: boolean }>('import_settings', { includeProjects }),
   cancelBackup: () => core().invoke<void>('cancel_backup'),
   settings: () => core().invoke<Settings>('get_settings'),
-  saveSettings: (patch: Settings) => core().invoke<Settings>('set_settings', { patch }),
+  mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
+  saveSettings: (patch: Settings & { mcp?: Pick<McpSettings, 'projectId'> }) => core().invoke<Settings>('set_settings', { patch }),
   catalog: (generation: number, failed: boolean, start: number) =>
     core().invoke<CatalogItem[]>('list_files', { generation, failed, start }),
   retryUnindexed: (generation: number) => core().invoke<void>('retry_unindexed', { generation }),

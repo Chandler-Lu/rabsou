@@ -44,8 +44,8 @@ class SigningTest(unittest.TestCase):
             run.return_value.returncode = 0
             mac.sign_bundle(app, IDENTITY)
         calls = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(len(calls), 6)
-        for i, name in enumerate(("libpdfium.dylib", "libonnxruntime.dylib", "RabSou.app")):
+        self.assertEqual(len(calls), 8)
+        for i, name in enumerate(("libpdfium.dylib", "libonnxruntime.dylib", "rabsou-mcp", "RabSou.app")):
             sign, verify = calls[2 * i:2 * i + 2]
             self.assertEqual(sign[-1].name, name)
             self.assertEqual(sign[-1], verify[-1])
@@ -53,7 +53,7 @@ class SigningTest(unittest.TestCase):
             self.assertIn("--timestamp=none", sign)
             self.assertIn("--strict", verify)
             self.assertIn(f'=certificate leaf = H"{IDENTITY}"', verify)
-            self.assertEqual("--deep" in verify, i == 2)
+            self.assertEqual("--deep" in verify, i == 3)
 
     def test_early_failure_keeps_outer_app_unsigned(self):
         for failure in (1, 2):

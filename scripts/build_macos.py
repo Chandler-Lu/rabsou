@@ -36,9 +36,10 @@ def signing_identity():
 
 
 def sign_bundle(package, identity):
-    """先签内嵌动态库，再签应用。只用于本机构建，不联系时间戳服务器。"""
+    """先签内嵌动态库和 MCP 程序，再签应用。只用于本机构建，不联系时间戳服务器。"""
     resources = package / "Contents/Resources"
-    for item in (resources / "libpdfium.dylib", resources / "libonnxruntime.dylib", package):
+    for item in (resources / "libpdfium.dylib", resources / "libonnxruntime.dylib",
+                 package / "Contents/MacOS/rabsou-mcp", package):
         signed = subprocess.run(
             ["codesign", "--force", "--timestamp=none", "--sign", identity, item],
             capture_output=True,
@@ -52,7 +53,7 @@ def sign_bundle(package, identity):
             verify.extend(["-R", f'=certificate leaf = H"{identity}"'])
         if subprocess.run([*verify, item], capture_output=True).returncode:
             raise RuntimeError(f"{item.name} 未通过签名和证书校验")
-    print("已验证临时签名" if identity == "-" else "已验证应用及两份动态库的指定证书签名")
+    print("已验证临时签名" if identity == "-" else "已验证应用、MCP 程序及两份动态库的指定证书签名")
 
 
 def compact_library(source, resources):
@@ -111,6 +112,7 @@ def main():
         (contents / "MacOS").mkdir(parents=True)
         resources.mkdir()
         shutil.copy(source / binary, contents / "MacOS" / binary)
+        shutil.copy(source / "rabsou-mcp", contents / "MacOS" / "rabsou-mcp")
         shutil.copy("app/src-tauri/icons/icon.icns", resources)
         copy_licenses(resources, licenses, runtime)
         compact_library(library, resources)

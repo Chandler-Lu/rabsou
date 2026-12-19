@@ -45,11 +45,49 @@ pub(super) struct Settings {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Patch {
+    mcp: Option<McpEdit>,
     background: Option<bool>,
     tray_style: Option<TrayStyle>,
     hide_dock: Option<bool>,
     system_proxy: Option<bool>,
     shortcut: Option<String>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct McpEdit {
+    project_id: Option<i64>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct McpSettings {
+    project_id: Option<i64>,
+    command: Option<String>,
+}
+
+fn mcp_command() -> Option<String> {
+    let path = std::env::current_exe()
+        .ok()?
+        .with_file_name(format!("rabsou-mcp{}", std::env::consts::EXE_SUFFIX));
+    path.is_file()
+        .then(|| path.into_os_string().into_string().ok())?
+}
+
+#[tauri::command]
+pub(super) fn get_mcp_settings(app: AppHandle) -> Result<McpSettings, &'static str> {
+    let dir = super::data_dir(&app)?;
+    let project_id = if dir.join("main.db").is_file() {
+        store::Reader::open(&dir)
+            .and_then(|db| db.mcp_project())
+            .map_err(|_| "无法读取 MCP 授权")?
+    } else {
+        None
+    };
+    Ok(McpSettings {
+        project_id,
+        command: mcp_command(),
+    })
 }
 
 fn shortcut(value: &str) -> Result<Option<HotKey>, &'static str> {
@@ -91,6 +129,7 @@ impl Settings {
             shortcut(&self.shortcut)?;
         }
         Ok(Patch {
+            mcp: None,
             background: Some(self.background),
             system_proxy: Some(self.system_proxy),
             tray_style: Some(self.tray_style),
@@ -323,10 +362,35 @@ pub(super) fn set_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'s
     rx.recv().map_err(|_| SAVE)?
 }
 
+// MCP 授权保存在项目库中。仅切换 MCP 时无需改写桌面偏好。
+fn persist(
+    dir: &Path,
+    old: &Settings,
+    new: &Settings,
+    mcp: Option<McpEdit>,
+) -> Result<(), &'static str> {
+    if new != old {
+        save(dir, new)?;
+    }
+    if let Some(edit) = mcp
+        && store::projects::set_mcp_project(dir, edit.project_id).is_err()
+    {
+        if new != old {
+            save(dir, old)?;
+        }
+        return Err("无法保存 MCP 授权，请检查项目和索引库权限。");
+    }
+    Ok(())
+}
+
 fn apply_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str> {
     let dir = super::data_dir(&app)?;
     let state = app.state::<Mutex<Background>>();
     let mut state = state.lock().unwrap();
+    let mcp = patch.mcp;
+    if mcp.is_some_and(|edit| edit.project_id.is_some()) && mcp_command().is_none() {
+        return Err("未找到 MCP 程序，请重新安装完整的兔搜。");
+    }
     let settings = state.settings.patched(patch);
     let key = shortcut(&settings.shortcut)?;
     let changed = key != state.key;
@@ -334,7 +398,8 @@ fn apply_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str
     if changed && let Some(k) = key {
         register(k)?;
     }
-    let result = apply_icons(&app, &state.settings, &settings).and_then(|()| save(&dir, &settings));
+    let result = apply_icons(&app, &state.settings, &settings)
+        .and_then(|()| persist(&dir, &state.settings, &settings, mcp));
     if let Err(error) = result {
         if changed {
             unregister(key);
@@ -456,6 +521,40 @@ mod tests {
             ..Default::default()
         };
         assert!(invalid.import_patch(false).is_ok() && invalid.import_patch(true).is_err());
+    }
+
+    #[test]
+    fn mcp_grant_is_local_and_failed_edits_restore_desktop_preferences() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        drop(store::Writer::create(path).unwrap());
+        store::catalog::register(path, "sample", "disk", "reports", 1).unwrap();
+        let grant = || store::Reader::open(path).unwrap().mcp_project().unwrap();
+        assert_eq!(grant(), None);
+        let old = Settings::default();
+        let patch: Patch =
+            serde_json::from_str(r#"{"background":true,"mcp":{"projectId":1}}"#).unwrap();
+        let edit = patch.mcp;
+        let new = old.patched(patch);
+        persist(path, &old, &new, edit).unwrap();
+        assert_eq!(grant(), Some(1));
+        assert_eq!(read(path), new);
+        assert!(new.import_patch(true).unwrap().mcp.is_none());
+        assert!(
+            persist(
+                path,
+                &new,
+                &old,
+                Some(McpEdit {
+                    project_id: Some(99)
+                })
+            )
+            .is_err()
+        );
+        assert_eq!(read(path), new);
+        assert_eq!(grant(), Some(1));
+        persist(path, &new, &new, Some(McpEdit { project_id: None })).unwrap();
+        assert_eq!(grant(), None);
     }
 
     #[test]

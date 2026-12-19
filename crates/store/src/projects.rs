@@ -30,9 +30,43 @@ pub struct Location {
 }
 
 impl Reader {
+    /// 授权随项目保存在本机索引库，旧库默认关闭，设置备份不携带授权。
+    pub fn mcp_project(&self) -> Result<Option<i64>> {
+        let value: Option<String> = self
+            .0
+            .query_row(
+                "SELECT value FROM meta WHERE key='mcp_project'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value.map(|v| v.parse()).transpose()?)
+    }
+
     pub fn projects(&self) -> Result<Projects> {
         load(&self.0)
     }
+}
+
+/// 在同一事务里检查项目是否仍然存在，再替换本机 MCP 的授权。
+pub fn set_mcp_project(dir: &Path, project: Option<i64>) -> Result<()> {
+    let mut db = connect(&dir.join("main.db"), false)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(id) = project {
+        let data = load(&tx)?;
+        ensure!(data.items.iter().any(|p| p.id == id), "找不到项目");
+        // 旧版的默认项目是动态生成的，授权前须固定它的编号。
+        data.persist(&tx)?;
+        tx.execute(
+            "INSERT INTO meta(key,value) VALUES('mcp_project',?1)
+             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [id.to_string()],
+        )?;
+    } else {
+        tx.execute("DELETE FROM meta WHERE key='mcp_project'", [])?;
+    }
+    tx.commit()?;
+    Ok(())
 }
 
 impl Projects {
@@ -304,6 +338,10 @@ pub fn change(dir: &Path, change: Change) -> Result<()> {
                 .position(|p| p.id == id)
                 .ok_or_else(|| anyhow::anyhow!("找不到项目"))?;
             removed = data.items.remove(index).roots;
+            tx.execute(
+                "DELETE FROM meta WHERE key='mcp_project' AND value=?1",
+                [id.to_string()],
+            )?;
             if data.active == Some(id) {
                 data.active = data.items.first().map(|p| p.id);
             }

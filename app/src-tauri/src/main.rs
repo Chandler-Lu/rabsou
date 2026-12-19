@@ -683,6 +683,7 @@ fn main() -> std::process::ExitCode {
             backup::cancel_backup,
             backup::import_settings,
             background::get_settings,
+            background::get_mcp_settings,
             background::set_settings,
             choose_folders,
             change_project,

@@ -455,5 +455,5 @@ onUnmounted(() => {
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />
   <AnswerDialog v-if="status" ref="answers" :status="status" :query-id="issued" :pending="pending" :matched="hits.length > 0"
     @settings="privacy?.show('chat')" />
-  <SettingsDialog ref="settings" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
+  <SettingsDialog ref="settings" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

@@ -3,10 +3,12 @@
 import BackupDialog from './BackupDialog.vue'
 import ModelDialog from './ModelDialog.vue'
 import icon from '../src-tauri/icons/icon.svg'
-import { onMounted, ref } from 'vue'
-import { backend, type Settings } from './backend'
-import { folderText as f, settingsText as t, privacyText, modelText } from './messages'
+import { computed, onMounted, ref, watch } from 'vue'
+import { mcpConfig, mcpPatch } from './mcp'
+import { backend, type McpSettings, type Project, type Settings } from './backend'
+import { folderText as f, settingsText as t, mcpText as m, privacyText, modelText } from './messages'
 
+const props = defineProps<{ projects: Project[], activeId: number | null }>()
 const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'], imported: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const models = ref<InstanceType<typeof ModelDialog>>()
@@ -20,12 +22,43 @@ async function completed(text: string, imported: boolean) {
   if (imported) {
     emit('imported')
     emit('warning', '')
-    try { message.value = await load() ?? '' } catch { message.value = t.readFailed }
+    try { message.value = await load() ?? ''; await loadMcp() } catch { message.value = t.readFailed }
   }
 }
 const message = ref('')
 const draft = ref<Settings>({ background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false })
 const mac = navigator.platform.includes('Mac')
+const mcp = ref<McpSettings>()
+const mcpProject = ref<number | null>(null)
+const asJson = ref(false)
+const copyMessage = ref('')
+const windows = navigator.platform.startsWith('Win')
+const selected = computed(() => props.projects.find(p => p.id === mcpProject.value))
+const enabled = computed({
+  get: () => mcpProject.value !== null,
+  set: (on: boolean) => {
+    mcpProject.value = on ? props.activeId ?? props.projects[0]?.id ?? null : null
+  },
+})
+const config = computed(() => mcp.value?.command && selected.value
+  ? mcpConfig(mcp.value.command, selected.value.name, asJson.value, windows) : '')
+watch(config, () => { copyMessage.value = '' })
+
+async function copyConfig() {
+  const text = config.value
+  try {
+    await navigator.clipboard.writeText(text)
+    if (config.value === text) copyMessage.value = m.copied
+  } catch { copyMessage.value = m.copyFailed }
+}
+
+async function loadMcp() {
+  mcp.value = await backend.mcpSettings().catch(() => undefined)
+  mcpProject.value = mcp.value?.projectId ?? null
+  asJson.value = false
+  copyMessage.value = ''
+}
+
 const display = (s: string) => mac ? s.replace('Meta', '⌘').replace('Alt', '⌥').replace('Ctrl', '⌃').replace('Shift', '⇧') : s.replace('Meta', 'Win')
 
 async function load() {
@@ -50,6 +83,7 @@ async function show() {
   success.value = ''
   try {
     message.value = await load() ?? ''
+    await loadMcp()
     dialog.value?.showModal()
   } catch { emit('warning', t.readFailed) }
 }
@@ -75,7 +109,7 @@ function record(event: KeyboardEvent) {
 async function save() {
   saving.value = true
   try {
-    await backend.saveSettings({ ...draft.value })
+    await backend.saveSettings({ ...draft.value, ...mcpPatch(mcp.value, mcpProject.value) })
     emit('warning', '')
     dialog.value?.close()
   } catch (e) {
@@ -123,6 +157,40 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
         <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" aria-describedby="proxy-hint" /></label>
         <!-- <p id="proxy-hint">{{ t.proxyHint }}</p> -->
       </div>
+      <div class="stack divider mcp">
+        <label class="line switch">{{ m.enable }}
+          <input type="checkbox" v-model="enabled" aria-describedby="mcp-hint"
+            :disabled="saving || (!enabled && (!mcp?.command || !projects.length))" />
+        </label>
+        <p id="mcp-hint" v-if="!mcp" class="caution">{{ m.failed }}</p>
+        <p id="mcp-hint" v-else-if="!mcp.command" class="caution">{{ m.missing }}</p>
+        <p id="mcp-hint" v-else-if="!projects.length">{{ m.empty }}</p>
+        <p id="mcp-hint" v-else-if="!enabled">{{ m.hint }}</p>
+        <template v-else>
+          <label class="line">{{ m.project }}
+            <select v-model="mcpProject" :disabled="saving">
+              <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
+            </select>
+          </label>
+          <p id="mcp-hint">{{ m.privacy }}</p>
+          <details v-if="config">
+            <summary>{{ m.connect }}</summary>
+            <div class="stack">
+              <div class="segmented">
+                <label><input type="radio" name="mcp-config" v-model="asJson" :value="false" />{{ m.codex }}</label>
+                <label><input type="radio" name="mcp-config" v-model="asJson" :value="true" />{{ m.json }}</label>
+              </div>
+              <p>{{ asJson ? m.config : windows ? m.powershell : m.terminal }}</p>
+              <textarea readonly :aria-label="asJson ? m.json : m.codex" :rows="asJson ? 7 : 3"
+                :value="config" spellcheck="false" @focus="($event.target as HTMLTextAreaElement).select()" />
+              <div class="line">
+                <p role="status">{{ copyMessage }}</p>
+                <button class="link" type="button" @click="copyConfig">{{ m.copy }}</button>
+              </div>
+            </div>
+          </details>
+        </template>
+      </div>
       <div class="links divider">
         <button type="button" class="open-models" @click="models?.show()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M8 9V8h8v1m-4 0v7m-2 0h4"/></svg>
@@ -157,6 +225,9 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
 </template>
 
 <style scoped>
+.mcp select { max-width: 60%; flex: 1; }
+.mcp textarea { font: 12px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; user-select: text; }
+.mcp .link { background: var(--mist); padding-inline: 14px; }
 .transfer { flex-wrap: wrap; }
 .transfer div { display: flex; gap: 8px; }
 .transfer button { padding: 4px 10px; background: var(--mist); }
