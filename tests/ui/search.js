@@ -1641,6 +1641,10 @@ window.checkUpdates = async (keep = false) => {
     const button = '.check-update'
     const toggle = '.updates input'
     const notice = '.about .notice'
+    const version = '.about .version small'
+    const releaseLink = '.about .version a'
+    const normalColor = getComputedStyle(el(version)).color
+    const installed = el(version).textContent
     if (checks || opened.length || !el(toggle).checked) throw Error('打开设置时发生联网或开关默认值错误')
     await el('.about img').decode()
     await click('.about a')
@@ -1659,12 +1663,20 @@ window.checkUpdates = async (keep = false) => {
     await nextFrame()
     for (const text of ['已是最新版本', '暂未找到', '检查失败', '发现新版本 v0.10']) {
       if (!el(notice)?.textContent.includes(text) || el(button).disabled) throw Error('缺少更新提示 ' + text)
+      const available = text.startsWith('发现新版本')
+      if ((getComputedStyle(el(version)).color !== normalColor) !== available
+        || !!el(releaseLink) !== available || el(version).textContent !== installed) throw Error('当前版本号或发布页提示错误')
       if (text === '检查失败') await click(notice + ' a')
       if (checks < 4) await click(button)
     }
     checkInsets('.settings')
     if (opened.length !== 3) throw Error('自动打开了网页')
-    await click(notice + ' a')
+    const label = el(version).getBoundingClientRect()
+    const link = el(releaseLink).getBoundingClientRect()
+    if (link.left < label.right || link.top >= label.bottom || el(releaseLink).textContent !== '查看发布页') {
+      throw Error('发布页链接应在当前版本号旁')
+    }
+    await click(releaseLink)
     const repo = 'https://github.com/Chandler-Lu/rabsou'
     if (opened.join() !== ['https://www.yeslu.cn/', repo, repo + '/releases', repo + '/releases/latest'].join()) {
       throw Error('网页地址错误')

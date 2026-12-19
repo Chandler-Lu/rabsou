@@ -16,6 +16,7 @@ const result = ref<ReleaseCheck | { status: 'failed' }>()
 const openFailed = ref(false)
 const notice = ref<HTMLElement>()
 const blocked = computed(() => props.disabled || props.pendingEnable)
+const hasUpdate = computed(() => !blocked.value && result.value?.status === 'available')
 
 async function openPage(url: string) {
   openFailed.value = false
@@ -45,7 +46,11 @@ async function check() {
     <img :src="companions" width="150" height="100" :alt="t.illustration" />
     <div class="details">
       <div class="line">
-        <strong>{{ appName }} <small>v{{ version }}</small></strong>
+        <div class="version">
+          <strong>{{ appName }}</strong>
+          <small :class="{ available: hasUpdate }">v{{ version }}</small>
+          <a v-if="hasUpdate" :href="latest" @click.prevent="openPage(latest)">{{ t.releases }}</a>
+        </div>
         <button type="button" class="link check-update" :disabled="checking || blocked" @click="check">
           {{ checking ? t.checking : t.check }}
         </button>
@@ -58,7 +63,6 @@ async function check() {
       <p v-else-if="result" role="status">
         <template v-if="result.status === 'available'">
           {{ t.available(result.tag) }}
-          <a :href="latest" @click.prevent="openPage(latest)">{{ t.latest }}</a>
         </template>
         <template v-else>
           {{ t[result.status] }}
@@ -75,6 +79,8 @@ async function check() {
 .about img { width: 100%; height: auto; }
 .details { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .details .line { flex-wrap: wrap; gap: 6px; }
+.version { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
+.version small.available { color: var(--warning); font-weight: 600; }
 .details strong { color: var(--ink); font-size: 17px; }
 .details small { font-size: 13px; font-weight: 400; }
 .check-update { padding-inline: 12px; background: var(--mist); }

@@ -208,7 +208,7 @@ export const mcpText = {
 export const aboutText = {
   author: '作者', project: '开源项目', source: 'GitHub 源码', illustration: '小兔和小猫一起看书',
   check: '检查更新', checking: '正在检查…', current: '已是最新版本。',
-  available: (tag: string) => '发现新版本 ' + tag, latest: '查看新版发布页',
+  available: (tag: string) => '发现新版本 ' + tag,
   unpublished: '暂未找到正式发布的版本。', releases: '查看发布页',
   failed: '检查失败，请稍后重试。', openFailed: '无法打开网页，请检查默认浏览器。',
   disabled: '更新检查已关闭。', saveFirst: '保存设置后即可检查更新。',
