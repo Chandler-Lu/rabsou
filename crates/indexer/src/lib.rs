@@ -226,20 +226,14 @@ fn parser() -> io::Result<()> {
                 continue;
             }
         };
-        let kind = match target.as_deref() {
-            Some(ext) => Kind::for_extension(ext),
-            None => Kind::for_path(&path),
+        let source = extract::Source::Path(&path);
+        let target = target.as_deref();
+        let parser = if source.kind(target) == Some(Kind::Pdf) {
+            pdf.get_or_insert_with(load).as_ref().ok()
+        } else {
+            None
         };
-        let result = match kind {
-            None => Err(Failure::Unsupported),
-            Some(_) if !path.is_file() => Err(Failure::Io),
-            Some(Kind::Pdf) => pdf
-                .get_or_insert_with(load)
-                .as_ref()
-                .map_err(|e| *e)
-                .and_then(|parser| parser.extract(&path)),
-            Some(kind) => extract::read_as(&path, kind, target.as_deref()),
-        };
+        let result = source.extract(target, parser);
         ipc::send(&mut output, &result)?;
     }
 }

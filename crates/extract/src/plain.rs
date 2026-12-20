@@ -2,7 +2,7 @@
 //! 仅处理已选定的文本格式。先识别 BOM，再尝试无损解码，禁止用替换字符掩盖解码失败。
 use crate::Failure;
 use encoding_rs::{Encoding, GB18030, UTF_8, UTF_16BE, UTF_16LE};
-use std::{borrow::Cow, fs::File, io::Read, path::Path};
+use std::borrow::Cow;
 use text::{CanonicalText, MAX_TEXT_BYTES};
 
 fn detect(bytes: &[u8], cut: bool) -> (&'static Encoding, usize) {
@@ -60,13 +60,9 @@ pub(super) fn decode(bytes: &[u8], cut: bool) -> Result<Cow<'_, str>, Failure> {
     Err(Failure::Corrupt)
 }
 
-pub(super) fn read(path: &Path) -> Result<CanonicalText, Failure> {
-    let file = File::open(path).map_err(|_| Failure::Io)?;
+pub(super) fn read(source: crate::Source<'_>) -> Result<CanonicalText, Failure> {
     let limit = MAX_TEXT_BYTES * 2;
-    let mut bytes = Vec::new();
-    file.take((limit + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Failure::Io)?;
+    let mut bytes = source.prefix(limit)?;
     let cut = bytes.len() > limit;
     bytes.truncate(limit);
     let raw = decode(&bytes, cut)?;

@@ -3,7 +3,7 @@
 use super::{Failure, RenderedPage};
 use image::{DynamicImage, ImageError, ImageFormat, ImageReader, Limits, imageops::FilterType};
 use image_webp::{ColorType, WebPEncoder};
-use std::{fs::File, io::BufReader};
+use std::io::{BufReader, Read, Seek};
 
 const MAX_SIDE: u32 = 4000;
 const MAX_DECODE_BYTES: u64 = 400 * 1024 * 1024;
@@ -39,7 +39,7 @@ fn fit(image: DynamicImage, side: u32) -> DynamicImage {
     }
 }
 
-pub fn render_image(file: File, page: u32) -> Result<RenderedPage, Failure> {
+pub fn render_image(file: impl Read + Seek, page: u32) -> Result<RenderedPage, Failure> {
     if page != 0 {
         return Err(Failure::Empty);
     }
@@ -85,7 +85,7 @@ pub fn render_image(file: File, page: u32) -> Result<RenderedPage, Failure> {
 mod tests {
     use super::*;
     use image::{ExtendedColorType, Rgb, RgbImage, codecs::jpeg::JpegEncoder};
-    use std::io::{Seek, Write};
+    use std::{fs::File, io::Write};
 
     #[test]
     fn large_image_downsampling_averages_pixels_and_preserves_aspect_ratio() {
@@ -127,7 +127,12 @@ mod tests {
         JpegEncoder::new(&mut bytes)
             .encode(&[0, 0, 0], 1, 1, ExtendedColorType::Rgb8)
             .unwrap();
-        assert!(render_image(sample(&bytes), 0).is_ok());
+        let disk = render_image(sample(&bytes), 0).unwrap();
+        let member = crate::Source::Bytes {
+            name: "照片.JPG",
+            data: bytes.clone(),
+        };
+        assert_eq!(disk.webp, member.render(true, None, 0, 1.0).unwrap().webp);
         // 用合成 JPEG 帧头检查超限，不分配整张大图。
         let frame = bytes
             .windows(2)

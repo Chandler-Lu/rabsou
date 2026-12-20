@@ -3,8 +3,10 @@
 mod layout;
 mod pdf;
 mod picture;
+mod source;
 pub use layout::recognized;
 pub use picture::render_image;
+pub use source::Source;
 
 pub use pdf::{GlyphBox, PdfParser, RenderedPage};
 use serde::{Deserialize, Serialize};
@@ -228,6 +230,10 @@ pub fn read_as(
     kind: Kind,
     target: Option<&str>,
 ) -> Result<Extracted, Failure> {
+    read_source(Source::Path(path), kind, target)
+}
+
+fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<Extracted, Failure> {
     let document = match kind {
         Kind::Image => {
             return Ok(Extracted {
@@ -240,9 +246,9 @@ pub fn read_as(
                 joins: 0,
             });
         }
-        Kind::Office | Kind::Legacy => office::read(path, target)?,
-        Kind::Plain => plain::read(path)?,
-        Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd => rich::read(path, kind)?,
+        Kind::Office | Kind::Legacy => office::read(source, target)?,
+        Kind::Plain => plain::read(source)?,
+        Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd => rich::read(source, kind)?,
         Kind::Pdf => return Err(Failure::Unsupported),
     };
     if document.text.trim().is_empty() {

@@ -5,7 +5,18 @@ use std::io::Write;
 fn parse(kind: Kind, data: &[u8]) -> Result<CanonicalText> {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     file.write_all(data).unwrap();
-    read(file.path(), kind)
+    let result = read(Source::Path(file.path()), kind);
+    assert_eq!(
+        result,
+        read(
+            Source::Bytes {
+                name: "包内成员",
+                data: data.to_vec()
+            },
+            kind
+        )
+    );
+    result
 }
 
 #[test]

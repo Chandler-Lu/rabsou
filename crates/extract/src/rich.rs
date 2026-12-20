@@ -2,12 +2,16 @@
 //! 网页、邮件和电子书统一按可见段落定位。附件、脚本、宏、外部资源都不执行或加载。
 mod package;
 mod rtf;
+use crate::Source;
 use crate::{Failure, Kind, plain};
 use html5ever::tokenizer::{
     BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, states::RawKind,
 };
 use mail_parser::{MessageParser, PartType};
-use std::{cell::RefCell, fs::File, io::Read, path::Path};
+use std::{
+    cell::RefCell,
+    io::{Read, Seek},
+};
 use text::{CanonicalText, Loc, MAX_TEXT_BYTES, TextBuilder};
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -155,15 +159,11 @@ fn email(bytes: &[u8], out: &mut Paragraphs) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn read(path: &Path, kind: Kind) -> Result<CanonicalText> {
-    let file = File::open(path).map_err(|_| Failure::Io)?;
+pub(super) fn read(source: Source<'_>, kind: Kind) -> Result<CanonicalText> {
     if matches!(kind, Kind::Ofd | Kind::Epub) {
-        return package::read(file, kind);
+        return package::read(source.reader()?, kind);
     }
-    let mut bytes = Vec::new();
-    file.take(MAX_TEXT_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Failure::Io)?;
+    let bytes = source.prefix(MAX_TEXT_BYTES)?;
     if bytes.len() > MAX_TEXT_BYTES {
         return Err(Failure::Unsupported);
     }

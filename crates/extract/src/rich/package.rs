@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use zip::ZipArchive;
 
 struct Book {
-    zip: ZipArchive<File>,
+    zip: ZipArchive<Box<dyn crate::source::Input>>,
     remaining: u64,
 }
 
@@ -192,10 +192,15 @@ fn ofd(mut book: Book) -> Result<CanonicalText> {
     Ok(out.finish())
 }
 
-pub(super) fn read(file: File, kind: Kind) -> Result<CanonicalText> {
-    if file.metadata().map_err(|_| Failure::Io)?.len() > 512 << 20 {
+pub(super) fn read(mut file: Box<dyn crate::source::Input>, kind: Kind) -> Result<CanonicalText> {
+    if file
+        .seek(std::io::SeekFrom::End(0))
+        .map_err(|_| Failure::Io)?
+        > 512 << 20
+    {
         return Err(Failure::Unsupported);
     }
+    file.rewind().map_err(|_| Failure::Io)?;
     let zip = ZipArchive::new(file).map_err(|_| Failure::Corrupt)?;
     if zip.len() > 20000 {
         return Err(Failure::Unsupported);

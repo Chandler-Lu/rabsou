@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod render;
 use crate::{
-    Extracted, Failure, PageStats,
+    Extracted, Failure, PageStats, Source,
     layout::{self, Glyph, Page},
 };
 use pdfium_render::prelude::*;
@@ -17,7 +17,19 @@ impl PdfParser {
     }
 
     pub fn extract(&self, path: &Path) -> Result<Extracted, Failure> {
-        let doc = self.0.load_pdf_from_file(path, None).map_err(reason)?;
+        self.extract_source(Source::Path(path))
+    }
+
+    fn open(&self, source: Source<'_>) -> Result<PdfDocument<'_>, Failure> {
+        match source {
+            Source::Path(path) => self.0.load_pdf_from_file(path, None),
+            Source::Bytes { data, .. } => self.0.load_pdf_from_byte_vec(data, None),
+        }
+        .map_err(reason)
+    }
+
+    pub(crate) fn extract_source(&self, source: Source<'_>) -> Result<Extracted, Failure> {
+        let doc = self.open(source)?;
         let mut pages = Vec::new();
         let mut stats = Vec::new();
         for i in 0..doc.pages().len() {

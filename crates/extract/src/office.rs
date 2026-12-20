@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::Failure;
+use crate::{Failure, Source};
 use office_oxide::{
     Document, DocumentFormat, OfficeError,
     ir::{Element, List, inline_to_text},
@@ -7,20 +7,18 @@ use office_oxide::{
     pptx::shape::{GraphicContent, Shape, TextBody, TextContent},
     xlsx::{CellRef, CellValue, XlsxDocument},
 };
-use std::{
-    collections::{HashMap, VecDeque},
-    path::Path,
-};
+use std::collections::{HashMap, VecDeque};
 use text::{CanonicalText, Loc, TextBuilder};
 
-pub(super) fn read(path: &Path, target: Option<&str>) -> Result<CanonicalText, Failure> {
+pub(super) fn read(source: Source<'_>, target: Option<&str>) -> Result<CanonicalText, Failure> {
     let mut options = ParseOptions::default();
     options.limits.package_bytes = 512 << 20;
     options.limits.part_bytes = 128 << 20;
     options.limits.memory_bytes = 512 << 20;
     options.limits.embedded_depth = 0;
     options.lazy_pictures = true;
-    let ext = path
+    let ext = source
+        .name()
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or_default()
@@ -31,11 +29,14 @@ pub(super) fn read(path: &Path, target: Option<&str>) -> Result<CanonicalText, F
         "dps" | "dpt" => Some(DocumentFormat::Ppt),
         _ => target.and_then(DocumentFormat::from_extension),
     };
-    let file = if let Some(format) = explicit_format {
-        let input = std::fs::File::open(path).map_err(|_| Failure::Io)?;
-        Document::from_reader_with(input, format, &options)
-    } else {
-        Document::open_with(path, &options)
+    let file = match source {
+        Source::Path(path) if explicit_format.is_none() => Document::open_with(path, &options),
+        _ => {
+            let format = explicit_format
+                .or_else(|| DocumentFormat::from_extension(&ext))
+                .ok_or(Failure::Unsupported)?;
+            Document::from_reader_with(source.reader()?, format, &options)
+        }
     }
     .map_err(|err| match err {
         OfficeError::UnsupportedFormat(reason) if reason.contains("encrypted") => Failure::Password,

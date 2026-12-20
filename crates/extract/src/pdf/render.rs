@@ -48,6 +48,19 @@ fn dimensions(w: f32, h: f32, scale: f32) -> Result<(i32, i32), Failure> {
 impl PdfParser {
     pub fn render(&self, file: File, index: u32, scale: f32) -> Result<RenderedPage, Failure> {
         let doc = self.0.load_pdf_from_reader(file, None).map_err(reason)?;
+        Self::render_doc(&doc, index, scale)
+    }
+
+    pub(crate) fn render_source(
+        &self,
+        source: crate::Source<'_>,
+        index: u32,
+        scale: f32,
+    ) -> Result<RenderedPage, Failure> {
+        Self::render_doc(&self.open(source)?, index, scale)
+    }
+
+    fn render_doc(doc: &PdfDocument<'_>, index: u32, scale: f32) -> Result<RenderedPage, Failure> {
         let count = doc.pages().len() as u32;
         if index >= count {
             return Err(Failure::Empty);
