@@ -501,6 +501,21 @@ async fn search(
 }
 
 #[tauri::command]
+async fn duplicate_groups(
+    state: State<'_, Desktop>,
+    generation: u64,
+    scope: rabsou::DuplicateScope,
+    query_id: Option<u64>,
+) -> Result<Vec<rabsou::DuplicateGroup>, &'static str> {
+    let session = state.session()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        session.duplicate_groups(generation, scope, query_id)
+    })
+    .await
+    .map_err(|_| "文件清单已更新")?
+}
+
+#[tauri::command]
 fn cancel_search(state: State<'_, Desktop>, query_id: u64) {
     if let Ok(session) = state.session() {
         session.cancel(query_id);
@@ -695,6 +710,7 @@ fn main() -> std::process::ExitCode {
         .invoke_handler(tauri::generate_handler![
             output::export_results,
             output::cancel_export,
+            duplicate_groups,
             history::synonyms_list,
             history::synonyms_save,
             history::synonyms_import,

@@ -311,3 +311,16 @@ export const backupText = {
   imported: '設定已匯入。', restart: '請重新啟動兔搜以套用變更。',
   missing: (n: number) => '有 ' + n + ' 個路徑待修正，請在專案中檢視。',
 }
+
+export const duplicatesText = {
+  title: '重複檔案',
+  scope: '搜尋範圍',
+  project: '目前的專案',
+  results: '目前的搜尋結果',
+  hint: '依檔案內容分組。略過解析失敗、已跳過或等待文字辨識的檔案。由不同解析器處理的檔案會分開顯示。',
+  space: '可節省',
+  empty: '找不到重複檔案',
+  loading: '正在搜尋…',
+  more: '顯示更多',
+  close: '關閉',
+}

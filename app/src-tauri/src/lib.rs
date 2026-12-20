@@ -2,6 +2,8 @@
 //! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
 use search::{Engine, SortOrder};
+mod duplicates;
+pub use duplicates::{DuplicateGroup, DuplicateScope};
 mod export;
 mod retrieval;
 mod stream;
@@ -583,6 +585,41 @@ mod tests {
             [1, 2]
         );
         assert_eq!(session.snippets(2, &[2]).unwrap()[0].marks, [(0, 3)]);
+    }
+
+    #[test]
+    fn duplicate_groups_ignore_availability_and_use_query_ids() {
+        let mut s = fixture();
+        for file in &mut s.files {
+            file.size = 720;
+        }
+        let groups = || {
+            s.duplicate_groups(1, DuplicateScope::Project, None)
+                .unwrap()
+        };
+        let initial = groups();
+        assert_eq!(initial[0].savings, 720);
+        assert_eq!(initial[0].copies[0].file_id, 2);
+        std::fs::remove_file(&s.files[0].path).unwrap();
+        assert_eq!(groups(), initial);
+        let mut req = request(1);
+        req.spec.text = "0.pdf".into();
+        s.search(&req).unwrap();
+        assert!(
+            s.duplicate_groups(1, DuplicateScope::Results, Some(1))
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            s.duplicate_groups(2, DuplicateScope::Project, None)
+                .is_err()
+        );
+        s.files[1].text_id = None;
+        assert!(
+            s.duplicate_groups(1, DuplicateScope::Project, None)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

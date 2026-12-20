@@ -18,6 +18,7 @@ export type ReleaseCheck = { status: 'available', tag: string } | { status: 'cur
 export const searchPreferences = reactive({
   history: true, approximate: false, synonyms: false, nearDefault: 10, facets: true,
 })
+export type DuplicateGroup = { savings: number, copies: { fileId: number, path: string, size: number, mtime: number }[] }
 export type SynonymGroup = { terms: string[], enabled: boolean, note: string | null }
 export type HistoryRecord = {
   id: number, spec: SearchSpec, projectId: number, name: string | null,
@@ -224,6 +225,8 @@ export const backend = {
     core().invoke<{ missing: number, restart: boolean }>('import_settings', { includeProjects }),
   cancelBackup: () => core().invoke<void>('cancel_backup'),
   systemLanguage: (language: Locale) => core().invoke<void>('set_system_language', { language }),
+  duplicateGroups: (generation: number, scope: 'project' | 'results', queryId?: number) =>
+    core().invoke<DuplicateGroup[]>('duplicate_groups', { generation, scope, queryId }),
   exportResults(queryId: number, format: 'csv' | 'xlsx', progress: (p: { done: number, total: number }) => void) {
     const onProgress = new (core().Channel)<{ done: number, total: number }>()
     onProgress.onmessage = progress

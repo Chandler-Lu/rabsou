@@ -258,3 +258,16 @@ export const backupText = {
   imported: '設定を読み込みました。', restart: '変更を反映するには RabSou を再起動してください。',
   missing: (n: number) => n + ' 件のパスをプロジェクト画面で修正してください。',
 }
+
+export const duplicatesText = {
+  title: '重複ファイル',
+  scope: '検索範囲',
+  project: '現在のプロジェクト',
+  results: '現在の検索結果',
+  hint: '内容と解析方法が同じファイルをまとめます。解析に失敗したファイル、スキップしたファイル、文字認識待ちのファイルは対象外です。',
+  space: '節約可能な容量',
+  empty: '重複ファイルはありません。',
+  loading: '検索中…',
+  more: 'さらに表示',
+  close: '閉じる',
+}

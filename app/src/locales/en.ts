@@ -261,3 +261,16 @@ export const backupText = {
   imported: 'Settings imported.', restart: 'Restart RabSou to apply changes.',
   missing: (n: number) => 'Check Projects to fix ' + count(n, 'missing path') + '.',
 }
+
+export const duplicatesText = {
+  title: 'Duplicate files',
+  scope: 'Look in',
+  project: 'Current project',
+  results: 'Current results',
+  hint: 'Files are grouped by content and parser. Skipped files, failed imports and files awaiting OCR are excluded.',
+  space: 'Potential savings',
+  empty: 'No duplicate files found.',
+  loading: 'Looking for duplicates…',
+  more: 'Show more',
+  close: 'Close',
+}

@@ -6,6 +6,8 @@ import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
 import { displayName, locale, modelText, naturalText, answerText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
 import { backend, percent, sizeLabel, type SortKey, type Counts, type VectorProgress } from './backend'
+import DuplicatesDialog from './DuplicatesDialog.vue'
+import { duplicatesText } from './messages'
 import { useSearch } from './search'
 import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
@@ -28,6 +30,7 @@ const {
   approxBest, approximating, limited, remember, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
+const duplicates = ref<InstanceType<typeof DuplicatesDialog>>()
 const preview = ref<InstanceType<typeof TextPreview>>()
 const previewShown = ref(true)
 const defaultShare = 60
@@ -304,6 +307,7 @@ onUnmounted(() => {
         <button class="reset" @click="applyFilters(emptyFilters())">{{ filterText.clear }}</button>
       </div>
     </header>
+    <DuplicatesDialog v-if="status" ref="duplicates" :generation="status.generation" :query-id="pending || approximating ? undefined : issued" />
     <ProjectDialog v-if="status" ref="projects" :status="status" :blocked="paused || indexing.running"
       @rebuilding="rebuilding = status.projectId" @closed="input?.focus()" />
     <FilterDialog v-if="status && active" ref="filterDialog" :roots="status.roots" :value="filters" @apply="applyFilters" />
@@ -436,6 +440,7 @@ onUnmounted(() => {
     </section>
     <footer>
       <button :disabled="!status?.indexed" @click="catalog?.show(false)">{{ f.indexed(status?.indexed ?? 0) }}</button>
+      <button v-if="active && status?.indexed" @click="duplicates?.show()">{{ duplicatesText.title }}</button>
       <button class="failed-count" :disabled="!status?.failed.length" @click="catalog?.show(true)">{{ f.failedCount(status?.failed.length ?? 0) }}</button>
       <button v-if="status?.partial && pendingFolders.length && !waiting.length" @click="showPending"
         :title="f.deep">{{ f.partial(status.partial) }}</button>
