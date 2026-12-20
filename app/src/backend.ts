@@ -86,6 +86,7 @@ export type Status = {
 }
 
 export type Hit = {
+  previewExt?: string
   approx?: boolean
   pinyin?: boolean
   fileId: number

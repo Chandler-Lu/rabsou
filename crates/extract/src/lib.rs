@@ -57,6 +57,99 @@ pub enum Kind {
     Plain,
 }
 
+/// 已接入的解析器及其扩展名。无扩展名的特殊文件名由 for_path 处理。
+pub const BUILTINS: &[(Kind, &[&str])] = &[
+    (
+        Kind::Image,
+        &["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"],
+    ),
+    (Kind::Pdf, &["pdf"]),
+    (Kind::Html, &["html", "htm", "xhtml"]),
+    (Kind::Rtf, &["rtf"]),
+    (Kind::Eml, &["eml"]),
+    (Kind::Epub, &["epub"]),
+    (Kind::Ofd, &["ofd"]),
+    (Kind::Legacy, &["doc", "xls", "ppt", "wps", "et", "dps"]),
+    (Kind::Office, &["docx", "xlsx", "pptx"]),
+    (
+        Kind::Plain,
+        &[
+            "txt",
+            "md",
+            "markdown",
+            "rst",
+            "csv",
+            "tsv",
+            "json",
+            "jsonc",
+            "jsonl",
+            "xml",
+            "log",
+            "yaml",
+            "yml",
+            "toml",
+            "ini",
+            "cfg",
+            "conf",
+            "properties",
+            "sql",
+            "tex",
+            "vue",
+            "svelte",
+            "css",
+            "scss",
+            "less",
+            "js",
+            "mjs",
+            "cjs",
+            "jsx",
+            "ts",
+            "tsx",
+            "py",
+            "pyi",
+            "rs",
+            "java",
+            "kt",
+            "kts",
+            "swift",
+            "go",
+            "c",
+            "cc",
+            "h",
+            "hh",
+            "cxx",
+            "cpp",
+            "hpp",
+            "cs",
+            "m",
+            "mm",
+            "php",
+            "rb",
+            "pl",
+            "lua",
+            "scala",
+            "r",
+            "dart",
+            "sh",
+            "bash",
+            "zsh",
+            "fish",
+            "ps1",
+            "bat",
+            "cmd",
+            "asm",
+            "proto",
+            "gradle",
+            "cmake",
+            "ex",
+            "exs",
+            "jl",
+            "hs",
+            "f90",
+        ],
+    ),
+];
+
 impl Kind {
     pub const ALL: [Self; 10] = [
         Self::Image,
@@ -86,26 +179,15 @@ impl Kind {
         {
             return Some(Self::Plain);
         }
-        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-            "png" | "jpg" | "jpeg" | "bmp" | "webp" | "tif" | "tiff" => Some(Self::Image),
-            "pdf" => Some(Self::Pdf),
-            "html" | "htm" | "xhtml" => Some(Self::Html),
-            "rtf" => Some(Self::Rtf),
-            "eml" => Some(Self::Eml),
-            "epub" => Some(Self::Epub),
-            "ofd" => Some(Self::Ofd),
-            "doc" | "xls" | "ppt" | "wps" | "et" | "dps" => Some(Self::Legacy),
-            "docx" | "xlsx" | "pptx" => Some(Self::Office),
-            "txt" | "md" | "markdown" | "rst" | "csv" | "tsv" | "json" | "jsonc" | "jsonl"
-            | "xml" | "log" | "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "properties"
-            | "sql" | "tex" | "vue" | "svelte" | "css" | "scss" | "less" | "js" | "mjs" | "cjs"
-            | "jsx" | "ts" | "tsx" | "py" | "pyi" | "rs" | "java" | "kt" | "kts" | "swift"
-            | "go" | "c" | "cc" | "h" | "hh" | "cxx" | "cpp" | "hpp" | "cs" | "m" | "mm"
-            | "php" | "rb" | "pl" | "lua" | "scala" | "r" | "dart" | "sh" | "bash" | "zsh"
-            | "fish" | "ps1" | "bat" | "cmd" | "asm" | "proto" | "gradle" | "cmake" | "ex"
-            | "exs" | "jl" | "hs" | "f90" => Some(Self::Plain),
-            _ => None,
-        }
+        Self::for_extension(&path.extension()?.to_str()?.to_ascii_lowercase())
+    }
+
+    /// 目标扩展名始终从内置表解析，别名之间不递归引用。
+    pub fn for_extension(ext: &str) -> Option<Self> {
+        BUILTINS
+            .iter()
+            .find(|(_, names)| names.contains(&ext))
+            .map(|(kind, _)| *kind)
     }
 
     pub fn parser(self) -> &'static str {
@@ -129,6 +211,14 @@ impl Kind {
 }
 
 pub fn read_document(path: &std::path::Path, kind: Kind) -> Result<Extracted, Failure> {
+    read_as(path, kind, None)
+}
+
+pub fn read_as(
+    path: &std::path::Path,
+    kind: Kind,
+    target: Option<&str>,
+) -> Result<Extracted, Failure> {
     let document = match kind {
         Kind::Image => {
             return Ok(Extracted {
@@ -141,7 +231,7 @@ pub fn read_document(path: &std::path::Path, kind: Kind) -> Result<Extracted, Fa
                 joins: 0,
             });
         }
-        Kind::Office | Kind::Legacy => office::read(path)?,
+        Kind::Office | Kind::Legacy => office::read(path, target)?,
         Kind::Plain => plain::read(path)?,
         Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd => rich::read(path, kind)?,
         Kind::Pdf => return Err(Failure::Unsupported),

@@ -311,6 +311,9 @@ fn main() -> ExitCode {
     if let Some(code) = indexer::run_child() {
         return code;
     }
+    format_rules();
+    format_counts();
+    image_alias();
     first_run();
     smart_expansion();
     maintenance();
@@ -754,4 +757,173 @@ fn smart_expansion() {
     );
     println!("合成项目：dsth 字面命中=0 拼音补搜道生天合=1 文件名 xhcl 补搜星河材料=1 排除后=0");
     println!("合成项目：中英文命中=2 缩写命中=2 补搜全称后=3 跨目录释义冲突补词=0");
+}
+
+fn format_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("index");
+    let root = tmp.path().join("root");
+    fs::create_dir(&root).unwrap();
+    drop(store::Writer::create(&data).unwrap());
+    indexer::save_project(&data, None, "格式测试".into(), std::slice::from_ref(&root)).unwrap();
+    for (name, body) in [
+        ("a.NFO", "<p>资料甲</p>"),
+        ("b.log", "资料乙"),
+        ("c.md", "资料丙"),
+        ("d.xyz", "资料丁"),
+        ("e.nfo", "<p>资料甲</p>"),
+        (".hidden.nfo", "隐藏"),
+    ] {
+        fs::write(root.join(name), body).unwrap();
+    }
+    let settings = data.join("settings.json");
+    let mut monitor = indexer::Monitor::start(&data).unwrap();
+    let mut sender = monitor.take_sender().unwrap();
+    let first = monitor.next_report().unwrap();
+    let project = open(&data).status.project_id.unwrap();
+    assert_eq!(first.indexed, 2);
+    let stats = serde_json::to_value(&first.unknown[&project]).unwrap();
+    assert_eq!(
+        stats,
+        serde_json::json!([{"ext":"nfo","count":2},{"ext":"xyz","count":1}])
+    );
+    let body = || {
+        let db = store::Reader::open(&data).unwrap();
+        let row = db
+            .files()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.meta.relative == "a.NFO")
+            .unwrap();
+        db.document(row.text_id.unwrap()).unwrap().text
+    };
+    fs::write(&settings, r#"{"formats":{"nfo":"txt","log":"ignore"}}"#).unwrap();
+    sender.send(indexer::Control::FormatsChanged).unwrap();
+    let text = monitor.next_report().unwrap();
+    assert_eq!(
+        (text.indexed, text.removed, text.parsed, text.reused),
+        (3, 1, 1, 1)
+    );
+    assert_eq!(text.unknown[&project].len(), 1);
+    assert!(body().contains("<p>"));
+    assert_eq!(query(&open(&data), 1, &[]).len(), 3);
+    assert_eq!(indexer::temporary_files(&root, &data).unwrap().0.len(), 3);
+    fs::write(&settings, r#"{"formats":{"nfo":"html","log":"ignore"}}"#).unwrap();
+    sender.send(indexer::Control::FormatsChanged).unwrap();
+    let html = monitor.next_report().unwrap();
+    assert_eq!((html.parsed, html.reused), (1, 1));
+    assert_eq!(body().trim(), "资料甲");
+    drop(sender);
+    drop(monitor);
+    let again = indexer::index(&data).unwrap();
+    assert_eq!((again.parsed, again.reused), (0, 0));
+    fs::write(&settings, r#"{"formats":{"nfo":"ignore","xyz":"docx"}}"#).unwrap();
+    let failed = indexer::index(&data).unwrap();
+    assert_eq!((failed.failed, failed.removed), (1, 2));
+    assert_eq!(indexer::index(&data).unwrap().parsed, 0);
+    fs::write(&settings, r#"{"formats":{"xyz":"txt"}}"#).unwrap();
+    let fixed = indexer::index(&data).unwrap();
+    assert_eq!((fixed.failed, fixed.indexed, fixed.parsed), (0, 3, 1));
+    assert_eq!(fixed.unknown[&project][0].count, 2);
+    assert_eq!(query(&open(&data), 1, &[]).len(), 3);
+    assert!(root.join("a.NFO").is_file());
+    println!(
+        "格式映射：初始未识别=3 新增=2 忽略=1 解析=1 复用=1 切换解析器=1 重启重解析=0 失败恢复=1"
+    );
+}
+
+fn format_counts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("index");
+    let parent = tmp.path().join("parent");
+    let child = parent.join("child");
+    fs::create_dir_all(&child).unwrap();
+    indexer::index(&data).unwrap();
+    fs::write(parent.join("a.abc"), "").unwrap();
+    fs::write(child.join("b.ABC"), "").unwrap();
+    fs::write(child.join("c.bin"), "").unwrap();
+    fs::write(child.join("~$tmp.bin"), "").unwrap();
+    indexer::save_project(&data, None, "父目录".into(), std::slice::from_ref(&parent)).unwrap();
+    let parent_id = open(&data).status.project_id.unwrap();
+    indexer::save_project(&data, None, "嵌套".into(), &[parent, child.clone()]).unwrap();
+    let both_id = open(&data).status.project_id.unwrap();
+    indexer::save_project(&data, None, "子目录".into(), std::slice::from_ref(&child)).unwrap();
+    let session = open(&data);
+    let child_id = session.status.project_id.unwrap();
+    indexer::update_excludes(&data, session.status.roots[0].id, &["*.bin".into()]).unwrap();
+    let mut monitor = indexer::Monitor::start(&data).unwrap();
+    let first = monitor.next_report().unwrap();
+    assert_eq!(first.unknown[&parent_id].len(), 2);
+    assert_eq!(first.unknown[&both_id].len(), 1);
+    assert_eq!(first.unknown[&both_id][0].count, 2);
+    assert_eq!(first.unknown[&child_id][0].count, 1);
+    fs::write(child.join("d.abc"), "").unwrap();
+    let changed = monitor.next_report().unwrap();
+    assert_eq!(changed.unknown[&both_id][0].count, 3);
+    assert_eq!(changed.unknown[&child_id][0].count, 2);
+    assert_eq!(changed.parsed, 0);
+    println!("未识别统计：项目=3 嵌套去重、排除和纯计数更新通过");
+}
+
+fn image_alias() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("index");
+    let root = tmp.path().join("files");
+    fs::create_dir(&root).unwrap();
+    let path = root.join("资料.raster");
+    // 1 × 1 的 24 位 BMP，最后一行补齐到 4 字节。
+    let mut bmp = [0u8; 58];
+    bmp[..2].copy_from_slice(b"BM");
+    for (offset, value) in [
+        (2, 58),
+        (10, 54),
+        (14, 40),
+        (18, 1),
+        (22, 1),
+        (26, 1),
+        (28, 24),
+        (34, 4),
+    ] {
+        bmp[offset] = value;
+    }
+    fs::write(&path, bmp).unwrap();
+    indexer::add_root(&data, &root).unwrap();
+    fs::write(
+        data.join("settings.json"),
+        r#"{"formats":{"raster":"bmp"}}"#,
+    )
+    .unwrap();
+    let mut monitor = indexer::Monitor::start(&data).unwrap();
+    let report = monitor.next_report().unwrap();
+    assert_eq!(report.parsed, 0);
+    let session = open(&data);
+    assert_eq!(session.status.roots[0].images, 1);
+    let hits = session
+        .search(&SearchRequest {
+            query_id: 1,
+            spec: rabsou::SearchSpec {
+                text: "资料".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].ext, "raster");
+    assert_eq!(hits[0].preview_ext.as_deref(), Some("bmp"));
+    let kind = session.formats.for_path(&path).unwrap();
+    let rendered = indexer::PageRenderer::default()
+        .render_as(
+            &indexer::PageRequest {
+                path,
+                hash: None,
+                page: 0,
+                scale: 1.,
+            },
+            kind,
+        )
+        .unwrap();
+    assert_eq!(rendered.count, 1);
+    assert!(rendered.webp.starts_with(b"RIFF"));
+    println!("图片别名：原扩展名保留=1 首轮待识别=1 子进程渲染=1");
 }

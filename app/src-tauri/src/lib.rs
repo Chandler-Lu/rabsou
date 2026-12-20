@@ -84,6 +84,8 @@ pub struct Hit {
     pub name: String,
     pub dir: String,
     pub ext: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_ext: Option<String>,
     pub size: u64,
     pub mtime: u64,
     pub count: usize,
@@ -105,6 +107,7 @@ pub struct CatalogItem {
 }
 
 pub struct Session {
+    pub formats: indexer::Formats,
     lattice: std::sync::OnceLock<Arc<search::Lattice>>,
     active: Mutex<Option<Arc<Active>>>,
     pages: stream::Pages,
@@ -131,7 +134,10 @@ impl Session {
         let projects = db.projects().map_err(|_| "无法读取项目")?;
         let current = projects.current();
         let mut roots = Vec::new();
-        let deferred = db.deferred().map_err(|_| "无法读取待识别文件")?;
+        let formats = indexer::Formats::load(data).map_err(|_| "无法读取格式设置")?;
+        let deferred = db
+            .deferred_by(|ext| formats.alias(ext).unwrap_or(ext) == "pdf")
+            .map_err(|_| "无法读取待识别文件")?;
         let mut locations = std::collections::BTreeMap::new();
         for root in db.roots().map_err(|_| "无法读取文件夹")? {
             if !current.is_some_and(|p| p.roots.contains(&root.id)) {
@@ -195,6 +201,7 @@ impl Session {
             failed,
         };
         Ok(Self {
+            formats,
             lattice: Default::default(),
             active: Mutex::default(),
             pages: Default::default(),
@@ -288,7 +295,7 @@ impl Session {
             return None;
         }
         let path = &record.path;
-        if path.symlink_metadata().ok()?.is_file() && indexer::Kind::for_path(path).is_some() {
+        if path.symlink_metadata().ok()?.is_file() && self.formats.for_path(path).is_some() {
             Some(path.clone())
         } else {
             None
@@ -340,6 +347,7 @@ mod tests {
             });
         }
         Session {
+            formats: Default::default(),
             lattice: Default::default(),
             active: Mutex::default(),
             pages: Default::default(),

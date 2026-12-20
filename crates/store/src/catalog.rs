@@ -155,19 +155,31 @@ pub struct ScanFile {
     pub mtime: i64,
     pub ctime: i64,
     pub version: Option<u32>,
+    pub parser: Option<String>,
     pub failed: bool,
     pub partial: bool,
     pub pending_ocr: bool,
-    pub engine: Option<String>,
 }
 
 impl Reader {
+    /// 失败行没有正文关联，重启后按各根目录上次完成扫描的规则判定是否重试。
+    pub fn scanned_formats(&self) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT value FROM meta WHERE key='scanned_formats'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
     /// 周期扫描只需文件时间和解析状态，避免加载全部显示名称、扩展名与失败原因。
     pub fn scan_files(&self) -> Result<std::collections::BTreeMap<(i64, String), ScanFile>> {
         let mut stmt = self.0.prepare(
             "SELECT f.root_id,f.rel_path,f.id,f.size,f.mtime,f.ctime,t.parser_version,f.status IN ('failed','skipped'),
              COALESCE(t.flags & 2 != 0,f.reason='unsupported' AND f.attempts=0,0),
-             CASE WHEN instr(t.parser,'@')>0 THEN substr(t.parser,instr(t.parser,'@')+1) END, f.status='partial'
+             t.parser, f.status='partial'
              FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.root_id,f.rel_path")?;
         let rows = stmt.query_map([], |r| {
             Ok((
@@ -180,7 +192,7 @@ impl Reader {
                     version: r.get(6)?,
                     failed: r.get(7)?,
                     pending_ocr: r.get(8)?,
-                    engine: r.get(9)?,
+                    parser: r.get(9)?,
                     partial: r.get(10)?,
                 },
             ))
@@ -195,19 +207,27 @@ impl Reader {
 
     /// 只有首轮主动跳过的文件进入提示。已请求深度解析但缺模型的文件由模型提示接管。
     pub fn deferred(&self) -> Result<std::collections::BTreeMap<i64, (usize, usize)>> {
-        let mut stmt=self.0.prepare("SELECT f.root_id,sum(f.ext!='pdf'),sum(f.ext='pdf') FROM files f
-            LEFT JOIN texts t ON t.id=f.text_id WHERE f.status='skipped' OR t.parser='pdf@deferred' GROUP BY f.root_id")?;
-        Ok(stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    (
-                        row.get::<_, u32>(1)? as usize,
-                        row.get::<_, u32>(2)? as usize,
-                    ),
-                ))
-            })?
-            .collect::<rusqlite::Result<_>>()?)
+        self.deferred_by(|ext| ext == "pdf")
+    }
+
+    pub fn deferred_by(
+        &self,
+        is_pdf: impl Fn(&str) -> bool,
+    ) -> Result<std::collections::BTreeMap<i64, (usize, usize)>> {
+        let mut stmt = self.0.prepare("SELECT f.root_id,f.ext,count(*) FROM files f
+            LEFT JOIN texts t ON t.id=f.text_id WHERE f.status='skipped' OR t.parser='pdf@deferred' GROUP BY f.root_id,f.ext")?;
+        let mut rows = stmt.query([])?;
+        let mut counts = std::collections::BTreeMap::<i64, (usize, usize)>::new();
+        while let Some(row) = rows.next()? {
+            let (images, scans) = counts.entry(row.get(0)?).or_default();
+            let n = usize::try_from(row.get::<_, i64>(2)?)?;
+            if is_pdf(&row.get::<_, String>(1)?) {
+                *scans += n;
+            } else {
+                *images += n;
+            }
+        }
+        Ok(counts)
     }
 
     pub fn index_counts(&self) -> Result<(usize, usize)> {
@@ -327,6 +347,15 @@ impl Batch<'_> {
             ],
             |r| r.get(0),
         )?)
+    }
+
+    pub fn save_scanned_formats(&self, value: &str) -> Result<()> {
+        self.db.execute(
+            "INSERT INTO meta(key,value) VALUES('scanned_formats',?1)
+            ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [value],
+        )?;
+        Ok(())
     }
 
     pub fn save_file(

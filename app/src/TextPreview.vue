@@ -20,6 +20,7 @@ let copyTimer: ReturnType<typeof setTimeout>
 let requestId = 0
 let retry: PreviewRequest = {}
 const path = computed(() => fullPath(props.hit.dir, props.hit.name))
+const previewExt = computed(() => props.hit.previewExt ?? props.hit.ext)
 const first = computed(() => pages.value[0])
 const last = computed(() => pages.value.at(-1))
 const original = ref(false)
@@ -141,9 +142,9 @@ defineExpose({ jump })
       </button>
     </div>
     <div class="preview-tools">
-      <div v-if="['pdf','png','jpg','jpeg','bmp','webp','tif','tiff'].includes(hit.ext)" class="view-mode">
+      <div v-if="['pdf','png','jpg','jpeg','bmp','webp','tif','tiff'].includes(previewExt)" class="view-mode">
         <button :aria-pressed="!original" @click="original = false; nextTick(center)">{{ t.text }}</button>
-        <button :aria-pressed="original" :disabled="hit.offline || (loading && !first)" @click="original = true">{{ hit.ext === 'pdf' ? t.pdf : t.picture }}</button>
+        <button :aria-pressed="original" :disabled="hit.offline || (loading && !first)" @click="original = true">{{ previewExt === 'pdf' ? t.pdf : t.picture }}</button>
       </div>
       <span :title="label">{{ original ? '' : label }}</span>
       <small v-if="hit.offline">{{ t.offline }}</small>
@@ -165,7 +166,7 @@ defineExpose({ jump })
     <div v-show="!original" ref="reader" class="reader" tabindex="0" :aria-busy="loading" @scroll.passive="scroll">
       <p v-if="!pages.length && !error">{{ loading ? t.loading : t.noText }}</p>
       <button v-if="first?.offset" class="more" :disabled="loading" @click="more('before')">{{ t.before }}</button>
-      <PreviewPage v-for="page in pages" :key="page.offset" :page="page" :current="current" :ext="hit.ext" />
+      <PreviewPage v-for="page in pages" :key="page.offset" :page="page" :current="current" :ext="previewExt" />
       <button v-if="last?.more" class="more" :disabled="loading" @click="more('after')">{{ t.after }}</button>
     </div>
   </section>

@@ -114,13 +114,11 @@ impl Session {
         if !active.sent.lock().unwrap().contains_key(&key.file) {
             return Err("该文件不在结果中");
         }
-        let file = indexer::find_file(&self.files, key.file)
-            .filter(|f| {
-                matches!(
-                    indexer::Kind::for_path(&f.path),
-                    Some(indexer::Kind::Image | indexer::Kind::Pdf)
-                )
-            })
+        let file = indexer::find_file(&self.files, key.file).ok_or("文件清单已更新")?;
+        let kind = self
+            .formats
+            .for_path(&file.path)
+            .filter(|k| matches!(k, indexer::Kind::Image | indexer::Kind::Pdf))
             .ok_or("仅支持 PDF 和图片")?;
         if self.offline(file) {
             return Err(OFFLINE);
@@ -146,12 +144,15 @@ impl Session {
             .transpose()
             .map_err(|_| UPDATED)?;
         let page = renderer
-            .render(&PageRequest {
-                path: file.path.clone(),
-                hash,
-                page: key.page,
-                scale: key.scale,
-            })
+            .render_as(
+                &PageRequest {
+                    path: file.path.clone(),
+                    hash,
+                    page: key.page,
+                    scale: key.scale,
+                },
+                kind,
+            )
             .map_err(|e| match e {
                 indexer::Failure::Io => UPDATED,
                 indexer::Failure::Password => "文件已加密，无法显示页面",

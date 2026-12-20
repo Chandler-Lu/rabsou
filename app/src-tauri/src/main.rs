@@ -30,6 +30,7 @@ struct Desktop {
     updates: Mutex<Option<Channel<Update>>>,
     listening: AtomicBool,
     scan: Mutex<indexer::ScanStatus>,
+    unknown: Mutex<std::collections::BTreeMap<i64, Vec<indexer::Unknown>>>,
     controller: Mutex<Option<indexer::Controller>>,
 }
 
@@ -257,6 +258,7 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                         }
                     }
                     indexer::MonitorEvent::Snapshot(report, scan) => {
+                        *state.unknown.lock().unwrap() = report.unknown;
                         if let Some(channel) = state.updates.lock().unwrap().as_ref() {
                             let _ = channel.send(Update::Model(report.needs_model));
                         }
@@ -673,7 +675,10 @@ fn open_file(state: State<'_, Desktop>, generation: u64, file_id: i64) -> Result
     {
         use objc2_app_kit::NSWorkspace;
         use objc2_foundation::NSURL;
-        if indexer::Kind::for_path(&path) == Some(indexer::Kind::Plain) {
+        let original = indexer::Kind::for_path(&path);
+        if original == Some(indexer::Kind::Plain)
+            || session.formats.for_path(&path) == Some(indexer::Kind::Plain)
+        {
             // 脚本也只交给文本编辑器，绝不通过系统默认关联运行。
             use std::process::{Command, Stdio};
             return Command::new("/usr/bin/open")
@@ -686,6 +691,9 @@ fn open_file(state: State<'_, Desktop>, generation: u64, file_id: i64) -> Result
                 .filter(|s| s.success())
                 .map(|_| ())
                 .ok_or("无法在文本编辑器中打开原文件");
+        }
+        if original.is_none() {
+            return Err("自定义扩展名请在文件夹中选择打开方式");
         }
         let url = NSURL::from_file_path(path).ok_or("文件路径无效")?;
         if NSWorkspace::sharedWorkspace().openURL(&url) {
@@ -719,6 +727,7 @@ fn main() -> std::process::ExitCode {
             updates: Mutex::default(),
             listening: AtomicBool::new(false),
             scan: Mutex::default(),
+            unknown: Mutex::default(),
             controller: Mutex::default(),
         })
         .setup(background::setup)
@@ -771,6 +780,8 @@ fn main() -> std::process::ExitCode {
             backup::cancel_backup,
             backup::import_settings,
             background::get_settings,
+            background::formats_get,
+            background::formats_set,
             background::set_system_language,
             background::get_mcp_settings,
             background::set_settings,

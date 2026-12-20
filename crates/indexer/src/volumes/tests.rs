@@ -121,3 +121,55 @@ fn disconnect_remap_and_refresh_preserve_text_and_file_ids() -> Result<()> {
 fn system_mount_table_is_readable() {
     assert!(system::mounted().is_ok())
 }
+
+#[test]
+fn format_changes_respect_offline_roots_and_external_scan_intervals() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path().canonicalize()?;
+    let data = dir.join("index");
+    let mut writer = Writer::create(&data)?;
+    let volume = Volume {
+        uid: "format-test".into(),
+        mount: dir.join("drive"),
+        kind: VolumeKind::Removable,
+    };
+    mount(std::slice::from_ref(&volume));
+    let root = volume.mount.join("project");
+    fs::create_dir_all(&root)?;
+    fs::write(root.join("a.nfo"), "合成样本")?;
+    crate::add_root(&data, &root)?;
+    writer.transaction(|batch| batch.put(Input::plain("合成样本")))?;
+    let settings = data.join("settings.json");
+    fs::write(&settings, r#"{"formats":{"nfo":"txt"}}"#)?;
+    let mut scanner = Scanner::default();
+    let mut run = |jobs: &[Control]| {
+        scanner.scan(
+            &data,
+            &mut writer,
+            false,
+            jobs,
+            &Gate::default(),
+            |_| Ok(()),
+        )
+    };
+    assert_eq!(run(&[])?.unwrap().indexed, 1);
+    assert!(run(&[])?.is_none());
+    fs::write(&settings, r#"{"formats":{"nfo":"invalid"}}"#)?;
+    assert!(run(&[Control::FormatsChanged]).is_err());
+    assert_eq!(Reader::open(&data)?.files()?.len(), 1);
+    mount(&[]);
+    fs::write(&settings, r#"{"formats":{"nfo":"ignore"}}"#)?;
+    let offline = run(&[Control::FormatsChanged])?.unwrap();
+    assert_eq!(
+        (offline.offline, offline.removed, offline.indexed),
+        (1, 0, 1)
+    );
+    mount(&[volume]);
+    let online = run(&[])?.unwrap();
+    assert_eq!((online.offline, online.removed, online.indexed), (0, 1, 0));
+    fs::write(&settings, "{}")?;
+    let reset = run(&[Control::FormatsChanged])?.unwrap();
+    assert_eq!(reset.unknown.values().next().unwrap()[0].count, 1);
+    SIMULATED.set(None);
+    Ok(())
+}

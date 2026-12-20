@@ -39,6 +39,7 @@ pub enum MonitorEvent {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Control {
+    FormatsChanged,
     RefreshVectors,
     Embedded(Option<Vec<Vec<f32>>>),
     Plan(store::egress::Plan),

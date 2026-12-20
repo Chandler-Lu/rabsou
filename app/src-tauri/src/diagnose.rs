@@ -230,7 +230,7 @@ impl Session {
                 })
             })
             .unwrap_or(path);
-        let kind = Kind::for_path(&path);
+        let kind = self.formats.for_path(&path);
         let meta = path.metadata().ok();
         let mut d = Diagnosis {
             id: 0,

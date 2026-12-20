@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use super::{Failure, Outcome, PageRequest, Process, RenderedPage};
+use super::{Failure, Formats, Kind, Outcome, PageRequest, Process, RenderedPage};
 use std::{
     io,
     path::PathBuf,
@@ -65,6 +65,16 @@ impl Pool {
         stop: &AtomicBool,
         accept: impl Fn(Outcome) -> io::Result<()> + Sync,
     ) -> io::Result<()> {
+        self.run_with_formats(paths, &Formats::default(), stop, accept)
+    }
+
+    pub fn run_with_formats(
+        &self,
+        paths: &[PathBuf],
+        formats: &Formats,
+        stop: &AtomicBool,
+        accept: impl Fn(Outcome) -> io::Result<()> + Sync,
+    ) -> io::Result<()> {
         let next = AtomicUsize::new(0);
         thread::scope(|scope| {
             let mut handles = Vec::new();
@@ -82,7 +92,12 @@ impl Pool {
                             if child.is_none() {
                                 child = Some(Process::start("--parser")?);
                             }
-                            let result = self.exchange(child.as_mut().unwrap(), path, stop);
+                            let process = child.as_mut().unwrap();
+                            let result = match formats.target(path) {
+                                Some("ignore") => Err(Failure::Unsupported),
+                                Some(target) => self.exchange(process, &(path, target), stop),
+                                None => self.exchange(process, path, stop),
+                            };
                             if stop.load(Ordering::Relaxed) {
                                 return Ok(());
                             }
@@ -159,12 +174,27 @@ pub struct PageRenderer(Option<Process>);
 
 impl PageRenderer {
     pub fn render(&mut self, request: &PageRequest) -> Result<RenderedPage, Failure> {
+        self.render_as(request, Kind::for_path(&request.path).unwrap_or(Kind::Pdf))
+    }
+
+    pub fn render_as(
+        &mut self,
+        request: &PageRequest,
+        kind: Kind,
+    ) -> Result<RenderedPage, Failure> {
+        if !matches!(kind, Kind::Image | Kind::Pdf) {
+            return Err(Failure::Unsupported);
+        }
         let pool = Pool::default();
         for attempt in 0..2 {
             if self.0.is_none() {
                 self.0 = Some(Process::start("--parser").map_err(|_| Failure::Io)?);
             }
-            let result = pool.exchange(self.0.as_mut().unwrap(), request, &AtomicBool::new(false));
+            let result = pool.exchange(
+                self.0.as_mut().unwrap(),
+                &(request, kind == Kind::Image),
+                &AtomicBool::new(false),
+            );
             if matches!(result, Err(Failure::Crashed | Failure::Timeout)) {
                 self.0 = None;
                 if attempt == 0 {

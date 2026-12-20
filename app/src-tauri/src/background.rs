@@ -70,6 +70,7 @@ impl Language {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Settings {
+    formats: indexer::Formats,
     pub search: crate::history::Preferences,
     language: Language,
     // 由 WebView 报告的系统语言只在本次运行中有效。
@@ -85,9 +86,10 @@ pub(super) struct Settings {
     warning: Option<&'static str>,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Patch {
+    formats: Option<indexer::Formats>,
     search: Option<crate::history::Preferences>,
     language: Option<Language>,
     mcp: Option<McpEdit>,
@@ -182,6 +184,7 @@ impl Settings {
             shortcut(&self.shortcut)?;
         }
         Ok(Patch {
+            formats: Some(self.formats.clone()),
             search: Some(self.search),
             language: Some(self.language),
             mcp: None,
@@ -200,6 +203,7 @@ impl Settings {
 
     fn patched(&self, patch: Patch) -> Self {
         Self {
+            formats: patch.formats.unwrap_or_else(|| self.formats.clone()),
             search: patch.search.unwrap_or(self.search),
             language: patch.language.unwrap_or(self.language),
             system_language: self.system_language,
@@ -469,6 +473,41 @@ pub(super) async fn check_update(
         .map_err(|_| "检查更新失败")?
 }
 
+#[derive(Serialize)]
+pub(super) struct FormatSettings {
+    rules: indexer::Formats,
+    unknown: Vec<indexer::Unknown>,
+}
+
+#[tauri::command]
+pub(super) fn formats_get(app: AppHandle) -> FormatSettings {
+    let rules = get_settings(app.state()).formats;
+    let desktop = app.state::<super::Desktop>();
+    let project = desktop.session().ok().and_then(|s| s.status.project_id);
+    let mut unknown = project
+        .and_then(|id| desktop.unknown.lock().unwrap().get(&id).cloned())
+        .unwrap_or_default();
+    // 保存后，扫描完成前先从上次统计中移除已处理的扩展名。
+    unknown.retain(|item| !rules.has_rule(&item.ext));
+    FormatSettings { rules, unknown }
+}
+
+#[tauri::command]
+pub(super) fn formats_set(
+    app: AppHandle,
+    rules: std::collections::BTreeMap<String, String>,
+) -> Result<FormatSettings, &'static str> {
+    let formats = indexer::Formats::try_from(rules)?;
+    set_settings(
+        app.clone(),
+        Patch {
+            formats: Some(formats),
+            ..Default::default()
+        },
+    )?;
+    Ok(formats_get(app))
+}
+
 #[tauri::command]
 pub(super) fn set_settings(app: AppHandle, patch: Patch) -> Result<Settings, &'static str> {
     let (tx, rx) = mpsc::sync_channel(1);
@@ -537,7 +576,20 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
     }
     egress::set_system_proxy(settings.system_proxy);
     state.key = key;
+    let formats_changed = state.settings.formats != settings.formats;
     state.settings = settings.clone();
+    drop(state);
+    if formats_changed
+        && let Some(sender) = app
+            .state::<super::Desktop>()
+            .controller
+            .lock()
+            .unwrap()
+            .as_mut()
+    {
+        // 即使控制通道正在重连，下一轮扫描也会重新读取已保存的映射。
+        let _ = sender.send(indexer::Control::FormatsChanged);
+    }
     Ok(settings)
 }
 
@@ -712,10 +764,30 @@ mod tests {
     }
 
     #[test]
+    fn format_rules_survive_settings_edits_and_backup_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let old: Settings = serde_json::from_str(r#"{"background":true}"#).unwrap();
+        assert_eq!(old.formats, indexer::Formats::default());
+        let patch: Patch =
+            serde_json::from_str(r#"{"formats":{"nfo":"txt","log":"ignore"}}"#).unwrap();
+        let next = old.patched(patch);
+        assert!(next.background);
+        save(dir.path(), &next).unwrap();
+        assert_eq!(indexer::Formats::load(dir.path()).unwrap(), next.formats);
+        let patched =
+            read(dir.path()).patched(serde_json::from_str(r#"{"background":false}"#).unwrap());
+        assert_eq!(patched.formats, next.formats);
+        let imported = Settings::default().patched(next.import_patch(false).unwrap());
+        assert_eq!(imported.formats, next.formats);
+        assert!(serde_json::from_str::<Patch>(r#"{"formats":{"a":"b"}}"#).is_err());
+    }
+
+    #[test]
     fn settings_round_trip_and_recover_defaults() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()), Settings::default());
         let settings = Settings {
+            formats: Default::default(),
             search: Default::default(),
             language: Language::Ja,
             system_language: Language::System,

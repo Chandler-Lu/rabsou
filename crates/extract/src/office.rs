@@ -13,7 +13,7 @@ use std::{
 };
 use text::{CanonicalText, Loc, TextBuilder};
 
-pub(super) fn read(path: &Path) -> Result<CanonicalText, Failure> {
+pub(super) fn read(path: &Path, target: Option<&str>) -> Result<CanonicalText, Failure> {
     let mut options = ParseOptions::default();
     options.limits.package_bytes = 512 << 20;
     options.limits.part_bytes = 128 << 20;
@@ -25,13 +25,13 @@ pub(super) fn read(path: &Path) -> Result<CanonicalText, Failure> {
         .and_then(|s| s.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    let binary = match ext.as_str() {
+    let explicit_format = match target.unwrap_or(&ext) {
         "wps" => Some(DocumentFormat::Doc),
         "et" => Some(DocumentFormat::Xls),
         "dps" => Some(DocumentFormat::Ppt),
-        _ => None,
+        _ => target.and_then(DocumentFormat::from_extension),
     };
-    let file = if let Some(format) = binary {
+    let file = if let Some(format) = explicit_format {
         let input = std::fs::File::open(path).map_err(|_| Failure::Io)?;
         Document::from_reader_with(input, format, &options)
     } else {

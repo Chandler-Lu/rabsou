@@ -14,6 +14,7 @@ use text::OcrLine;
 
 pub(super) struct Local<'a> {
     data: &'a Path,
+    formats: &'a crate::Formats,
     model: Model,
     pub ready: bool,
     recognizer: Option<Result<Recognizer, Failure>>,
@@ -21,7 +22,7 @@ pub(super) struct Local<'a> {
 }
 
 impl<'a> Local<'a> {
-    pub fn new(data: &'a Path) -> Self {
+    pub fn new(data: &'a Path, formats: &'a crate::Formats) -> Self {
         let model = Preferences::load(data).model;
         let dir = directory(data);
         let ready = model.assets().iter().all(|a| {
@@ -31,6 +32,7 @@ impl<'a> Local<'a> {
         });
         Self {
             data,
+            formats,
             model,
             ready,
             recognizer: None,
@@ -54,12 +56,15 @@ impl<'a> Local<'a> {
             Recognizer::open(self.data, self.model).map_err(|_| Failure::Io)
         });
         let engine = engine.as_ref().map_err(|reason| *reason)?;
-        let image = self.renderer.render(&PageRequest {
-            path: path.to_path_buf(),
-            hash: Some(hash),
-            page,
-            scale: 200. / 72.,
-        })?;
+        let image = self.renderer.render_as(
+            &PageRequest {
+                path: path.to_path_buf(),
+                hash: Some(hash),
+                page,
+                scale: 200. / 72.,
+            },
+            self.formats.for_path(path).ok_or(Failure::Unsupported)?,
+        )?;
         engine.page(&image.webp).map_err(|_| Failure::Ocr)
     }
 

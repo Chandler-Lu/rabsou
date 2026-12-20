@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
+mod formats;
+pub use extract::BUILTINS;
+pub use formats::{Formats, Unknown};
 mod watch;
 pub use watch::{Control, Controller, Monitor, MonitorEvent, ScanStatus, index};
 mod external;
 mod recognize;
 mod scan;
-pub use scan::{Report, exclusion, temporary_files};
+pub use scan::{Report, exclusion, temporary_files, temporary_with_formats};
 pub type Pages = Vec<Vec<text::OcrLine>>;
 pub mod migration;
 mod roots;
@@ -172,12 +175,16 @@ pub struct PageRequest {
 #[serde(untagged)]
 enum ParseRequest {
     Extract(PathBuf),
-    Render(PageRequest),
+    Alias(PathBuf, String),
+    Render(PageRequest, bool),
 }
 
-fn render(parser: Option<&PdfParser>, request: PageRequest) -> Result<RenderedPage, Failure> {
+fn render(
+    parser: Option<&PdfParser>,
+    request: PageRequest,
+    image: bool,
+) -> Result<RenderedPage, Failure> {
     use std::io::Seek;
-    let image = Kind::for_path(&request.path) == Some(Kind::Image);
     let mut file = std::fs::File::open(request.path).map_err(|_| Failure::Io)?;
     if let Some(expected) = request.hash {
         let mut hash = blake3::Hasher::new();
@@ -205,20 +212,25 @@ fn parser() -> io::Result<()> {
                 .map_err(|_| Failure::Unsupported)
                 .and_then(|lib| PdfParser::load(&lib))
         };
-        let path = match ipc::receive(&mut input)? {
-            ParseRequest::Extract(path) => path,
-            ParseRequest::Render(request) => {
-                let parser = if Kind::for_path(&request.path) == Some(Kind::Image) {
+        let (path, target) = match ipc::receive(&mut input)? {
+            ParseRequest::Extract(path) => (path, None),
+            ParseRequest::Alias(path, target) => (path, Some(target)),
+            ParseRequest::Render(request, image) => {
+                let parser = if image {
                     None
                 } else {
                     pdf.get_or_insert_with(load).as_ref().ok()
                 };
-                let result = render(parser, request);
+                let result = render(parser, request, image);
                 ipc::send(&mut output, &result)?;
                 continue;
             }
         };
-        let result = match Kind::for_path(&path) {
+        let kind = match target.as_deref() {
+            Some(ext) => Kind::for_extension(ext),
+            None => Kind::for_path(&path),
+        };
+        let result = match kind {
             None => Err(Failure::Unsupported),
             Some(_) if !path.is_file() => Err(Failure::Io),
             Some(Kind::Pdf) => pdf
@@ -226,7 +238,7 @@ fn parser() -> io::Result<()> {
                 .as_ref()
                 .map_err(|e| *e)
                 .and_then(|parser| parser.extract(&path)),
-            Some(kind) => extract::read_document(&path, kind),
+            Some(kind) => extract::read_as(&path, kind, target.as_deref()),
         };
         ipc::send(&mut output, &result)?;
     }

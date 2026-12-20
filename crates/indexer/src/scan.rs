@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 完整比对目录元数据，只为变化的文件计算内容哈希。同一解析器下每个哈希最多派发一次解析。
 use crate::{
-    Failure, Kind, Pool,
+    Failure, Formats, Kind, Pool, formats,
     roots::{online, relative_path},
     watch::{Control, Gate},
 };
@@ -26,7 +26,13 @@ const EXTERNAL_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const QUIET: Duration = Duration::from_secs(2);
 type Key = (i64, String);
 type Hash = [u8; 32];
-type ParseKey = (Kind, Hash, Option<String>, bool);
+type ParseKey = (
+    Kind,
+    Hash,
+    Option<String>,
+    bool,
+    std::borrow::Cow<'static, str>,
+);
 type Counts = BTreeMap<i64, (usize, usize)>;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -41,6 +47,7 @@ pub struct Report {
     pub needs_model: bool,
     pub ocr_pages: usize,
     pub ocr_reused: usize,
+    pub unknown: BTreeMap<i64, Vec<crate::Unknown>>,
 }
 
 #[derive(Default)]
@@ -54,6 +61,10 @@ pub(crate) struct Scanner {
     pub offline: BTreeSet<i64>,
     boundaries: BTreeMap<i64, BTreeSet<PathBuf>>,
     started: bool,
+    formats: Formats,
+    applied: BTreeMap<i64, Formats>,
+    projects: BTreeMap<i64, BTreeSet<i64>>,
+    unknown: BTreeMap<i64, formats::Statistics>,
     inventory: Vec<(Kind, FileMeta)>,
 }
 
@@ -134,6 +145,8 @@ fn inventory(
     root: &Root,
     boundaries: &BTreeSet<PathBuf>,
     data: &Path,
+    formats: &Formats,
+    mut unknown: impl FnMut(&Path, String),
     mut visit: impl FnMut(Kind, FileMeta),
 ) -> Result<()> {
     ensure!(online(root), "目录暂时不可读");
@@ -185,10 +198,12 @@ fn inventory(
                     continue;
                 }
                 stack.push(path);
-            } else if kind.is_file()
-                && let Some(parser) = Kind::for_path(&path)
-            {
-                visit(parser, metadata(root, &path)?);
+            } else if kind.is_file() {
+                if let Some(parser) = formats.for_path(&path) {
+                    visit(parser, metadata(root, &path)?);
+                } else if let Some(ext) = formats.unknown(&path) {
+                    unknown(&path, ext);
+                }
             }
         }
     }
@@ -198,6 +213,14 @@ fn inventory(
 
 /// 临时会话只保留最新两万条，编号按解析顺序递增，便于命中后按编号查找。
 pub fn temporary_files(path: &Path, data: &Path) -> Result<(Vec<crate::FileRecord>, usize)> {
+    temporary_with_formats(path, data, &Formats::load(data)?)
+}
+
+pub fn temporary_with_formats(
+    path: &Path,
+    data: &Path,
+    formats: &Formats,
+) -> Result<(Vec<crate::FileRecord>, usize)> {
     let location = crate::roots::location(data, path)?;
     let root = Root {
         id: 1,
@@ -215,6 +238,8 @@ pub fn temporary_files(path: &Path, data: &Path) -> Result<(Vec<crate::FileRecor
         &root,
         &BTreeSet::new(),
         &data.canonicalize()?,
+        formats,
+        |_, _| {},
         |kind, meta| {
             recent.insert((meta.mtime, meta.relative), (kind, meta.size));
             if recent.len() > 20_000 {
@@ -340,7 +365,9 @@ impl Scanner {
         gate: &Gate,
         mut progress: impl FnMut(&Counts) -> Result<()>,
     ) -> Result<Option<Report>> {
-        let mut local = crate::recognize::Local::new(data);
+        let formats = Formats::load(data)?;
+        let changed_formats = formats != self.formats;
+        let mut local = crate::recognize::Local::new(data, &formats);
         let mut needs_model = false;
         let mut retries = BTreeSet::new();
         let mut rescan = BTreeSet::new();
@@ -352,6 +379,16 @@ impl Scanner {
             roots = db.roots()?;
         }
         let projects = db.projects()?;
+        let memberships = projects
+            .items
+            .iter()
+            .map(|p| (p.id, p.roots.clone()))
+            .collect();
+        if !self.started
+            && let Some(json) = db.scanned_formats()?
+        {
+            self.applied = serde_json::from_str(&json)?;
+        }
         let mut deep = BTreeSet::new();
         for job in jobs {
             match job {
@@ -374,7 +411,8 @@ impl Scanner {
                     rescan.insert(*root);
                 }
                 Control::Plan(plan) => self.plan = plan.clone(),
-                Control::Pause(_)
+                Control::FormatsChanged
+                | Control::Pause(_)
                 | Control::Recognized(_)
                 | Control::Embedded(_)
                 | Control::RefreshVectors => {}
@@ -399,7 +437,10 @@ impl Scanner {
                 }
             }
         }
-        let changed_roots = roots != self.roots || boundaries != self.boundaries;
+        let changed_roots =
+            roots != self.roots || boundaries != self.boundaries || self.projects != memberships;
+        let mut stats_changed = false;
+        self.unknown.retain(|id, _| boundaries.contains_key(id));
         let mut offline = BTreeSet::new();
         let mut old = db.scan_files()?;
         // 整个目录读完才判定删除。跨轮次复用清单的容量，不保留上次的文件信息。
@@ -425,6 +466,7 @@ impl Scanner {
             if external
                 && !immediate
                 && !changed_roots
+                && !changed_formats
                 && !model_changed
                 && !rescan.contains(&root.id)
                 && !deep.contains(&root.id)
@@ -444,16 +486,27 @@ impl Scanner {
                 self.checked.insert(root.id, now);
             }
             files.clear();
-            let Ok(()) = inventory(root, &boundaries[&root.id], data, |parser, meta| {
-                files.push((parser, meta))
-            }) else {
+            let mut stats = formats::Statistics::new();
+            let Ok(()) = inventory(
+                root,
+                &boundaries[&root.id],
+                data,
+                &formats,
+                |path, ext| {
+                    formats::count_unknown(&mut stats, &projects, &paths, root.id, path, ext)
+                },
+                |parser, meta| files.push((parser, meta)),
+            ) else {
                 offline.insert(root.id);
                 continue;
             };
             if external {
                 checked.insert(root.id);
             }
-            let instant = immediate || changed_roots || external;
+            stats_changed |= self.unknown.get(&root.id) != Some(&stats);
+            self.unknown.insert(root.id, stats);
+            let prior = self.applied.get(&root.id).cloned().unwrap_or_default();
+            let instant = immediate || changed_roots || changed_formats || external;
             for (kind, meta) in files.drain(..) {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
@@ -464,7 +517,12 @@ impl Scanner {
                     && local.ready
                     && previous
                         .as_ref()
-                        .and_then(|r| r.engine.as_ref())
+                        .and_then(|r| {
+                            r.parser
+                                .as_deref()?
+                                .split_once('@')
+                                .map(|(_, engine)| engine)
+                        })
                         .is_some_and(|s| s.starts_with("ppocrv6-") && s != local.engine());
                 let requested = previous.as_ref().is_some_and(|row| {
                     (row.failed
@@ -489,9 +547,19 @@ impl Scanner {
                     && (rebuild.contains(&root.id)
                         || !(unchanged && (pending_model || change_model)));
                 if !retry
+                    && unchanged
                     && previous.is_some_and(|row| {
-                        (row.size, row.mtime, row.ctime) == (meta.size, meta.mtime, meta.ctime)
-                            && (row.version.is_some_and(|v| v >= kind.version()) || row.failed)
+                        let path = Path::new(&meta.relative);
+                        let parser = formats.parser(path, kind);
+                        if row.failed {
+                            return prior.for_path(path) == Some(kind)
+                                && prior.parser(path, kind) == parser;
+                        }
+                        row.version.is_some_and(|v| v >= kind.version())
+                            && row.parser.as_deref().is_some_and(|saved| {
+                                saved == parser
+                                    || (visual && saved.split('@').next() == Some(kind.parser()))
+                            })
                     })
                 {
                     needs_model |= pending_model && !local.ready;
@@ -504,7 +572,8 @@ impl Scanner {
                             defer,
                             retry: requested,
                             // 切换服务、首次安装本地模型均不回传存量文档。
-                            engine: if (unchanged && !explicit)
+                            engine: if formats.target(Path::new(&meta.relative)).is_some()
+                                || (unchanged && !explicit)
                                 || (rebuild.contains(&root.id) && !requested)
                             {
                                 None
@@ -538,7 +607,7 @@ impl Scanner {
                 &key,
                 None,
                 now,
-                immediate || changed_roots || checked.contains(&key.0),
+                immediate || changed_roots || changed_formats || checked.contains(&key.0),
             ) {
                 removed.push((key.0, row.id));
             } else {
@@ -546,7 +615,12 @@ impl Scanner {
             }
         }
         self.waiting.retain(|key, _| pending.contains(key));
+        for id in &offline {
+            stats_changed |= self.unknown.remove(id).is_some();
+        }
         if self.started
+            && !stats_changed
+            && !changed_formats
             && !changed_roots
             && self.offline == offline
             && jobs.is_empty()
@@ -587,7 +661,13 @@ impl Scanner {
             gate.wait();
             match fingerprint(&item.path) {
                 Ok(hash) => groups
-                    .entry((kind, hash, item.engine.clone(), item.defer))
+                    .entry((
+                        kind,
+                        hash,
+                        item.engine.clone(),
+                        item.defer,
+                        formats.parser(&item.path, kind),
+                    ))
                     .or_default()
                     .push(item),
                 Err(_) => errors.push(item),
@@ -599,7 +679,7 @@ impl Scanner {
         rebuild.retain(|root| !offline.contains(root));
         let mut reset = BTreeSet::new();
         let mut retry_pages = BTreeSet::new();
-        for ((kind, hash, engine, defer), files) in groups {
+        for ((kind, hash, engine, defer, parser), files) in groups {
             let whole = kind == Kind::Pdf && engine.is_some() && self.plan.whole;
             let rebuilding = files.iter().any(|f| rebuild.contains(&f.meta.root));
             if rebuilding {
@@ -610,7 +690,7 @@ impl Scanner {
             let mut found = if whole || rebuilding {
                 None
             } else {
-                db.cached(&hash, kind.parser(), kind.version())?
+                db.cached(&hash, &parser, kind.version())?
             };
             if !rebuilding && found.is_none() && matches!(kind, Kind::Image | Kind::Pdf) {
                 let parser = engine.as_ref().map_or_else(
@@ -626,7 +706,7 @@ impl Scanner {
             } else if kind == Kind::Image && defer {
                 deferred_images.extend(files);
             } else {
-                fresh.push(((kind, hash, engine, defer), files));
+                fresh.push(((kind, hash, engine, defer, parser), files));
             }
         }
         drop(db);
@@ -660,13 +740,14 @@ impl Scanner {
                 &mut advance,
                 &mut scans,
                 self.plan.whole,
+                &formats,
             )?;
             Ok(())
         })?;
         // 慢速识别不能占用写事务。每页缓存可独立恢复，正文和文件关联同时提交。
         for (index, mut doc, attempts) in scans {
             gate.wait();
-            let ((kind, hash, engine, _), files) = &fresh[index];
+            let ((kind, hash, engine, _, _), files) = &fresh[index];
             let mut external = None;
             if let Some(engine) = engine {
                 let rules = store::egress::load(data)?.roots;
@@ -753,7 +834,23 @@ impl Scanner {
             }
         }
         report.offline = offline.len();
+        self.unknown.retain(|root, _| !offline.contains(root));
+        report.unknown = formats::summarize(&self.unknown);
+        let mut applied = self.applied.clone();
+        applied.retain(|id, _| boundaries.contains_key(id));
+        for root in &roots {
+            if !offline.contains(&root.id) && !skipped.contains(&root.id) {
+                if formats == Formats::default() {
+                    applied.remove(&root.id);
+                } else {
+                    applied.insert(root.id, formats.clone());
+                }
+            }
+        }
         writer.transaction(|batch| {
+            if applied != self.applied {
+                batch.save_scanned_formats(&serde_json::to_string(&applied)?)?;
+            }
             for (root, id) in removed {
                 if !offline.contains(&root) && batch.root_matches(&roots, root)? {
                     batch.unlink_file(id)?;
@@ -767,6 +864,9 @@ impl Scanner {
         })?;
         search::synchronize(data)?;
         (report.indexed, report.failed) = Reader::open(data)?.index_counts()?;
+        self.applied = applied;
+        self.formats = formats;
+        self.projects = memberships;
         self.boundaries = boundaries;
         self.roots = roots;
         self.offline = offline;
@@ -782,6 +882,7 @@ fn parse_groups(
     advance: &mut impl FnMut(i64) -> Result<()>,
     scans: &mut Vec<(usize, crate::Extracted, u8)>,
     whole: bool,
+    formats: &Formats,
 ) -> Result<()> {
     if groups.is_empty() {
         return Ok(());
@@ -793,13 +894,18 @@ fn parse_groups(
     thread::scope(|scope| {
         let (tx, rx) = mpsc::sync_channel(1);
         let producer = scope.spawn(move || {
-            Pool::default().run(&paths, |row| {
-                tx.send(row)
-                    .map_err(|_| std::io::ErrorKind::BrokenPipe.into())
-            })
+            Pool::default().run_with_formats(
+                &paths,
+                formats,
+                &std::sync::atomic::AtomicBool::new(false),
+                |row| {
+                    tx.send(row)
+                        .map_err(|_| std::io::ErrorKind::BrokenPipe.into())
+                },
+            )
         });
         for row in rx {
-            let ((kind, hash, engine, defer), files) = &groups[row.id];
+            let ((kind, hash, engine, defer, parser), files) = &groups[row.id];
             report.parsed += 1;
             // 正文必须来自计算哈希时的那一版，避免把改写中的文件错挂到旧哈希。
             let result = match row.result {
@@ -831,7 +937,7 @@ fn parse_groups(
                     let partial = doc.document.partial;
                     let id = batch.put(Input {
                         hash: *hash,
-                        parser: kind.parser(),
+                        parser,
                         version: kind.version(),
                         document: doc.document,
                     })?;

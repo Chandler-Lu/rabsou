@@ -35,11 +35,12 @@ impl Temporary {
         notify: impl Fn(ParseProgress) + Sync + Send + 'static,
         finished: impl FnOnce() + Send + 'static,
     ) -> Result<Self, &'static str> {
-        let (files, skipped) =
-            indexer::temporary_files(path, data).map_err(|_| "无法读取临时文件夹")?;
+        let formats = indexer::Formats::load(data).map_err(|_| "无法读取格式设置")?;
+        let (files, skipped) = indexer::temporary_with_formats(path, data, &formats)
+            .map_err(|_| "无法读取临时文件夹")?;
         let paths: Vec<_> = files
             .iter()
-            .take_while(|f| Kind::for_path(&f.path) != Some(Kind::Image))
+            .take_while(|f| formats.for_path(&f.path) != Some(Kind::Image))
             .map(|f| f.path.clone())
             .collect();
         let images = files.len() - paths.len();
@@ -72,6 +73,7 @@ impl Temporary {
             partial: 0,
         };
         let session = Arc::new(Session {
+            formats: formats.clone(),
             engine: search::Engine::memory(cache.clone()),
             files,
             status,
@@ -93,7 +95,7 @@ impl Temporary {
                 slots: 2,
                 ..Default::default()
             };
-            let result = pool.run_cancellable(&paths, &cancel, |outcome| {
+            let result = pool.run_with_formats(&paths, &formats, &cancel, |outcome| {
                 let mut unrecognized = 0;
                 let doc = outcome.result.ok().map(|doc| {
                     unrecognized = doc.pages.iter().filter(|p| p.needs_ocr).count();

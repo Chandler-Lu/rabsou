@@ -251,6 +251,7 @@ impl Session {
                 .to_string_lossy()
                 .into_owned(),
             ext: file.ext.clone(),
+            preview_ext: self.formats.alias(&file.ext).map(str::to_owned),
             size: file.size,
             mtime: file.mtime,
             count: found.count,
