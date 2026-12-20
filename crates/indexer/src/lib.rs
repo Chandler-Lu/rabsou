@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
 mod archive;
+#[cfg(windows)]
+mod child_job;
 mod formats;
 pub use extract::BUILTINS;
 pub use formats::{Formats, Unknown};
@@ -45,17 +47,27 @@ pub struct Outcome {
     pub result: Result<Extracted, Failure>,
 }
 
-struct Process(Child);
+struct Process(Child, #[cfg(windows)] child_job::Job);
 
 impl Process {
     fn start(role: &str) -> io::Result<Self> {
+        #[cfg(windows)]
+        let job = child_job::Job::new()?;
         let child = Command::new(std::env::current_exe()?)
             .arg(role)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()?;
-        Ok(Self(child))
+        let process = Self(
+            child,
+            #[cfg(windows)]
+            job,
+        );
+        // 子进程收到第一条请求才开始工作。绑定失败时由 Process::drop 回收。
+        #[cfg(windows)]
+        process.1.attach(&process.0)?;
+        Ok(process)
     }
 }
 

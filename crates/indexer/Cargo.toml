@@ -38,5 +38,16 @@ harness = false
 name = "incremental"
 harness = false
 
+[[test]]
+name = "parent_exit"
+harness = false
+
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version="0.61", features=["Win32_Foundation","Win32_Storage_FileSystem","Win32_NetworkManagement_WNet"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_WNet",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }
