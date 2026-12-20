@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from 'vitest'
-import { clearGroup, compileFilters, emptyFilters, filterLabels, folderLabels, type Filters } from './filters'
+import { clearGroup, compileFilters, emptyFilters, filterLabels, folderLabels, formatFamily, formats, type Filters } from './filters'
 import { filterText as t } from './messages'
 
 function compile(overrides: Partial<Filters>) {
@@ -43,5 +43,19 @@ test('同名文件夹按编号区分，逐项清除只移除本组', () => {
   expect(labels.map(label => label.text)).toEqual(['文档（2）', 'PDF、无扩展名', '2026-01-01及以前', '≤ 0 MB'])
   for (const item of labels) {
     expect(filterLabels(clearGroup(all, item.group), roots)).toEqual(labels.filter(label => label !== item))
+  }
+})
+
+test('Office 变体逐项筛选，图标沿用同类文档', () => {
+  const groups = {
+    docx: ['docm', 'dotx', 'dotm'], xlsx: ['xlsm', 'xltx', 'xltm', 'xlsb'],
+    pptx: ['pptm', 'potx', 'potm', 'ppsx', 'ppsm'], wps: ['wpt'], et: ['ett'], dps: ['dpt'],
+  }
+  for (const [family, exts] of Object.entries(groups)) {
+    for (const ext of exts) {
+      expect(formats).toContain(ext)
+      expect(formatFamily(ext)).toBe(family)
+      expect(compile({ types: ext.toUpperCase() })).toMatchObject({ exts: [ext] })
+    }
   }
 })

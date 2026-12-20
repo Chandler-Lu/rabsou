@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { computed } from 'vue'
+import { formatFamily } from './filters'
 import type { Preview } from './backend'
 import { locationLabel, previewRows } from './preview'
 
@@ -10,7 +11,7 @@ const gutter = computed(() => Math.max(4.5, (props.page.locs.at(-1)?.label.lengt
 </script>
 
 <template>
-  <div class="preview-page" :data-offset="page.offset" :style="{ '--gutter': gutter }" :role="ext === 'xlsx' ? 'table' : undefined">
+  <div class="preview-page" :data-offset="page.offset" :style="{ '--gutter': gutter }" :role="formatFamily(ext) === 'xlsx' ? 'table' : undefined">
     <template v-for="row in rows" :key="row.loc.start">
       <div v-if="row.heading" class="page-label">{{ locationLabel(row.loc) }}</div>
       <div class="reading-row" :class="row.loc.kind" :role="row.loc.kind === 'cell' ? 'row' : undefined">

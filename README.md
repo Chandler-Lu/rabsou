@@ -48,10 +48,14 @@
 | 文件类型 | 可以查看的内容 |
 | --- | --- |
 | PDF | 提取已有文字，整理版面换行。在文本和原页之间切换，查看高亮、翻页和缩放 |
-| Word、Excel、PowerPoint | 搜索 DOCX 段落、XLSX 工作表和单元格、PPTX 幻灯片及备注。预览显示提取的文字 |
+| Word | 搜索 DOCX、DOCM、DOTX、DOTM 中的段落和表格 |
+| Excel | 搜索 XLSX、XLSM、XLTX、XLTM、XLSB 中的内容，查看工作表和单元格地址 |
+| PowerPoint | 搜索 PPTX、PPTM、POTX、POTM、PPSX、PPSM 中的幻灯片文字和备注 |
 | 文本、代码、网页与邮件 | 支持 TXT、Markdown、CSV、JSON、日志、常见源代码、HTML、RTF、EML 和 EPUB |
 | 图片与扫描件 | 识别 PNG、JPEG、TIFF、BMP、WebP 和扫描 PDF 中的文字，可对照原图或原页 |
-| 旧版 Office、WPS 和 OFD | 尽量提取 DOC、XLS、PPT、WPS、ET、DPS、OFD 中的文字，内容可能不完整 |
+| 旧版 Office、WPS 和 OFD | 尽量提取 DOC、XLS、PPT、WPS、ET、DPS、WPT、ETT、DPT、OFD 中的文字。部分模板可能没有可搜索的正文 |
+
+兔搜读取带宏文档时不会执行宏。
 
 **图片和扫描件**可用本地 OCR。首次识别时，兔搜会从 GitHub 自动下载缺少的模型文件。也可以在「设置 → 本地 OCR」选择高精度或轻量模型。模型就绪后可离线识别。首轮选了「稍后」也可以从底栏「未索引」重新处理。
 

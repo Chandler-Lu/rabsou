@@ -69,8 +69,17 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
     (Kind::Eml, &["eml"]),
     (Kind::Epub, &["epub"]),
     (Kind::Ofd, &["ofd"]),
-    (Kind::Legacy, &["doc", "xls", "ppt", "wps", "et", "dps"]),
-    (Kind::Office, &["docx", "xlsx", "pptx"]),
+    (
+        Kind::Legacy,
+        &["doc", "xls", "ppt", "wps", "et", "dps", "wpt", "ett", "dpt"],
+    ),
+    (
+        Kind::Office,
+        &[
+            "docx", "docm", "dotx", "dotm", "xlsx", "xlsm", "xltx", "xltm", "xlsb", "pptx", "pptm",
+            "potx", "potm", "ppsx", "ppsm",
+        ],
+    ),
     (
         Kind::Plain,
         &[

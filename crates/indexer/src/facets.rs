@@ -69,9 +69,13 @@ fn year_start(year: i32) -> u64 {
 fn category(ext: &str) -> &'static str {
     match ext {
         "pdf" => "pdf",
-        "doc" | "docx" | "docm" | "wps" | "rtf" | "odt" => "word",
-        "xls" | "xlsx" | "xlsm" | "xlsb" | "et" | "csv" | "ods" => "excel",
-        "ppt" | "pptx" | "pptm" | "dps" | "odp" => "powerpoint",
+        "doc" | "docx" | "docm" | "dotx" | "dotm" | "wps" | "wpt" | "rtf" | "odt" => "word",
+        "xls" | "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "et" | "ett" | "csv" | "ods" => {
+            "excel"
+        }
+        "ppt" | "pptx" | "pptm" | "potx" | "potm" | "ppsx" | "ppsm" | "dps" | "dpt" | "odp" => {
+            "powerpoint"
+        }
         "html" | "xhtml" | "htm" | "eml" | "epub" | "mht" | "mhtml" | "msg" => "web",
         "png" | "jpg" | "jpeg" | "tif" | "tiff" | "webp" | "bmp" | "gif" | "heic" | "avif" => {
             "image"
@@ -234,6 +238,30 @@ impl Distribution {
 mod tests {
     use super::*;
     use crate::FolderScope;
+
+    #[test]
+    fn office_variants_keep_their_family_and_parser() {
+        for (family, extensions) in [
+            ("word", "docm dotx dotm wpt"),
+            ("excel", "xlsm xltx xltm xlsb ett"),
+            ("powerpoint", "pptm potx potm ppsx ppsm dpt"),
+        ] {
+            for ext in extensions.split_whitespace() {
+                let path = std::path::PathBuf::from(format!("test.{}", ext.to_ascii_uppercase()));
+                let kind = extract::Kind::for_path(&path).unwrap();
+                assert_eq!(category(ext), family);
+                assert_eq!(
+                    kind.parser(),
+                    if matches!(ext, "wpt" | "ett" | "dpt") {
+                        "legacy"
+                    } else {
+                        "office"
+                    }
+                );
+            }
+        }
+    }
+
     #[test]
     fn local_year_boundaries() {
         for year in [2000, 2024, 2027] {

@@ -3,7 +3,18 @@ import type { FileFilter, Folder, FolderScope } from './backend'
 import { filterText as t } from './messages'
 
 export const units = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 }
-export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'doc', 'xls', 'ppt', 'wps', 'et', 'dps', 'ofd', 'html', 'rtf', 'eml', 'epub']
+const variants = new Map([
+  ['docm', 'docx'], ['dotx', 'docx'], ['dotm', 'docx'], ['wpt', 'wps'],
+  ['xlsm', 'xlsx'], ['xltx', 'xlsx'], ['xltm', 'xlsx'], ['xlsb', 'xlsx'], ['ett', 'et'],
+  ['pptm', 'pptx'], ['potx', 'pptx'], ['potm', 'pptx'], ['ppsx', 'pptx'], ['ppsm', 'pptx'], ['dpt', 'dps'],
+])
+
+// 仅供图标和预览复用，筛选始终传入原扩展名。
+export function formatFamily(ext: string) {
+  return variants.get(ext) ?? ext
+}
+
+export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'doc', 'xls', 'ppt', 'wps', 'et', 'dps', 'ofd', 'html', 'rtf', 'eml', 'epub', ...variants.keys()]
 export type FilterGroup = 'roots' | 'types' | 'date' | 'size'
 
 export function emptyFilters() {

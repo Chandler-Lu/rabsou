@@ -26,9 +26,9 @@ pub(super) fn read(path: &Path, target: Option<&str>) -> Result<CanonicalText, F
         .unwrap_or_default()
         .to_ascii_lowercase();
     let explicit_format = match target.unwrap_or(&ext) {
-        "wps" => Some(DocumentFormat::Doc),
-        "et" => Some(DocumentFormat::Xls),
-        "dps" => Some(DocumentFormat::Ppt),
+        "wps" | "wpt" => Some(DocumentFormat::Doc),
+        "et" | "ett" => Some(DocumentFormat::Xls),
+        "dps" | "dpt" => Some(DocumentFormat::Ppt),
         _ => target.and_then(DocumentFormat::from_extension),
     };
     let file = if let Some(format) = explicit_format {

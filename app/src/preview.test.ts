@@ -48,9 +48,11 @@ test('表格地址、段落层级和代码着色按位置渲染，原文中的�
   expect(code).not.toContain('<img>')
   expect(code).toContain('class="focus">预算</mark>')
   p.locs[0] = { ...p.locs[0], label: '采购!AB7', kind: 'cell' }
-  const table = await render('xlsx')
-  expect(table).toContain('role="table"')
-  expect(table).toContain('采购!AB7')
+  for (const ext of ['xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb']) {
+    const table = await render(ext)
+    expect(table).toContain('role="table"')
+    expect(table).toContain('采购!AB7')
+  }
   p.locs[0] = { ...p.locs[0], kind: 'paragraph', heading: 2 }
   expect(await render('docx')).toContain('aria-level="2"')
 })

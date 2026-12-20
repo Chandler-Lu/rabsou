@@ -23,7 +23,7 @@ import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
 import ProjectMenu from './ProjectMenu.vue'
 import FilterDialog from './FilterDialog.vue'
-import { clearGroup, emptyFilters, type Filters } from './filters'
+import { clearGroup, emptyFilters, formatFamily, type Filters } from './filters'
 import TextPreview from './TextPreview.vue'
 import './style.css'
 import './settings.css'
@@ -160,7 +160,8 @@ function retryRegex(pattern: string) {
   input.value?.focus()
 }
 
-function formatBadge(ext: string) {
+function formatBadge(extension: string) {
+  const ext = formatFamily(extension)
   const labels: Record<string, string> = { docx: 'DOC', xlsx: 'XLS', pptx: 'PPT', markdown: 'MD', html: 'HTM', xhtml: 'HTM', epub: 'EPUB' }
   return labels[ext] ?? (ext && ext.length <= 3 ? ext.toUpperCase() : 'TXT')
 }
@@ -399,7 +400,7 @@ onUnmounted(() => {
             @click="selected = windowRows.start + i; if (previewShown) remember()" @dblclick="open(windowRows.start + i)"
             @focus="selected = windowRows.start + i">
             <span v-if="hit.approx && windowRows.start + i === exactCount" class="partition">{{ u.divider.replace('{n}', String(hits.length - exactCount)) }}</span>
-            <svg class="file-icon" :class="hit.ext" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
+            <svg class="file-icon" :class="formatFamily(hit.ext)" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
             <div class="details">
               <div class="filename">
                 <strong :title="hit.name"><SnippetText v-if="!hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /><template v-else>{{ hit.name }}</template></strong>
