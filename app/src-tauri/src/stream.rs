@@ -33,6 +33,15 @@ pub enum SearchEvent {
         verified: usize,
     },
     Facets(indexer::facets::Facets),
+    Approx {
+        hits: Vec<Hit>,
+    },
+    #[serde(rename = "approxDone")]
+    ApproxDone {
+        total: usize,
+        order: Vec<i64>,
+        scores: Vec<f64>,
+    },
     Done {
         total: usize,
         elapsed_ms: u64,
@@ -64,9 +73,20 @@ pub(super) struct Active {
     pub(super) spec: OnceLock<super::SearchSpec>,
     pub(super) order: Mutex<search::SortOrder>,
     pub(super) hits: OnceLock<Vec<search::Hit>>,
+    pub(super) approximate: OnceLock<Vec<search::Hit>>,
+    pub(super) relaxed: OnceLock<Query>,
+    approximate_ids: Mutex<std::collections::HashSet<i64>>,
 }
 
 impl Active {
+    fn for_file(&self, id: i64) -> Option<&Query> {
+        if self.relaxed.get().is_some() && self.approximate_ids.lock().unwrap().contains(&id) {
+            self.relaxed.get()
+        } else {
+            self.query.get()
+        }
+    }
+
     pub(super) fn cancelled(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
@@ -86,13 +106,32 @@ impl super::SearchSpec {
         distance: usize,
         dictionary: &search::Dictionary,
     ) -> Result<Query, &'static str> {
+        self.compile_layers(distance, dictionary, None)
+    }
+
+    pub fn wants_approx(&self) -> bool {
+        self.within
+            .iter()
+            .chain(std::iter::once(self))
+            .any(|layer| layer.approximate && !layer.regex)
+    }
+
+    pub fn compile_layers(
+        &self,
+        distance: usize,
+        dictionary: &search::Dictionary,
+        lattice: Option<&Arc<search::Lattice>>,
+    ) -> Result<Query, &'static str> {
         if self.within.len() > 4 || self.within.iter().any(|layer| !layer.within.is_empty()) {
             return Err("最多保留四层外部搜索条件");
         }
         let mut layers = self.within.iter().chain(std::iter::once(self));
-        let first = layers.next().unwrap().compile_layer(distance, dictionary)?;
+        let first = layers
+            .next()
+            .unwrap()
+            .compile_layer(distance, dictionary, lattice)?;
         layers.try_fold(first, |query, layer| {
-            Ok(query.and(layer.compile_layer(distance, dictionary)?))
+            Ok(query.and(layer.compile_layer(distance, dictionary, lattice)?))
         })
     }
 
@@ -105,6 +144,7 @@ impl super::SearchSpec {
         &self,
         distance: usize,
         dictionary: &search::Dictionary,
+        lattice: Option<&Arc<search::Lattice>>,
     ) -> Result<Query, &'static str> {
         let flags = Flags {
             regex: self.regex,
@@ -112,7 +152,18 @@ impl super::SearchSpec {
             word: self.word,
             name_only: self.name_only,
         };
-        let query = if self.synonyms {
+        let query = if self.approximate
+            && let Some(lattice) = lattice
+        {
+            let empty = search::Dictionary::default();
+            search::parse_relaxed(
+                &self.text,
+                flags,
+                distance,
+                if self.synonyms { dictionary } else { &empty },
+                lattice.clone(),
+            )
+        } else if self.synonyms {
             search::parse_expanded(&self.text, flags, distance, dictionary)
         } else {
             search::parse_with_distance(&self.text, flags, distance)
@@ -181,11 +232,15 @@ impl Session {
     fn hit(
         &self,
         found: search::Hit,
-        distribution: &mut indexer::facets::Distribution,
+        distribution: Option<&mut indexer::facets::Distribution>,
     ) -> Option<Hit> {
         let file = indexer::find_file(&self.files, found.id)?;
-        distribution.add(file);
+        let approx = distribution.is_none();
+        if let Some(counts) = distribution {
+            counts.add(file);
+        }
         Some(Hit {
+            approx,
             file_id: file.id,
             name: file.name.clone(),
             dir: file
@@ -272,7 +327,7 @@ impl Session {
                         let hits: Vec<_> = hits
                             .into_iter()
                             .map(|h| {
-                                self.hit(h, &mut distribution)
+                                self.hit(h, Some(&mut distribution))
                                     .expect("当前快照包含命中文件")
                             })
                             .collect();
@@ -318,11 +373,88 @@ impl Session {
         let hits = current
             .hits
             .get_or_init(|| rows.into_iter().map(|(_, hit)| hit).collect());
+        if !req.spec.wants_approx() {
+            let _ = current.approximate.set(vec![]);
+        }
         let (order, scores) = hits.iter().map(|hit| (hit.id, hit.score)).unzip();
         if !current.cancelled()
             && !send(SearchEvent::Done {
                 total: hits.len(),
                 elapsed_ms: start.elapsed().as_millis() as u64,
+                order,
+                scores,
+            })
+        {
+            self.cancel(req.query_id);
+            return;
+        }
+        if !req.spec.wants_approx() || current.cancelled() {
+            return;
+        }
+        let exact: std::collections::HashSet<_> = hits.iter().map(|h| h.id).collect();
+        let remaining: Vec<_> = files
+            .into_iter()
+            .filter(|f| !exact.contains(&f.id))
+            .collect();
+        if self.lattice.get().is_none() {
+            let Some(grid) =
+                search::Lattice::build(self.files.iter().map(|f| f.name.as_str()), &current.stop)
+            else {
+                return;
+            };
+            let _ = self.lattice.set(Arc::new(grid));
+        }
+        let relaxed = req
+            .spec
+            .compile_layers(distance, dictionary, self.lattice.get());
+        let matches = relaxed.and_then(|query| {
+            let query = current.relaxed.get_or_init(|| query);
+            self.engine
+                .stream_files(query, &remaining, &current.stop, |event| {
+                    if current.cancelled() {
+                        return false;
+                    }
+                    if let Progress::Batch { hits, .. } = event
+                        && !hits.is_empty()
+                    {
+                        let hits: Vec<_> =
+                            hits.into_iter().filter_map(|h| self.hit(h, None)).collect();
+                        current
+                            .approximate_ids
+                            .lock()
+                            .unwrap()
+                            .extend(hits.iter().map(|h| h.file_id));
+                        current
+                            .sent
+                            .lock()
+                            .unwrap()
+                            .extend(hits.iter().map(|h| (h.file_id, h.count > 0)));
+                        return send(SearchEvent::Approx { hits });
+                    }
+                    true
+                })
+                .map_err(|_| "读取原文失败，请重新建立索引")
+        });
+        if current.cancelled() {
+            return;
+        }
+        let Ok(rows) = matches.and_then(|h| {
+            indexer::sort_hits(&self.files, &h, req.order).map_err(|_| "文件清单已更新")
+        }) else {
+            let _ = current.approximate.set(vec![]);
+            send(SearchEvent::Failed {
+                code: "approx",
+                message: "近似搜索失败，已保留精确结果",
+            });
+            return;
+        };
+        let approx = current
+            .approximate
+            .get_or_init(|| rows.into_iter().map(|(_, h)| h).collect());
+        let (order, scores) = approx.iter().map(|h| (h.id, h.score)).unzip();
+        if !current.cancelled()
+            && !send(SearchEvent::ApproxDone {
+                total: approx.len(),
                 order,
                 scores,
             })
@@ -338,7 +470,7 @@ impl Session {
         request: search::PreviewRequest,
     ) -> Result<Option<search::Preview>, &'static str> {
         let active = self.current(id)?;
-        let query = active.query.get().ok_or("搜索尚未开始")?;
+        let query = active.for_file(file_id).ok_or("搜索尚未开始")?;
         let has_hits = *active
             .sent
             .lock()
@@ -361,12 +493,12 @@ impl Session {
 
     pub fn snippets(&self, id: u64, files: &[i64]) -> Result<Vec<Snippet>, &'static str> {
         let active = self.current(id)?;
-        let query = active.query.get().ok_or("搜索尚未开始")?;
         let mut output = Vec::new();
         for &file_id in files {
             if active.cancelled() {
                 return Err("查询已更新");
             }
+            let query = active.for_file(file_id).ok_or("搜索尚未开始")?;
             let has_body = *active
                 .sent
                 .lock()
@@ -400,12 +532,13 @@ impl Session {
         self.stream(req, |event| {
             match event {
                 SearchEvent::Started { .. } | SearchEvent::Facets(_) => {}
-                SearchEvent::Batch { hits, .. } => {
+                SearchEvent::Batch { hits, .. } | SearchEvent::Approx { hits } => {
                     pending.extend(hits.into_iter().map(|h| (h.file_id, h)))
                 }
                 SearchEvent::Failed { message, .. } => result = Err(message),
-                SearchEvent::Done { order, scores, .. } => {
-                    result = order
+                SearchEvent::Done { order, scores, .. }
+                | SearchEvent::ApproxDone { order, scores, .. } => {
+                    let batch: Result<Vec<_>, &'static str> = order
                         .into_iter()
                         .zip(scores)
                         .map(|(id, score)| {
@@ -414,6 +547,14 @@ impl Session {
                             Ok(hit)
                         })
                         .collect();
+                    match batch {
+                        Ok(batch) => {
+                            if let Ok(rows) = &mut result {
+                                rows.extend(batch);
+                            }
+                        }
+                        Err(e) => result = Err(e),
+                    }
                 }
             }
             true

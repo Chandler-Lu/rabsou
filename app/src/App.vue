@@ -25,7 +25,7 @@ import './preview.css'
 const {
   interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-  limited, remember, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+  approxBest, approximating, limited, remember, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
 const preview = ref<InstanceType<typeof TextPreview>>()
@@ -327,13 +327,13 @@ onUnmounted(() => {
         <span v-else-if="elapsed != null">{{ t.elapsed(elapsed) }}</span>
         <span v-if="problem" role="alert">{{ feedback(problem) }}</span>
         <div class="ordering">
-          <select :value="order.sort" :aria-label="t.sort" :disabled="pending || sorting || composing" @change="selectSort">
+          <select :value="order.sort" :aria-label="t.sort" :disabled="pending || approximating || sorting || composing" @change="selectSort">
             <option value="score">{{ t.score }}</option>
             <option value="size">{{ t.size }}</option>
             <option value="mtime">{{ t.mtime }}</option>
             <option value="type">{{ t.type }}</option>
           </select>
-          <button :disabled="pending || sorting || composing" :aria-label="order.desc ? t.ascend : t.descend"
+          <button :disabled="pending || approximating || sorting || composing" :aria-label="order.desc ? t.ascend : t.descend"
             @click="changeOrder(order.sort, !order.desc)">
             <svg viewBox="0 0 16 16" aria-hidden="true" :class="{ ascending: !order.desc }">
               <path d="M3 3h10M3 8h7M3 13h4"/>
@@ -369,7 +369,7 @@ onUnmounted(() => {
             </div>
             <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
             <div class="details rank" :title="t.scoreHint">
-              <strong v-if="!pending">{{ percent(hit.score, bestScore) }}%</strong>
+              <strong v-if="!pending && !(hit.approx && approximating)">{{ percent(hit.score, hit.approx ? approxBest : bestScore) }}%</strong>
               <strong v-else>{{ t.verifying }}</strong>
               <span>{{ hit.offline ? t.offline : hit.count ? t.matches(hit.count) : hit.ext.toUpperCase() }}</span>
             </div>

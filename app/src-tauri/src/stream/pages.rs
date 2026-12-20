@@ -218,7 +218,7 @@ impl Session {
         if !active.sent.lock().unwrap()[&file] {
             return Ok(Vec::new());
         }
-        let query = active.query.get().ok_or(STALE)?;
+        let query = active.for_file(file).ok_or(STALE)?;
         let id = indexer::find_file(&self.files, file)
             .and_then(|f| f.text_id)
             .ok_or(UPDATED)?;

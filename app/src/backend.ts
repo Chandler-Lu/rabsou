@@ -83,6 +83,7 @@ export type Status = {
 }
 
 export type Hit = {
+  approx?: boolean
   fileId: number
   name: string
   ext: string
@@ -146,6 +147,8 @@ export type PageMark = { ordinal: number, x: number, y: number, w: number, h: nu
 export type PreviewRequest = { around?: number, direction?: 'before' | 'after', hitIndex?: number }
 
 export type SearchEvent =
+  | { event: 'approx', data: { hits: Hit[] } }
+  | { event: 'approxDone', data: { total: number, order: number[], scores: number[] } }
   | { event: 'facets', data: Facets }
   | { event: 'started', data: { candidates: number, limited?: boolean } }
   | { event: 'batch', data: { hits: Hit[], verified: number } }

@@ -567,3 +567,28 @@ test('主动预览触发记录，取消和关闭历史时不写入', async () =>
     expect(spy).toHaveBeenCalledTimes(1)
   } finally { searchPreferences.history = true }
 })
+
+test('近似结果追加在精确结果之后，保留精确分数和历史条数', async () => {
+  searchPreferences.approximate = true
+  try {
+    const history = vi.spyOn(backend, 'historyRecord').mockResolvedValue()
+    const request = vi.spyOn(backend, 'search').mockResolvedValue()
+    const state = setup()
+    state.query.value = 'battery'
+    await vi.advanceTimersByTimeAsync(150)
+    const send = request.mock.calls[0][1]
+    const row = { fileId: 3, name: 'battery.txt', ext: 'txt', dir: '', size: 9, mtime: 0, count: 1, nameHit: true, offline: false, score: 0 }
+    send({ event: 'batch', data: { hits: [row], verified: 1 } })
+    send({ event: 'done', data: { total: 1, order: [3], scores: [2], elapsedMs: 1 } })
+    send({ event: 'approx', data: { hits: [{ ...row, approx: true, fileId: 1 }] } })
+    send({ event: 'approxDone', data: { total: 1, order: [1], scores: [9] } })
+    state.remember()
+    expect(history.mock.calls[0][1]).toBe(1)
+    expect(state.hits.value.map(h => h.fileId)).toEqual([3, 1])
+    expect(state.bestScore.value).toBe(2)
+    expect(state.approxBest.value).toBe(9)
+    state.query.value = 'changed'
+    send({ event: 'approx', data: { hits: [row] } })
+    expect(state.hits.value).toEqual([])
+  } finally { searchPreferences.approximate = false }
+})

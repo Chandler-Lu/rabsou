@@ -167,6 +167,7 @@ const messages: Record<string, Translation> = {
   '已取消导出': ['已取消匯出。', 'Export canceled.', '書き出しをキャンセルしました。'],
   '文件扩展名与导出格式不符': ['副檔名與匯出格式不符。', 'The file extension doesn’t match the export format.', '拡張子が書き出し形式と一致しません。'],
   '正在导出结果': ['正在匯出結果…', 'Exporting results…', '結果を書き出しています…'],
+  '近似搜索失败，已保留精确结果': ['近似搜尋失敗，已保留精確結果。', 'Approximate search failed. Exact matches are still available.', 'あいまい検索に失敗しました。完全一致の結果は引き続き表示されます。'],
   '搜索尚未完成': ['搜尋尚未完成', 'Search is still running.', '検索中です。'],
   '搜索尚未开始': ['尚未開始搜尋', 'Search hasn’t started.', '検索はまだ開始されていません。'],
   '检索条件无效': ['搜尋條件無效', 'Invalid search criteria.', '検索条件が無効です。'],

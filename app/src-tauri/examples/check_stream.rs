@@ -195,6 +195,7 @@ fn main() -> std::process::ExitCode {
                 finished=true;
                 println!("累计核对={verified} 批次数={batches} 结果={total} 完成毫秒={elapsed_ms} 抽查摘要={}",sample.len());
             }
+            SearchEvent::Approx{..}|SearchEvent::ApproxDone{..}=>panic!("未开启近似"),
             SearchEvent::Facets(_)=>{},
             SearchEvent::Failed{..}=>panic!("全程搜索失败")
         }

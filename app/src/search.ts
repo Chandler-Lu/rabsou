@@ -124,6 +124,9 @@ export function useSearch() {
   const bestScore = ref(0)
   const elapsed = ref<number>()
   const problem = ref('')
+  const approxBest = ref(0)
+  const approximating = ref(false)
+  const exactCount = ref(0)
   const facets = shallowRef<Facets>()
   const limited = ref(false)
   const pending = ref(false)
@@ -194,7 +197,7 @@ export function useSearch() {
   }
 
   async function reorder(next: SortOrder) {
-    if (!status.value || pending.value || sorting.value || composing.value || !hits.value.length) return
+    if (!status.value || pending.value || approximating.value || sorting.value || composing.value || !hits.value.length) return
     const queryId = sequence
     sorting.value = true
     problem.value = ''
@@ -220,7 +223,7 @@ export function useSearch() {
     if (!searchPreferences.history || recorded || !currentSpec.value || !status.value || pending.value) return
     recorded = true
     clearTimeout(historyTimer)
-    void backend.historyRecord(currentSpec.value, hits.value.length, status.value.generation).catch(() => {})
+    void backend.historyRecord(currentSpec.value, exactCount.value, status.value.generation).catch(() => {})
   }
 
   function cancel() {
@@ -241,6 +244,9 @@ export function useSearch() {
     loading = false
     snippets.clear()
     candidates.value = undefined
+    approximating.value = false
+    approxBest.value = 0
+    exactCount.value = 0
     facets.value = undefined
     limited.value = false
     verified.value = 0
@@ -271,7 +277,26 @@ export function useSearch() {
         issued.value = queryId
         const spec: SearchSpec = { ...options, filter, text, within: [], approximate: searchPreferences.approximate, synonyms: searchPreferences.synonyms }
         await backend.search({ ...spec, ...order.value, queryId }, message => {
-          if (sequence !== queryId || !pending.value) return
+          if (sequence !== queryId) return
+          if (approximating.value) {
+            if (message.event === 'approx') {
+              hits.value.push(...message.data.hits)
+              triggerRef(hits)
+            } else if (message.event === 'approxDone') {
+              const exact = hits.value.slice(0, exactCount.value)
+              applyOrder([...exact.map(hit => hit.fileId), ...message.data.order], [...exact.map(hit => hit.score), ...message.data.scores])
+              bestScore.value = exact.reduce((best, hit) => Math.max(best, hit.score), 0)
+              approxBest.value = message.data.scores.reduce((best, score) => Math.max(best, score), 0)
+              if (facets.value) facets.value = { ...facets.value, approx: message.data.total }
+              approximating.value = false
+            } else if (message.event === 'failed') {
+              hits.value = hits.value.slice(0, exactCount.value)
+              approximating.value = false
+              problem.value = message.data.message
+            }
+            return
+          }
+          if (!pending.value) return
           if (message.event === 'started') {
             limited.value = !!message.data.limited
             candidates.value = message.data.candidates
@@ -287,10 +312,12 @@ export function useSearch() {
             cancel()
             hits.value = []
             problem.value = message.data.message
-          } else {
+          } else if (message.event === 'done') {
             applyOrder(message.data.order, message.data.scores)
             elapsed.value = message.data.elapsedMs
             pending.value = false
+            exactCount.value = message.data.total
+            approximating.value = [spec, ...spec.within].some(layer => !layer.regex && layer.approximate)
             currentSpec.value = spec
             if (interacted) remember()
             else if (searchPreferences.history) historyTimer = setTimeout(remember, 3000)
@@ -306,11 +333,11 @@ export function useSearch() {
     }, 150)
   }
 
-  watch([query, options, status, composing, filters], schedule, { flush: 'sync' })
+  watch([query, options, status, composing, filters, () => searchPreferences.approximate, () => searchPreferences.synonyms, () => searchPreferences.nearDefault], schedule, { flush: 'sync' })
   onScopeDispose(() => { turn++; cancel() })
   return {
     interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-    facets, limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+    approxBest, approximating, exactCount, facets, limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }
 }

@@ -70,6 +70,7 @@ pub struct SearchRequest {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Hit {
+    pub approx: bool,
     pub file_id: i64,
     pub name: String,
     pub dir: String,
@@ -95,6 +96,7 @@ pub struct CatalogItem {
 }
 
 pub struct Session {
+    lattice: std::sync::OnceLock<Arc<search::Lattice>>,
     active: Mutex<Option<Arc<Active>>>,
     pages: stream::Pages,
     pub status: Status,
@@ -181,6 +183,7 @@ impl Session {
             failed,
         };
         Ok(Self {
+            lattice: Default::default(),
             active: Mutex::default(),
             pages: Default::default(),
             vectors: Default::default(),
@@ -284,8 +287,15 @@ impl Session {
         let current = self.current(query_id)?;
         let hits = current.hits.get().ok_or("搜索尚未完成")?;
         let rows = indexer::sort_hits(&self.files, hits, order).map_err(|_| "文件清单已更新")?;
+        let approximate = current.approximate.get().ok_or("搜索尚未完成")?;
+        let extra =
+            indexer::sort_hits(&self.files, approximate, order).map_err(|_| "文件清单已更新")?;
         *current.order.lock().unwrap() = order;
-        Ok(rows.into_iter().map(|(_, hit)| hit.id).collect())
+        Ok(rows
+            .into_iter()
+            .chain(extra)
+            .map(|(_, hit)| hit.id)
+            .collect())
     }
 }
 
@@ -318,6 +328,7 @@ mod tests {
             });
         }
         Session {
+            lattice: Default::default(),
             active: Mutex::default(),
             pages: Default::default(),
             vectors: Default::default(),
@@ -542,6 +553,36 @@ mod tests {
         req.query_id = 3;
         session.search(&req).unwrap();
         assert!(preview(&session, 3, 1).unwrap().is_none());
+    }
+
+    #[test]
+    fn approximate_results_follow_unchanged_exact_hits() {
+        let mut session = fixture();
+        session.files[0].name = "chongqing.pdf".into();
+        session.files[1].name = "重-庆.pdf".into();
+        let mut req = request(1);
+        req.spec.text = "chongqing".into();
+        let exact = session.search(&req).unwrap();
+        req.query_id = 2;
+        req.spec.approximate = true;
+        let all = session.search(&req).unwrap();
+        assert_eq!(exact.len(), 1);
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].score, exact[0].score);
+        assert!(!all[0].approx && all[1].approx);
+        assert_eq!(
+            session
+                .reorder(
+                    2,
+                    SortOrder {
+                        sort: search::SortKey::Mtime,
+                        desc: true
+                    }
+                )
+                .unwrap(),
+            [1, 2]
+        );
+        assert_eq!(session.snippets(2, &[2]).unwrap()[0].marks, [(0, 3)]);
     }
 
     #[test]

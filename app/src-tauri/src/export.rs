@@ -11,7 +11,9 @@ impl Session {
     pub fn export_title(&self, id: u64, format: Format) -> Result<String, &'static str> {
         let active = self.current(id)?;
         let hits = active.hits.get().ok_or("搜索尚未完成")?;
-        if format == Format::Xlsx && hits.len() > 1_048_575 {
+        if format == Format::Xlsx
+            && hits.len() + active.approximate.get().ok_or("搜索尚未完成")?.len() > 1_048_575
+        {
             return Err("结果过多，请导出 CSV");
         }
         Ok(active
@@ -42,7 +44,7 @@ impl Session {
         let sorted =
             indexer::sort_hits(&self.files, active.hits.get().ok_or("搜索尚未完成")?, order)
                 .map_err(|_| "文件清单已更新")?;
-        let rows: Vec<_> = sorted
+        let mut rows: Vec<_> = sorted
             .into_iter()
             .map(|(file, hit)| Row {
                 file,
@@ -51,6 +53,18 @@ impl Session {
                 approx: false,
             })
             .collect();
+        let extra = indexer::sort_hits(
+            &self.files,
+            active.approximate.get().ok_or("搜索尚未完成")?,
+            order,
+        )
+        .map_err(|_| "文件清单已更新")?;
+        rows.extend(extra.into_iter().map(|(file, hit)| Row {
+            file,
+            hit,
+            offline: self.offline(file),
+            approx: true,
+        }));
         let project = self
             .status
             .projects
@@ -69,6 +83,11 @@ impl Session {
             path,
             format,
             |row| {
+                let query = if row.approx {
+                    active.relaxed.get().unwrap_or(query)
+                } else {
+                    query
+                };
                 Ok(
                     if row.hit.count > 0
                         && let Some(text) = row.file.text_id

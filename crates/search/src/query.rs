@@ -23,6 +23,10 @@ enum Scope {
 }
 
 enum Matcher {
+    Pinyin {
+        lattice: std::sync::Arc<crate::Lattice>,
+        letters: String,
+    },
     Re {
         re: Regex,
         word: bool,
@@ -98,6 +102,26 @@ pub fn parse_expanded(
     default: usize,
     dictionary: &Dictionary,
 ) -> Result<Query, String> {
+    compile(input, f, default, dictionary, None)
+}
+
+pub fn parse_relaxed(
+    input: &str,
+    f: Flags,
+    default: usize,
+    dictionary: &Dictionary,
+    lattice: std::sync::Arc<crate::Lattice>,
+) -> Result<Query, String> {
+    compile(input, f, default, dictionary, Some(lattice))
+}
+
+fn compile(
+    input: &str,
+    f: Flags,
+    default: usize,
+    dictionary: &Dictionary,
+    lattice: Option<std::sync::Arc<crate::Lattice>>,
+) -> Result<Query, String> {
     let mut expanded = 0;
     if f.regex {
         return Ok(Query {
@@ -164,6 +188,29 @@ pub fn parse_expanded(
                 must.push(vec![]);
             }
             let group = must.last_mut().unwrap();
+            if !quoted
+                && near.is_none()
+                && let Some(lattice) = &lattice
+            {
+                let word: String = tok.chars().map(halfwidth).collect();
+                if (5..=24).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_alphanumeric())
+                {
+                    group.push(regex_term(
+                        &crate::approx::typo(&word),
+                        Flags { word: true, ..f },
+                    )?);
+                }
+                if (3..=32).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_alphabetic()) {
+                    group.push(Term {
+                        scope: Scope::Name,
+                        plan: Plan::All,
+                        matcher: Matcher::Pinyin {
+                            lattice: lattice.clone(),
+                            letters: word.to_ascii_lowercase(),
+                        },
+                    });
+                }
+            }
             for word in left {
                 if let Some((others, max)) = &right {
                     for other in others {
@@ -477,6 +524,7 @@ impl Matcher {
         highlight: bool,
     ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
         let (re, near) = match self {
+            Self::Pinyin { lattice, letters } => (None, Some(lattice.ranges(t, letters))),
             Self::Re { re, word } => (Some(Self::regular(re, *word, t, stop)), None),
             Self::Near {
                 left,
@@ -674,9 +722,19 @@ impl Query {
     }
 
     pub(crate) fn groups(&self) -> impl Iterator<Item = Plan> + '_ {
-        self.must
-            .iter()
-            .map(|group| simplify(Plan::Or(group.iter().map(|t| t.plan.clone()).collect())))
+        self.must.iter().map(|group| {
+            if group.iter().any(Term::body) {
+                simplify(Plan::Or(
+                    group
+                        .iter()
+                        .filter(|t| t.body())
+                        .map(|t| t.plan.clone())
+                        .collect(),
+                ))
+            } else {
+                Plan::All
+            }
+        })
     }
 
     pub(crate) fn candidates(&self) -> Plan {
