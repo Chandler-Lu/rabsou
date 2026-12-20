@@ -79,6 +79,15 @@ impl Source<'_> {
         page: u32,
         scale: f32,
     ) -> Result<RenderedPage, Failure> {
+        if image
+            && self
+                .name()
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(crate::heif::matches)
+        {
+            return crate::heif::render(self.reader()?, page);
+        }
         if image {
             crate::render_image(self.reader()?, page)
         } else {

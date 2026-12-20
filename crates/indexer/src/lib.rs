@@ -245,6 +245,14 @@ fn render(
     }
     let file = checked_file(&request)?;
     if image {
+        if request
+            .target
+            .as_deref()
+            .or_else(|| request.path.extension()?.to_str())
+            .is_some_and(extract::heif::matches)
+        {
+            return extract::heif::render(file, request.page);
+        }
         return extract::render_image(file, request.page);
     }
     parser

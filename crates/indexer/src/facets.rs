@@ -76,7 +76,7 @@ fn category(ext: &str) -> &'static str {
         "ppt" | "pptx" | "pptm" | "potx" | "potm" | "ppsx" | "ppsm" | "dps" | "dpt" | "odp"
         | "otp" | "key" => "powerpoint",
         "html" | "xhtml" | "htm" | "eml" | "epub" | "mht" | "mhtml" | "msg" => "web",
-        "png" | "jpg" | "jpeg" | "tif" | "tiff" | "webp" | "bmp" | "gif" | "heic" | "avif" => {
+        "png" | "jpg" | "jpeg" | "tif" | "tiff" | "webp" | "bmp" | "gif" | "heic" | "heif" => {
             "image"
         }
         "ofd" => "ofd",

@@ -49,6 +49,7 @@ export const filterText = {
 }
 
 export const failureText = {
+  codec: 'HEVC デコーダーがありません。Microsoft Store から HEIF 画像拡張機能と HEVC ビデオ拡張機能をインストールして再試行してください。',
   deferred: '文字認識待ち', password: 'パスワードが必要です', corrupt: 'ファイルが破損しています', timeout: '解析がタイムアウトしました', crashed: '解析処理が異常終了しました',
   limit: 'ファイルサイズ、圧縮率、または展開後の合計サイズが上限を超えました。',
   imagelimit: '画像の解像度が高すぎるか、展開に必要なメモリが上限を超えました。画像を縮小して再試行してください。', ocr: '文字認識に失敗しました。再試行してください。',

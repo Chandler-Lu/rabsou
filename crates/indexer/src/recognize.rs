@@ -56,7 +56,7 @@ impl<'a> Local<'a> {
             page,
             scale: 200. / 72.,
             picture: None,
-            target: None,
+            target: self.formats.target(path).map(str::to_owned),
         })
     }
 

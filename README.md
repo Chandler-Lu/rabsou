@@ -54,10 +54,12 @@
 | iWork | 搜索 Pages 正文、Numbers 文字单元格与 Keynote 幻灯片文字。旧版文件优先读取包内预览 PDF，其次尝试本地识别预览图。Numbers 的数字单元格暂不收录 |
 | 开放文档 | 搜索 ODT、OTT 的段落和标题，ODS、OTS 的单元格，ODP、OTP 的幻灯片和备注 |
 | 文本、代码、网页与邮件 | 支持 TXT、Markdown、CSV、JSON、日志、常见源代码、HTML、RTF、EML 和 EPUB |
-| 图片与扫描件 | 识别 PNG、JPEG、TIFF、BMP、WebP 和扫描 PDF 中的文字，可对照原图或原页 |
+| 图片与扫描件 | 识别 PNG、JPEG、TIFF、BMP、WebP、HEIC、HEIF 主图和扫描 PDF 中的文字，可对照原图或原页 |
 | 旧版 Office、WPS 和 OFD | 尽量提取 DOC、XLS、PPT、WPS、ET、DPS、WPT、ETT、DPT、OFD 中的文字。部分模板可能没有可搜索的正文 |
 
 兔搜读取带宏文档时不会执行宏。
+
+**HEIC 和 HEIF** 使用系统解码器。在 Windows 上遇到缺少解码器的提示时，请从微软应用商店安装「HEIF 图像扩展」和「HEVC 视频扩展」，再重试失败文件。本版跳过图像序列和 AVIF。
 
 **ZIP 和 7z** 默认只搜索压缩包名。在「管理项目」中点开文件夹，勾选「搜索压缩包内的文件」即可索引包内正文，最多展开三层。打开成员会解压一份只读副本，修改不会写回压缩包。在文件管理器中显示会定位到最外层压缩包。
 

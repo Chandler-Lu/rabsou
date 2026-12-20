@@ -44,6 +44,7 @@ export const filterText = {
 }
 
 export const failureText = {
+  codec: '本机缺少 HEVC 解码器。请在微软应用商店安装“HEIF 图像扩展”和“HEVC 视频扩展”后重试。',
   deferred: '待深度解析', password: '需要密码', corrupt: '文件损坏', timeout: '解析超时', crashed: '解析进程异常',
   limit: '成员大小、压缩比或整包解压总量超过上限。',
   imagelimit: '图片分辨率过高或解码内存超限，请缩小图片后重试', ocr: '文字识别失败，请重试',

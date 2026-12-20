@@ -52,6 +52,7 @@ export const filterText = {
 }
 
 export const failureText = {
+  codec: 'HEVC decoder unavailable. Install HEIF Image Extensions and HEVC Video Extensions from Microsoft Store, then retry.',
   deferred: 'Awaiting OCR', password: 'Password required', corrupt: 'Damaged file', timeout: 'Processing timed out', crashed: 'Parser crashed',
   limit: 'The file size, compression ratio or total uncompressed size exceeds the limit.',
   imagelimit: 'The image is too large to decode. Resize it and try again.', ocr: 'Text recognition failed. Try again.',

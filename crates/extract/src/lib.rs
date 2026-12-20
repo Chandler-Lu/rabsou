@@ -2,6 +2,7 @@
 //! 解析子进程内的文件提取入口。每个进程按需加载一个 PDFium 实例。
 pub mod archive;
 mod embedded;
+pub mod heif;
 pub use embedded::{Picture, picture_bytes, useful_picture};
 mod layout;
 mod pdf;
@@ -38,6 +39,7 @@ pub enum Failure {
     Password,
     Corrupt,
     ImageLimit,
+    Codec,
     Limit,
     Ocr,
     Timeout,
@@ -73,7 +75,9 @@ pub enum Kind {
 pub const BUILTINS: &[(Kind, &[&str])] = &[
     (
         Kind::Image,
-        &["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"],
+        &[
+            "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "heic", "heif",
+        ],
     ),
     (Kind::Pdf, &["pdf"]),
     (Kind::Archive, &["zip", "7z"]),
@@ -263,6 +267,12 @@ fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<E
     let mut skipped_pictures = 0;
     let document = match kind {
         Kind::Image => {
+            if target
+                .or_else(|| source.name().extension()?.to_str())
+                .is_some_and(heif::matches)
+            {
+                heif::probe(source)?
+            }
             return Ok(Extracted {
                 document: CanonicalText::default(),
                 pages: vec![PageStats {

@@ -5,7 +5,7 @@ use image::{DynamicImage, ImageError, ImageFormat, ImageReader, Limits, imageops
 use image_webp::{ColorType, WebPEncoder};
 use std::io::{BufReader, Read, Seek};
 
-const MAX_SIDE: u32 = 4000;
+pub(super) const MAX_SIDE: u32 = 4000;
 const MAX_DECODE_BYTES: u64 = 400 * 1024 * 1024;
 
 fn decode_limits() -> Limits {
@@ -61,7 +61,10 @@ pub fn render_image(file: impl Read + Seek, page: u32) -> Result<RenderedPage, F
     }
     input.limits(decode_limits());
     let image = input.decode().map_err(decode_error)?;
-    let mut rgba = fit(image, MAX_SIDE).into_rgba8();
+    encode(fit(image, MAX_SIDE).into_rgba8())
+}
+
+pub(super) fn encode(mut rgba: image::RgbaImage) -> Result<RenderedPage, Failure> {
     for pixel in rgba.pixels_mut() {
         let alpha = pixel[3] as u16;
         if alpha != 255 {
