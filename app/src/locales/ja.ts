@@ -201,7 +201,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
-  searchSettings: '検索', history: '検索履歴を残す', clearHistory: '検索履歴を消去', clearConfirm: '検索履歴を消去しますか？保存した検索条件は残ります。', distance: 'NEAR の既定の距離', facets: '既定で内訳パネルを表示',
+  searchSettings: '検索', history: '検索履歴を残す', clearHistory: '検索履歴を消去', clearConfirm: '検索履歴を消去しますか？保存した検索条件は残ります。', distance: 'NEAR の既定の距離',
   language: '表示言語', system: 'システム設定に従う', allowUpdates: '手動での更新確認を許可する',
   backup: '設定のバックアップ', import: '設定を読み込む', export: '設定を書き出す',
   title: '設定', background: 'ウィンドウを閉じてもバックグラウンドで実行', shortcut: '検索を呼び出すグローバルショートカット',

@@ -254,7 +254,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
-  searchSettings: '检索', history: '记录搜索历史', clearHistory: '清空搜索历史', clearConfirm: '清空搜索历史？保存的搜索会保留。', distance: 'NEAR 默认距离', facets: '默认显示分布栏',
+  searchSettings: '检索', history: '记录搜索历史', clearHistory: '清空搜索历史', clearConfirm: '清空搜索历史？保存的搜索会保留。', distance: 'NEAR 默认距离',
   language: '界面语言', system: '跟随系统',
   allowUpdates: '允许手动检查更新',
   backup: '设置备份', import: '导入设置', export: '导出设置',

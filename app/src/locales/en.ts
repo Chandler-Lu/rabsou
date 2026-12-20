@@ -204,7 +204,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
-  searchSettings: 'Search', history: 'Keep search history', clearHistory: 'Clear search history', clearConfirm: 'Clear search history? Saved searches will be kept.', distance: 'Default NEAR distance', facets: 'Show breakdown by default',
+  searchSettings: 'Search', history: 'Keep search history', clearHistory: 'Clear search history', clearConfirm: 'Clear search history? Saved searches will be kept.', distance: 'Default NEAR distance',
   language: 'Language', system: 'Use system language', allowUpdates: 'Allow manual update checks',
   backup: 'Settings backup', import: 'Import settings', export: 'Export settings',
   title: 'Settings', background: 'Keep running when the window closes', shortcut: 'Global search shortcut',

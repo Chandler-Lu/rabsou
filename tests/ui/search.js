@@ -707,6 +707,7 @@ window.checkDesktop = async () => {
     has('.catalog', '没有未索引文件')
     await click('.catalog .heading button')
     await click('.show-settings')
+    if (el('.settings').textContent.includes('默认显示分布栏')) throw Error('设置里仍有分布栏开关')
     if (el('#hotkey').value || el('.settings input').checked || el('.proxy input').checked) throw Error('默认设置错误')
     await click('.proxy input')
     await click('.settings .actions button')

@@ -177,7 +177,6 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
           <input type="number" min="1" max="100" v-model.number="draft.search.nearDefault" />
         </label>
         <button @click="synonyms?.show()">{{ toolsText.edit }}</button>
-        <label class="line switch">{{ t.facets }}<input type="checkbox" v-model="draft.search.facets" /></label>
       </div>
       <div class="stack divider">
         <label for="hotkey">{{ t.shortcut }}</label>
