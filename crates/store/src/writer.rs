@@ -67,25 +67,27 @@ impl Writer {
             [],
             |r| r.get(0),
         )?;
-        if !empty {
-            let schema: String = tx.query_row(
-                "SELECT value FROM meta WHERE key='schema_version'",
-                [],
-                |r| r.get(0),
-            )?;
-            ensure!(schema == "1", "不支持的数据库版本");
+        let schema = if empty {
+            1
+        } else {
+            let schema = super::schema_version(&tx)?;
             let norm: String =
                 tx.query_row("SELECT value FROM meta WHERE key='norm_version'", [], |r| {
                     r.get(0)
                 })?;
             ensure!(norm == NORM_VERSION.to_string(), "原文库规范版本不一致");
-        }
+            schema
+        };
+        // 新库与升级使用同一组建表和迁移语句。
         tx.execute_batch(include_str!("schema.sql"))?;
         if empty {
             tx.execute(
                 "INSERT INTO meta VALUES ('schema_version','1'),('commit_seq','0'),('norm_version',?1)",
                 [NORM_VERSION.to_string()],
             )?;
+        }
+        if schema == 1 {
+            tx.execute_batch(include_str!("migrate_v2.sql"))?;
         }
         tx.commit()?;
         Ok(Self { db, _lock: lock })
@@ -222,6 +224,96 @@ mod tests {
     use super::*;
     use crate::Reader;
 
+    fn version_one(dir: &Path) -> Result<Connection> {
+        let db = connect(&dir.join("main.db"), true)?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute(
+            "INSERT INTO meta VALUES ('schema_version','1'),('commit_seq','19'),('norm_version',?1)",
+            [NORM_VERSION.to_string()],
+        )?;
+        db.execute_batch(
+            "INSERT INTO volumes VALUES (1,'test','internal','测试',NULL,1);
+             INSERT INTO roots(id,volume_id,rel_path,added_at) VALUES(1,1,'docs',1);
+             INSERT INTO files(id,root_id,rel_path,name,ext,size,mtime,ctime,status,reason,attempts)
+             VALUES (7,1,'a.pdf','a.pdf','pdf',100,1,1,'failed','password',2);",
+        )?;
+        Ok(db)
+    }
+
+    #[test]
+    fn upgrade_preserves_snapshot_and_cascades_nested_members() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        drop(version_one(dir)?);
+        let before = Reader::open(dir)?;
+        assert_eq!(crate::schema_version(&before.0)?, 1);
+        let writer = Writer::open(dir)?;
+        let db = &writer.db;
+        assert_eq!(crate::schema_version(db)?, 2);
+        assert_eq!(crate::schema_version(&before.0)?, 1);
+        assert_eq!(before.files()?[0].id, 7);
+        let after = Reader::open(dir)?;
+        assert_eq!(after.sequence()?, 19);
+        let files = after.files()?;
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].id, 7);
+        assert_eq!(files[0].reason.as_deref(), Some("password"));
+        assert_eq!(files[0].attempts, 2);
+        let flags: (i64, Option<i64>) = db.query_row(
+            "SELECT archives,container_id FROM roots JOIN files ON roots.id=files.root_id",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        assert_eq!(flags, (0, None));
+        assert!(db.execute("UPDATE roots SET archives=2", []).is_err());
+        db.execute_batch(
+            "INSERT INTO files(id,root_id,rel_path,name,ext,size,mtime,ctime,status,container_id)
+             VALUES (8,1,'x.zip','x.zip','zip',123,1,1,'ok',NULL),
+                    (9,1,'x.zip/y.zip','y.zip','zip',64,1,1,'ok',8),
+                    (10,1,'x.zip/y.zip/z.txt','z.txt','txt',4,1,1,'ok',9);",
+        )?;
+        let plan: String = db.query_row(
+            "EXPLAIN QUERY PLAN SELECT id FROM files WHERE container_id=8",
+            [],
+            |r| r.get(3),
+        )?;
+        assert!(plan.contains("files_container"));
+        assert!(
+            db.execute("UPDATE files SET container_id=99 WHERE id=10", [])
+                .is_err()
+        );
+        db.execute("DELETE FROM files WHERE id=8", [])?;
+        assert_eq!(Reader::open(dir)?.files()?.len(), 1);
+        drop(writer);
+        assert_eq!(crate::schema_version(&Writer::open(dir)?.db)?, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn failed_upgrade_rolls_back_columns_and_index_then_retries() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let db = version_one(dir)?;
+        db.execute_batch(
+            "CREATE TRIGGER interrupt BEFORE UPDATE OF value ON meta
+             WHEN OLD.key='schema_version' BEGIN SELECT RAISE(ABORT,'模拟中断'); END;",
+        )?;
+        assert!(Writer::open(dir).is_err());
+        assert_eq!(crate::schema_version(&db)?, 1);
+        assert_eq!(Reader::open(dir)?.files()?.len(), 1);
+        let remaining: i64 = db.query_row(
+            "SELECT (SELECT count(*) FROM pragma_table_info('files') WHERE name='container_id')
+                  + (SELECT count(*) FROM pragma_table_info('roots') WHERE name='archives')
+                  + (SELECT count(*) FROM sqlite_schema WHERE name='files_container')",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(remaining, 0);
+        db.execute_batch("DROP TRIGGER interrupt;")?;
+        assert_eq!(crate::schema_version(&Writer::open(dir)?.db)?, 2);
+        Ok(())
+    }
+
     #[test]
     fn tables_constraints_and_interrupted_queue() -> Result<()> {
         let temp = tempfile::tempdir()?;
@@ -329,6 +421,7 @@ mod tests {
             .db
             .execute("UPDATE meta SET value='99' WHERE key='schema_version'", [])?;
         drop(writer);
+        assert!(Reader::open(dir).is_err());
         assert!(Writer::open(dir).is_err());
         Ok(())
     }

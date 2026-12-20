@@ -41,6 +41,19 @@ pub fn create<'a>(dir: &Path, inputs: impl IntoIterator<Item = Input<'a>>) -> Re
     })
 }
 
+fn schema_version(db: &Connection) -> Result<u32> {
+    let schema: String = db.query_row(
+        "SELECT value FROM meta WHERE key='schema_version'",
+        [],
+        |r| r.get(0),
+    )?;
+    match schema.as_str() {
+        "1" => Ok(1),
+        "2" => Ok(2),
+        _ => anyhow::bail!("不支持的数据库版本"),
+    }
+}
+
 pub struct Reader(Connection);
 
 impl Reader {
@@ -50,12 +63,7 @@ impl Reader {
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
         db.execute_batch("BEGIN DEFERRED")?;
-        let schema: String = db.query_row(
-            "SELECT value FROM meta WHERE key='schema_version'",
-            [],
-            |r| r.get(0),
-        )?;
-        ensure!(schema == "1", "不支持的数据库版本");
+        schema_version(&db)?;
         let version: String =
             db.query_row("SELECT value FROM meta WHERE key='norm_version'", [], |r| {
                 r.get(0)
