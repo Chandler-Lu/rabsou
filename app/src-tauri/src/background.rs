@@ -393,7 +393,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
 pub(super) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if let tauri::WindowEvent::DragDrop(event) = event {
         let value = match event {
-            tauri::DragDropEvent::Enter { paths, .. } if paths.len() == 1 => {
+            tauri::DragDropEvent::Enter { paths, .. } if paths.len() == 1 && paths[0].is_dir() => {
                 serde_json::json!({"enter":true})
             }
             tauri::DragDropEvent::Drop { paths, .. } if paths.len() == 1 => {
@@ -427,6 +427,11 @@ pub(super) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
 }
 
 pub(super) fn shutdown(app: &AppHandle) {
+    app.state::<super::Desktop>()
+        .temporary
+        .lock()
+        .unwrap()
+        .take();
     let mut state = app.state::<Mutex<Background>>().inner().lock().unwrap();
     let key = state.key.take();
     unregister(key);

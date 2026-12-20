@@ -592,3 +592,31 @@ test('近似结果追加在精确结果之后，保留精确分数和历史条�
     expect(state.hits.value).toEqual([])
   } finally { searchPreferences.approximate = false }
 })
+
+test('重跑历史完整恢复嵌套选项和日期范围，忽略已移除目录', async () => {
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  const state = setup()
+  const layer = { text: '归档', nameOnly: true, regex: false, caseSensitive: true, word: false,
+    synonyms: false, approximate: false, within: [], filter: { rootIds: [98], exts: ['pdf'], folders: [] } }
+  const filter = { rootIds: [], folders: [], exts: ['md', ''], sizeMin: 0, sizeMax: 654321,
+    mtimeFrom: new Date(2026, 1, 1).getTime(), mtimeTo: new Date(2026, 2, 1).getTime() - 1 }
+  expect(state.restore({ ...layer, text: '预算', nameOnly: false, regex: true, filter, within: [layer] })).toBe(1)
+  await vi.advanceTimersByTimeAsync(160)
+  expect(search).toHaveBeenCalledTimes(1)
+  expect(search.mock.calls[0][0]).toMatchObject({ filter, text: '预算', regex: true, nameOnly: false,
+    within: [{ text: '归档', nameOnly: true, caseSensitive: true, filter: { rootIds: [], exts: ['pdf'] } }] })
+})
+
+test('临时搜索停留和主动预览均不写入历史', async () => {
+  const history = vi.spyOn(backend, 'historyRecord').mockResolvedValue()
+  vi.spyOn(backend, 'search').mockImplementation(async (req, send) => {
+    expect(req.adhoc).toBe(123)
+    send({ event: 'done', data: { total: 0, order: [], scores: [], elapsedMs: 1 } })
+  })
+  const state = setup()
+  state.adhoc.value = 123
+  state.query.value = '临时查询'
+  await vi.advanceTimersByTimeAsync(4000)
+  state.remember()
+  expect(history).not.toHaveBeenCalled()
+})

@@ -63,6 +63,12 @@ fn main() -> ExitCode {
                     report["skipped"],
                     report["mismatches"]
                 );
+                if let Some(extra) = report.get("extended") {
+                    println!(
+                        "近邻={} 合并查询={} 同义词={} 额外对照不一致={}",
+                        extra["near"], extra["merged"], extra["synonyms"], extra["mismatches"]
+                    );
+                }
             }
             if report["mismatches"] == 0 {
                 ExitCode::SUCCESS
@@ -165,7 +171,7 @@ impl Options {
                 "--watch" if matches!(command, Some(Command::Catalog(Operation::Index(false)))) => {
                     command = Some(Command::Catalog(Operation::Index(true)))
                 }
-                "selftest" if command.is_none() => command = Some(Command::Selftest(1000)),
+                "selftest" if command.is_none() => command = Some(Command::Selftest(2000)),
                 "samples" | "extract" | "bench" if command.is_none() => {
                     let path = args.next()?;
                     if path.is_empty() || path.to_string_lossy().starts_with("--") {

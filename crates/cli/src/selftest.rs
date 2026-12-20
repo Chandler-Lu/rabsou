@@ -176,7 +176,121 @@ pub fn run(queries: usize, data: Option<&Path>) -> Result<Value> {
         None => tempfile::tempdir()?,
     };
     let engine = Engine::build(temp.path(), docs.iter().map(|s| Input::plain(s)))?;
-    compare(&engine, &docs, queries, 20261216)
+    let mut result = compare(&engine, &docs, queries.min(1000), 20261216)?;
+    if queries > 1000 {
+        extended(&engine, &docs, queries - 1000, &mut result)?;
+    }
+    Ok(result)
+}
+
+/// 前一千条保留旧版种子和顺序。其余查询轮流覆盖近邻、分层和同义词。
+fn extended(engine: &Engine, docs: &[String], count: usize, report: &mut Value) -> Result<()> {
+    use search::{Dictionary, parse_expanded};
+    let terms = regex::Regex::new(r"\p{Han}{1,3}|[A-Za-z0-9]{2,12}")?;
+    let lines: Vec<Vec<_>> = docs
+        .iter()
+        .flat_map(|s| s.lines())
+        .map(|s| terms.find_iter(s).map(|m| m.as_str()).collect::<Vec<_>>())
+        .filter(|v| v.len() > 1)
+        .collect();
+    let names: Vec<_> = docs
+        .iter()
+        .enumerate()
+        .map(|(i, s)| format!("归档 {i} {}.pdf", s.lines().next().unwrap()))
+        .collect();
+    let files: Vec<_> = engine
+        .text_ids()
+        .zip(&names)
+        .map(|(id, name)| FileRef {
+            id,
+            text_id: Some(id),
+            mtime: 0,
+            name,
+        })
+        .collect();
+    let mut rng = Rng(20270131);
+    let mut totals = [0usize; 3];
+    let (mut mismatches, mut matched, mut regex, mut mixed, mut names_only) = (0, 0, 0, 0, 0);
+    for i in 0..count {
+        let kind = i % 3;
+        totals[kind] += 1;
+        let line = &lines[rng.n(lines.len())];
+        let a = line[rng.n(line.len())];
+        let b = line[rng.n(line.len())];
+        let mut left = flags(rng.n(16));
+        left.regex &= kind == 1;
+        let mut right = left;
+        let mut equivalent = None;
+        let mut ok = true;
+        let parse_term = |term: &str, f| parse(term, f).map_err(anyhow::Error::msg);
+        let query = match kind {
+            0 => {
+                let max = [1, 3, 10, 30][rng.n(4)];
+                parse_term(&format!("\"{a}\" NEAR/{max} \"{b}\""), left)?
+            }
+            1 => {
+                right = flags(rng.n(16));
+                let l = format!("\"{a}\"");
+                let r = format!("\"{b}\"");
+                if !left.regex && !right.regex {
+                    let unified = parse_term(&l, left)?.and(parse_term(&r, left)?);
+                    ok = engine.search_files(&unified, &files)?
+                        == engine.search_files(&parse_term(&format!("{l} {r}"), left)?, &files)?;
+                }
+                parse_term(if left.regex { a } else { &l }, left)?
+                    .and(parse_term(if right.regex { b } else { &r }, right)?)
+            }
+            _ => {
+                let n = 2 + rng.n(3);
+                let mut group = vec![a.to_string()];
+                while group.len() < n {
+                    let other = &lines[rng.n(lines.len())];
+                    let word = other[rng.n(other.len())].to_string();
+                    if !group.iter().any(|s| s.eq_ignore_ascii_case(&word)) {
+                        group.push(word);
+                    }
+                }
+                let dict = Dictionary::new([group.as_slice()]);
+                let original = format!("\"{a}\"");
+                let expanded = format!("\"{}\"", group.join("\" OR \""));
+                equivalent = Some(parse_term(&expanded, left)?);
+                let off = parse_expanded(&original, left, 10, &Dictionary::default())
+                    .map_err(anyhow::Error::msg)?;
+                ok = engine.search_files(&off, &files)?
+                    == engine.search_files(&parse_term(&original, left)?, &files)?;
+                parse_expanded(&original, left, 10, &dict).map_err(anyhow::Error::msg)?
+            }
+        };
+        let indexed = engine.search_files(&query, &files)?;
+        let full = engine.full_scan_files(&query, &files)?;
+        if let Some(explicit) = equivalent {
+            ok &= indexed == engine.search_files(&explicit, &files)?;
+        }
+        mismatches += usize::from(!ok || indexed != full);
+        matched += usize::from(!full.is_empty());
+        regex += usize::from(left.regex || right.regex);
+        names_only += usize::from(left.name_only && right.name_only);
+        mixed += usize::from(full.iter().any(|hit| hit.name_hit && hit.count > 0));
+        let mask = usize::from(left.regex)
+            | usize::from(left.case) << 1
+            | usize::from(left.word) << 2
+            | usize::from(left.name_only) << 3;
+        report["coverage"][mask] = json!(report["coverage"][mask].as_u64().unwrap() + 1);
+    }
+    for (key, delta) in [
+        ("queries", count),
+        ("matched", matched),
+        ("regex", regex),
+        ("literal", count - regex),
+        ("mismatches", mismatches),
+        ("name_only", names_only),
+        ("mixed", mixed),
+    ] {
+        report[key] = json!(report[key].as_u64().unwrap() + delta as u64);
+    }
+    report["extended"] =
+        json!({"near":totals[0],"merged":totals[1],"synonyms":totals[2],"mismatches":mismatches});
+    Ok(())
 }
 
 /// 故障测试必须核对原库，不能调用会创建新库的命令行入口。

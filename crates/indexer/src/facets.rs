@@ -264,6 +264,64 @@ mod tests {
                 partial: false,
             })
             .collect();
+        // 取可重复的随机命中集合，重新套用每个桶的实际筛选条件。
+        let mut seed = 20270131u64;
+        for _ in 0..16 {
+            let mut counts = Distribution::default();
+            let sample: Vec<_> = files
+                .iter()
+                .filter(|_| {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+                    seed >> 61 == 0
+                })
+                .collect();
+            for file in &sample {
+                counts.add(file);
+            }
+            let view = counts.snapshot();
+            let verify = |filter: FileFilter, count| {
+                assert_eq!(sample.iter().filter(|f| filter.accepts(f)).count(), count)
+            };
+            for row in view.types {
+                for child in &row.children {
+                    verify(
+                        FileFilter {
+                            exts: vec![child.key.clone()],
+                            ..Default::default()
+                        },
+                        child.count,
+                    );
+                }
+                verify(
+                    FileFilter {
+                        exts: row.children.into_iter().map(|b| b.key).collect(),
+                        ..Default::default()
+                    },
+                    row.count,
+                );
+            }
+            for row in view.folders {
+                let id = row.key.split_once('/').unwrap().0.parse().unwrap();
+                verify(
+                    FileFilter {
+                        root_ids: vec![id],
+                        ..Default::default()
+                    },
+                    row.count,
+                );
+            }
+            for row in view.years {
+                let year = row.key.parse().unwrap();
+                verify(
+                    FileFilter {
+                        mtime_from: Some(year_start(year) as i64),
+                        mtime_to: Some(year_start(year + 1) as i64 - 1),
+                        ..Default::default()
+                    },
+                    row.count,
+                );
+            }
+        }
         let mut counts = Distribution::default();
         let start = std::time::Instant::now();
         for file in files.iter().cycle().take(100000) {

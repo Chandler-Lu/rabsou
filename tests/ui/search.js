@@ -1065,8 +1065,8 @@ window.checkNatural = async () => {
     if (calls) throw Error('输入触发外发')
     el('.interpret').click()
     await pause(220)
-    if (last?.text !== '水务 方案 OR 规划 -初稿' || last.exts.join() !== 'pptx,ppt'
-        || !el('.interpreted') || last.mtimeFrom !== +new Date(2026, 10, 1)) throw Error('没有正确应用条件')
+    if (last?.text !== '水务 方案 OR 规划 -初稿' || last.filter.exts.join() !== 'pptx,ppt'
+        || !el('.interpreted') || last.filter.mtimeFrom !== +new Date(2026, 10, 1)) throw Error('没有正确应用条件')
     updateStatus({ ...statusFixture, generation: statusFixture.generation + 2 })
     await nextFrame()
     if (calls !== 1 || !el('.interpreted')) throw Error('同项目重复外发或丢失转换结果')

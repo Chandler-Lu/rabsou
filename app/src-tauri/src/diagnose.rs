@@ -122,7 +122,13 @@ fn explain(
             if spec.regex {
                 continue;
             }
-            if q.matches_file(name, Some(&body.replace('\n', " "))) {
+            // 英文单词在行尾被截断时，插入空格仍会拆开单词。只对单词查询再核对无空格拼接。
+            if body.contains('\n')
+                && (q.matches_file(name, Some(&body.replace('\n', " ")))
+                    || (candidate.within.is_empty()
+                        && search::cross_line_pattern(&candidate.text).is_some()
+                        && q.matches_file(name, Some(&body.replace('\n', "")))))
+            {
                 let mut suggestion = candidate;
                 if suggestion.within.is_empty()
                     && !suggestion.regex
@@ -375,6 +381,7 @@ mod tests {
             ("abc", "abcde", "whole_word"),
             ("甲 -乙", "甲乙", "excluded_term"),
             ("测试", "测\n试", "line_break"),
+            ("battery", "bat\ntery", "line_break"),
             ("甲.*乙", "甲\n乙", "cross_line"),
             ("battery", "battrey", "typo"),
             ("苹果", "香蕉", "not_in_text"),

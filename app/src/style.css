@@ -328,6 +328,3 @@ nav label:has(:disabled) { opacity: .55; }
   .ordering button { padding-inline-start: 6px; }
   .tool { padding-inline: 4px; }
 }
-
-.result-pane { display: flex; flex-direction: column; min-width: 0; }
-.result-pane > .scroll { flex: 1; min-height: 0; }

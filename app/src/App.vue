@@ -391,7 +391,6 @@ onUnmounted(() => {
         @apply="applyFilters" @duplicates="duplicates?.show()" />
       <div ref="workspace" class="workspace" :class="{ split: previewShown && issued }"
         :style="{ '--results': share + 'fr', '--preview': (100 - share) + 'fr', '--divider': dividerWidth + 'px' }">
-        <div class="result-pane">
         <div ref="viewport" class="scroll" :style="{ '--row-height': rowHeight + 'px' }">
           <div aria-hidden="true" :style="{ height: windowRows.before + 'px' }"></div>
           <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
@@ -421,8 +420,7 @@ onUnmounted(() => {
           </button>
           <div aria-hidden="true" :style="{ height: windowRows.after + 'px' }"></div>
         </div>
-          <button class="why" v-if="!temporary && currentSpec && !windowRows.after" @click="tools?.show('diagnose')">{{ u.why }}</button>
-        </div>
+        <button class="why" v-if="!temporary && currentSpec && !windowRows.after" @click="tools?.show('diagnose')">{{ u.why }}</button>
         <template v-if="previewShown && issued && hits[selected]">
           <div role="separator" tabindex="0" aria-orientation="vertical" class="splitter"
             :aria-label="pt.resize" :aria-valuenow="Math.round(share)" aria-valuemin="25" aria-valuemax="75"
