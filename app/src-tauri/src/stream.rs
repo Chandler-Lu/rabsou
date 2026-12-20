@@ -32,6 +32,7 @@ pub enum SearchEvent {
         hits: Vec<Hit>,
         verified: usize,
     },
+    Facets(indexer::facets::Facets),
     Done {
         total: usize,
         elapsed_ms: u64,
@@ -175,8 +176,13 @@ impl Session {
         Some(next)
     }
 
-    fn hit(&self, found: search::Hit) -> Option<Hit> {
+    fn hit(
+        &self,
+        found: search::Hit,
+        distribution: &mut indexer::facets::Distribution,
+    ) -> Option<Hit> {
         let file = indexer::find_file(&self.files, found.id)?;
+        distribution.add(file);
         Some(Hit {
             file_id: file.id,
             name: file.name.clone(),
@@ -242,6 +248,15 @@ impl Session {
                 .abbreviation
                 .get_or_init(|| (term.to_owned(), req.spec.filter.clone()));
         }
+        let mut distribution = indexer::facets::Distribution::new(
+            req.spec
+                .within
+                .iter()
+                .chain(std::iter::once(&req.spec))
+                .map(|layer| &layer.filter),
+            self.status.roots.iter().map(|f| (f.id, f.label.clone())),
+        );
+        let mut last = Instant::now();
         let files = req.spec.select(&self.files);
         let results = self
             .engine
@@ -254,7 +269,10 @@ impl Session {
                     Progress::Batch { hits, verified } => {
                         let hits: Vec<_> = hits
                             .into_iter()
-                            .map(|h| self.hit(h).expect("当前快照包含命中文件"))
+                            .map(|h| {
+                                self.hit(h, &mut distribution)
+                                    .expect("当前快照包含命中文件")
+                            })
                             .collect();
                         current
                             .sent
@@ -264,7 +282,15 @@ impl Session {
                         SearchEvent::Batch { hits, verified }
                     }
                 };
-                !current.cancelled() && send(message)
+                if current.cancelled() || !send(message) {
+                    return false;
+                }
+                if last.elapsed().as_millis() >= 300 {
+                    last = Instant::now();
+                    return !current.cancelled()
+                        && send(SearchEvent::Facets(distribution.snapshot()));
+                }
+                true
             });
         if current.cancelled() {
             return;
@@ -281,6 +307,10 @@ impl Session {
             });
             return;
         };
+        if current.cancelled() || !send(SearchEvent::Facets(distribution.snapshot())) {
+            self.cancel(req.query_id);
+            return;
+        }
         let hits = current
             .hits
             .get_or_init(|| rows.into_iter().map(|(_, hit)| hit).collect());
@@ -365,7 +395,7 @@ impl Session {
         let mut result = Ok(Vec::new());
         self.stream(req, |event| {
             match event {
-                SearchEvent::Started { .. } => {}
+                SearchEvent::Started { .. } | SearchEvent::Facets(_) => {}
                 SearchEvent::Batch { hits, .. } => {
                     pending.extend(hits.into_iter().map(|h| (h.file_id, h)))
                 }

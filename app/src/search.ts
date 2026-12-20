@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, triggerRef, watch } from 'vue'
-import { backend, searchPreferences, type SearchSpec, type Hit, type Snippet, type SortOrder, type Status } from './backend'
+import { backend, searchPreferences, type SearchSpec, type Facets, type Hit, type Snippet, type SortOrder, type Status } from './backend'
 import { applyPlan, localDay } from './answers'
 import { compileFilters, emptyFilters, filterLabels } from './filters'
 import { feedback } from './locales/feedback'
@@ -15,7 +15,10 @@ export function useSearch() {
   watch(status, (value, previous) => {
     const roots = previous?.projectId !== value?.projectId
       ? [] : filters.value.roots.filter(id => value?.roots.some(root => root.id === id))
-    if (roots.length !== filters.value.roots.length) filters.value = { ...filters.value, roots }
+    const folders = previous?.projectId === value?.projectId
+      ? filters.value.folders.filter(f => value?.roots.some(root => root.id === f.rootId)) : []
+    if (roots.length !== filters.value.roots.length || folders.length !== filters.value.folders.length)
+      filters.value = { ...filters.value, roots, folders }
   }, { flush: 'sync' })
   const options = reactive({ regex: false, word: false, caseSensitive: false, nameOnly: false })
   const interpreting = ref(false)
@@ -121,6 +124,7 @@ export function useSearch() {
   const bestScore = ref(0)
   const elapsed = ref<number>()
   const problem = ref('')
+  const facets = shallowRef<Facets>()
   const limited = ref(false)
   const pending = ref(false)
   const candidates = ref<number>()
@@ -237,6 +241,7 @@ export function useSearch() {
     loading = false
     snippets.clear()
     candidates.value = undefined
+    facets.value = undefined
     limited.value = false
     verified.value = 0
     sorting.value = false
@@ -276,6 +281,8 @@ export function useSearch() {
               hits.value.push(...message.data.hits)
               triggerRef(hits)
             }
+          } else if (message.event === 'facets') {
+            facets.value = message.data
           } else if (message.event === 'failed') {
             cancel()
             hits.value = []
@@ -304,6 +311,6 @@ export function useSearch() {
   return {
     interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-    limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+    facets, limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }
 }

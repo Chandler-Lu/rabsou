@@ -8,7 +8,7 @@ function compile(overrides: Partial<Filters>) {
 }
 
 test('空值不限制范围，零字节和无扩展名保留在请求里', () => {
-  expect(JSON.parse(JSON.stringify(compile({})))).toEqual({ rootIds: [], exts: [] })
+  expect(JSON.parse(JSON.stringify(compile({})))).toEqual({ folders: [], rootIds: [], exts: [] })
   expect(compile({ noExtension: true, max: '0' })).toMatchObject({ exts: [''], sizeMax: 0 })
 })
 

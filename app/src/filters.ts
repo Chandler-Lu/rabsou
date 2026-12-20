@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { FileFilter, Folder } from './backend'
+import type { FileFilter, Folder, FolderScope } from './backend'
 import { filterText as t } from './messages'
 
 export const units = { B: 1, KB: 1024, MB: 1024 ** 2, GB: 1024 ** 3 }
@@ -8,7 +8,7 @@ export type FilterGroup = 'roots' | 'types' | 'date' | 'size'
 
 export function emptyFilters() {
   return {
-    roots: [] as number[], types: '', noExtension: false, since: '', until: '',
+    folders: [] as FolderScope[], roots: [] as number[], types: '', noExtension: false, since: '', until: '',
     min: '', max: '', unit: 'MB' as keyof typeof units,
   }
 }
@@ -48,12 +48,12 @@ export function compileFilters(draft: Filters): FileFilter | string {
   const sizeMax = bytes(draft.max, units[draft.unit], false)
   if (Number.isNaN(sizeMin) || Number.isNaN(sizeMax)) return t.invalidSize
   if (sizeMin != null && sizeMax != null && sizeMin > sizeMax) return t.sizeOrder
-  return { rootIds: [...draft.roots], exts, mtimeFrom, mtimeTo, sizeMin, sizeMax }
+  return { folders: [...draft.folders], rootIds: [...draft.roots], exts, mtimeFrom, mtimeTo, sizeMin, sizeMax }
 }
 
 export function clearGroup(value: Filters, group: FilterGroup): Filters {
   switch (group) {
-    case 'roots': return { ...value, roots: [] }
+    case 'roots': return { ...value, roots: [], folders: [] }
     case 'types': return { ...value, types: '', noExtension: false }
     case 'date': return { ...value, since: '', until: '' }
     case 'size': return { ...value, min: '', max: '' }
@@ -75,6 +75,7 @@ export function folderLabels(roots: Folder[]) {
 export function filterLabels(f: Filters, roots: Folder[]) {
   const list: { group: FilterGroup, text: string }[] = []
   const names = folderLabels(roots).filter(root => f.roots.includes(root.id)).map(root => root.label)
+  for (const scope of f.folders) names.push(scope.prefix)
   if (names.length) list.push({ group: 'roots', text: names.join(t.separator) })
   const types = extensions(f.types).map(ext => ext.toUpperCase())
   if (f.noExtension) types.push(t.noExtension)

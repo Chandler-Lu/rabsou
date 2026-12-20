@@ -55,9 +55,21 @@ fn measure(root: &Path, parent: Option<&Path>) -> Result<Value> {
             true
         })?;
         let sorted = indexer::sort_hits(&files, &hits, Default::default())?;
+        let total_us = start.elapsed().as_micros();
+        let start = Instant::now();
+        let mut facets = indexer::facets::Distribution::default();
+        for (file, _) in &sorted {
+            facets.add(file);
+        }
+        let summary = facets.snapshot();
+        ensure!(
+            summary.types.iter().map(|b| b.count).sum::<usize>() == sorted.len(),
+            "分布计数不一致"
+        );
+        let facets_us = start.elapsed().as_micros();
         queries.push(
             json!({"case":label,"candidates":candidates,"matches":sorted.len(),
-            "first_us":first,"total_us":start.elapsed().as_micros()}),
+            "first_us":first,"total_us":total_us,"facets_us":facets_us}),
         );
     }
     let bytes: u64 = files.iter().map(|f| f.size).sum();
@@ -90,8 +102,8 @@ pub fn run(root: &Path, data: Option<&Path>, json: bool) -> ExitCode {
                 .as_u64()
                 .map_or_else(|| "无命中".to_owned(), |n| n.to_string());
             println!(
-                "组别={} 候选={} 命中={} 首批微秒={first} 完成微秒={}",
-                row["case"], row["candidates"], row["matches"], row["total_us"]
+                "组别={} 候选={} 命中={} 首批微秒={first} 完成微秒={} 分布微秒={}",
+                row["case"], row["candidates"], row["matches"], row["total_us"], row["facets_us"]
             );
         }
     }

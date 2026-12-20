@@ -564,6 +564,11 @@ mod tests {
                     assert_eq!(serde_json::to_value(&rows[0]).unwrap()["fileId"], 2);
                     assert!(session.snippets(1, &[3]).is_err());
                 }
+                SearchEvent::Facets(f) => {
+                    assert_eq!(f.types[0].count, 2);
+                    assert_eq!(f.folders[0].count, 2);
+                    assert_eq!(f.years[0].count, 2);
+                }
                 SearchEvent::Done { order, scores, .. } => {
                     assert_eq!(order, [2, 1]);
                     assert!(scores.iter().all(|&s| s > 0.0));
@@ -573,7 +578,7 @@ mod tests {
             }
             true
         });
-        assert_eq!(events, ["started", "batch", "done"]);
+        assert_eq!(events, ["started", "batch", "facets", "done"]);
         let mut req = request(2);
         req.spec.name_only = true;
         req.spec.text = "0.pdf".into();

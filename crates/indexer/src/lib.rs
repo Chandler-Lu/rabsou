@@ -11,8 +11,11 @@ pub mod migration;
 mod roots;
 mod volumes;
 pub use roots::{add_root, document_path, list_roots, remove_root, save_project, update_excludes};
+pub mod facets;
 mod folder;
-pub use folder::{FileFilter, FileRecord, build_folder, files, find_file, search_files, sort_hits};
+pub use folder::{
+    FileFilter, FileRecord, FolderScope, build_folder, files, find_file, search_files, sort_hits,
+};
 mod pool;
 mod samples;
 use extract::PdfParser;

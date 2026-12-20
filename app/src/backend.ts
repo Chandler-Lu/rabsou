@@ -98,7 +98,11 @@ export type Hit = {
 export type SortKey = 'default' | 'score' | 'size' | 'mtime' | 'type'
 export type SortOrder = { sort: SortKey, desc: boolean }
 
+export type FolderScope = { rootId: number, prefix: string }
+export type Bucket = { key: string, label: string, count: number, children?: Bucket[] }
+export type Facets = { types: Bucket[], folders: Bucket[], years: Bucket[], approx: number }
 export type FileFilter = {
+  folders: FolderScope[]
   rootIds: number[]
   exts: string[]
   mtimeFrom?: number
@@ -142,6 +146,7 @@ export type PageMark = { ordinal: number, x: number, y: number, w: number, h: nu
 export type PreviewRequest = { around?: number, direction?: 'before' | 'after', hitIndex?: number }
 
 export type SearchEvent =
+  | { event: 'facets', data: Facets }
   | { event: 'started', data: { candidates: number, limited?: boolean } }
   | { event: 'batch', data: { hits: Hit[], verified: number } }
   | { event: 'done', data: { total: number, elapsedMs: number, order: number[], scores: number[] } }

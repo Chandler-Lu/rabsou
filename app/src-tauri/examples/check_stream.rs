@@ -67,6 +67,7 @@ fn measure(session: &Session, req: &SearchRequest, expected: usize) -> (Duration
                             tx.send(()).unwrap();
                         }
                     }
+                    SearchEvent::Facets(_) => {}
                     _ => panic!("取消前查询意外结束"),
                 }
                 true
@@ -194,6 +195,7 @@ fn main() -> std::process::ExitCode {
                 finished=true;
                 println!("累计核对={verified} 批次数={batches} 结果={total} 完成毫秒={elapsed_ms} 抽查摘要={}",sample.len());
             }
+            SearchEvent::Facets(_)=>{},
             SearchEvent::Failed{..}=>panic!("全程搜索失败")
         }
         true

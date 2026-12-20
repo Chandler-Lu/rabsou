@@ -89,11 +89,19 @@ pub fn build_folder(root: &Path, data: &Path) -> Result<Vec<FileRecord>> {
     files(&Reader::open(data)?)
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderScope {
+    pub root_id: i64,
+    pub prefix: String,
+}
+
 /// 命令行和桌面端在同一份文件清单上应用过滤条件。空集合表示不限。
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FileFilter {
     pub root_ids: Vec<i64>,
+    pub folders: Vec<FolderScope>,
     pub exts: Vec<String>,
     pub mtime_from: Option<i64>,
     pub mtime_to: Option<i64>,
@@ -128,8 +136,16 @@ impl FileFilter {
         selected
     }
 
-    fn accepts(&self, f: &FileRecord) -> bool {
+    pub fn accepts(&self, f: &FileRecord) -> bool {
         (self.root_ids.is_empty() || self.root_ids.contains(&f.root))
+            && (self.folders.is_empty()
+                || self.folders.iter().any(|scope| {
+                    scope.root_id == f.root
+                        && (scope.prefix.is_empty()
+                            || f.relative
+                                .strip_prefix(&scope.prefix)
+                                .is_some_and(|rest| rest.starts_with('/')))
+                }))
             && (self.exts.is_empty() || self.exts.iter().any(|e| f.ext.eq_ignore_ascii_case(e)))
             && self.mtime_from.is_none_or(|min| f.mtime as i64 >= min)
             && self.mtime_to.is_none_or(|max| (f.mtime as i64) <= max)
