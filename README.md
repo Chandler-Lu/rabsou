@@ -51,6 +51,7 @@
 | Word | 搜索 DOCX、DOCM、DOTX、DOTM 中的段落和表格 |
 | Excel | 搜索 XLSX、XLSM、XLTX、XLTM、XLSB 中的内容，查看工作表和单元格地址 |
 | PowerPoint | 搜索 PPTX、PPTM、POTX、POTM、PPSX、PPSM 中的幻灯片文字和备注 |
+| 开放文档 | 搜索 ODT、OTT 的段落和标题，ODS、OTS 的单元格，ODP、OTP 的幻灯片和备注 |
 | 文本、代码、网页与邮件 | 支持 TXT、Markdown、CSV、JSON、日志、常见源代码、HTML、RTF、EML 和 EPUB |
 | 图片与扫描件 | 识别 PNG、JPEG、TIFF、BMP、WebP 和扫描 PDF 中的文字，可对照原图或原页 |
 | 旧版 Office、WPS 和 OFD | 尽量提取 DOC、XLS、PPT、WPS、ET、DPS、WPT、ETT、DPT、OFD 中的文字。部分模板可能没有可搜索的正文 |

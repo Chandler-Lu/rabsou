@@ -48,7 +48,7 @@ test('表格地址、段落层级和代码着色按位置渲染，原文中的�
   expect(code).not.toContain('<img>')
   expect(code).toContain('class="focus">预算</mark>')
   p.locs[0] = { ...p.locs[0], label: '采购!AB7', kind: 'cell' }
-  for (const ext of ['xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb']) {
+  for (const ext of ['xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'ods', 'ots']) {
     const table = await render(ext)
     expect(table).toContain('role="table"')
     expect(table).toContain('采购!AB7')

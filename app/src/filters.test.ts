@@ -59,3 +59,11 @@ test('Office 变体逐项筛选，图标沿用同类文档', () => {
     }
   }
 })
+
+test('开放文档与模板保留各自的筛选值和图标文字', () => {
+  for (const ext of ['odt', 'ott', 'ods', 'ots', 'odp', 'otp']) {
+    expect(formats).toContain(ext)
+    expect(formatFamily(ext)).toBe(ext)
+    expect(compile({ types: ext.toUpperCase() })).toMatchObject({ exts: [ext] })
+  }
+})

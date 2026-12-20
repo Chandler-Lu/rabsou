@@ -8,13 +8,17 @@ use quick_xml::{
 use std::collections::HashMap;
 use zip::ZipArchive;
 
-struct Book {
+pub(super) struct Book {
     zip: ZipArchive<Box<dyn crate::source::Input>>,
     remaining: u64,
 }
 
 impl Book {
-    fn part(&mut self, name: &str) -> Result<String> {
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.zip.index_for_name(name).is_some()
+    }
+
+    pub(super) fn part(&mut self, name: &str) -> Result<String> {
         let item = self.zip.by_name(name).map_err(|_| Failure::Corrupt)?;
         let limit = self.remaining.min(32 << 20);
         if item.size() > limit {
@@ -32,7 +36,7 @@ impl Book {
     }
 }
 
-fn xml(input: &str, mut visit: impl FnMut(Event<'_>) -> Result<()>) -> Result<()> {
+pub(super) fn xml(input: &str, mut visit: impl FnMut(Event<'_>) -> Result<()>) -> Result<()> {
     let mut reader = Reader::from_str(input);
     let mut depth = 0usize;
     loop {
@@ -209,9 +213,10 @@ pub(super) fn read(mut file: Box<dyn crate::source::Input>, kind: Kind) -> Resul
         zip,
         remaining: 128 << 20,
     };
-    if kind == Kind::Ofd {
-        ofd(book)
-    } else {
-        epub(book)
+    match kind {
+        Kind::Ofd => ofd(book),
+        Kind::Epub => epub(book),
+        Kind::Odf => super::odf::read(book),
+        _ => Err(Failure::Unsupported),
     }
 }

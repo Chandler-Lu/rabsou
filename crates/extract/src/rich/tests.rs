@@ -92,3 +92,105 @@ fn ofd_reads_page_text_and_rejects_dtd() {
     assert_eq!(doc.loc_at(0), Some(Loc::Whole));
     assert!(book(Kind::Ofd, &[(name, "<!DOCTYPE x><x/>")]).is_err());
 }
+
+fn odf(body: &str) -> Result<CanonicalText> {
+    let content = format!(
+        r#"<o:document-content
+        xmlns:o="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+        xmlns:t="urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+        xmlns:d="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"
+        xmlns:p="urn:oasis:names:tc:opendocument:xmlns:presentation:1.0"
+        xmlns:s="urn:oasis:names:tc:opendocument:xmlns:table:1.0">
+        <t:p>正文外文字</t:p><o:body>{body}</o:body></o:document-content>"#
+    );
+    book(Kind::Odf, &[("content.xml", &content)])
+}
+
+#[test]
+fn odf_text_controls_nested_shapes_and_encryption() {
+    let doc = odf(r#"<o:text><t:h t:outline-level="3">第三节</t:h>
+        <t:p>甲<t:s t:c="3"/>乙<t:tab/>&amp;&#x6587;<t:line-break/>后文</t:p>
+        <t:p>段落<o:annotation><t:p>批注</t:p></o:annotation><d:rect><t:p>图形</t:p></d:rect>正文</t:p>
+        <s:table><s:table-row><s:table-cell><t:p>表格</t:p></s:table-cell></s:table-row></s:table>
+        </o:text>"#).unwrap();
+    assert_eq!(doc.text, "第三节\n甲   乙\t&文\n后文\n图形\n段落正文\n表格");
+    assert_eq!(
+        doc.loc_at(0),
+        Some(Loc::Para {
+            index: 0,
+            heading: 3
+        })
+    );
+    assert_eq!(
+        book(
+            Kind::Odf,
+            &[(
+                "META-INF/manifest.xml",
+                "<manifest><encryption-data/></manifest>"
+            )]
+        ),
+        Err(Failure::Password)
+    );
+    assert_eq!(
+        book(Kind::Odf, &[("content.xml", "<!DOCTYPE x><x/>")]),
+        Err(Failure::Corrupt)
+    );
+    assert_eq!(
+        odf(r#"<t:p><t:s t:c="4294967295"/></t:p>"#),
+        Err(Failure::Unsupported)
+    );
+}
+
+#[test]
+fn odf_repeated_empty_rows_advance_without_expansion() {
+    let doc = odf(r#"<o:spreadsheet><s:table s:name="空表"/>
+        <s:table s:name="清单&amp;预算">
+        <s:table-row s:number-rows-repeated="1000000"><s:table-cell s:number-columns-repeated="9999999"/></s:table-row>
+        <s:table-row s:number-rows-repeated="2"><s:covered-table-cell/><s:table-cell s:number-columns-repeated="26"/>
+        <s:table-cell s:number-columns-repeated="2"><t:p>费用</t:p></s:table-cell></s:table-row>
+        </s:table></o:spreadsheet>"#).unwrap();
+    assert_eq!(doc.sheet_names, ["空表", "清单&预算"]);
+    assert_eq!(doc.text, "费用\n费用\n费用\n费用");
+    for (i, (offset, _)) in doc.text.match_indices("费用").enumerate() {
+        assert_eq!(
+            doc.loc_at(offset),
+            Some(Loc::Cell {
+                sheet: 1,
+                row: 1_000_000 + i as u32 / 2,
+                col: 27 + i as u32 % 2
+            })
+        );
+    }
+    assert_eq!(
+        odf(
+            r#"<o:spreadsheet><s:table><s:table-row><s:table-cell s:number-columns-repeated="4294967295"/><s:table-cell/></s:table-row></s:table></o:spreadsheet>"#
+        ),
+        Err(Failure::Corrupt)
+    );
+}
+
+#[test]
+fn odf_slide_frames_and_notes() {
+    let doc = odf(
+        r#"<o:presentation><d:page/><d:page><d:frame/><d:frame><t:p>标题</t:p></d:frame>
+        <p:notes><d:frame><t:p>讲解</t:p></d:frame></p:notes></d:page></o:presentation>"#,
+    )
+    .unwrap();
+    assert_eq!(doc.text, "标题\n讲解");
+    assert_eq!(
+        doc.loc_at(0),
+        Some(Loc::Slide {
+            slide: 1,
+            shape: 1,
+            notes: false
+        })
+    );
+    assert_eq!(
+        doc.loc_at(7),
+        Some(Loc::Slide {
+            slide: 1,
+            shape: 2,
+            notes: true
+        })
+    );
+}

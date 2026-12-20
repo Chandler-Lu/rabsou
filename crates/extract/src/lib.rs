@@ -56,6 +56,7 @@ pub enum Kind {
     Eml,
     Epub,
     Ofd,
+    Odf,
     Plain,
 }
 
@@ -71,6 +72,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
     (Kind::Eml, &["eml"]),
     (Kind::Epub, &["epub"]),
     (Kind::Ofd, &["ofd"]),
+    (Kind::Odf, &["odt", "ott", "ods", "ots", "odp", "otp"]),
     (
         Kind::Legacy,
         &["doc", "xls", "ppt", "wps", "et", "dps", "wpt", "ett", "dpt"],
@@ -162,7 +164,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
 ];
 
 impl Kind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Image,
         Self::Pdf,
         Self::Office,
@@ -173,6 +175,7 @@ impl Kind {
         Self::Eml,
         Self::Epub,
         Self::Ofd,
+        Self::Odf,
     ];
 
     pub fn for_path(path: &std::path::Path) -> Option<Self> {
@@ -210,6 +213,7 @@ impl Kind {
             Self::Eml => "eml",
             Self::Epub => "epub",
             Self::Ofd => "ofd",
+            Self::Odf => "odf",
             Self::Office => "office",
             Self::Legacy => "legacy",
             Self::Plain => "plain",
@@ -248,7 +252,9 @@ fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<E
         }
         Kind::Office | Kind::Legacy => office::read(source, target)?,
         Kind::Plain => plain::read(source)?,
-        Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd => rich::read(source, kind)?,
+        Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd | Kind::Odf => {
+            rich::read(source, kind)?
+        }
         Kind::Pdf => return Err(Failure::Unsupported),
     };
     if document.text.trim().is_empty() {

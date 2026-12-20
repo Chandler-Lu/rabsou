@@ -9,12 +9,18 @@ const variants = new Map([
   ['pptm', 'pptx'], ['potx', 'pptx'], ['potm', 'pptx'], ['ppsx', 'pptx'], ['ppsm', 'pptx'], ['dpt', 'dps'],
 ])
 
+const openDocuments = ['odt', 'ott', 'ods', 'ots', 'odp', 'otp']
+
+export function isSpreadsheet(ext: string) {
+  return formatFamily(ext) === 'xlsx' || ext === 'ods' || ext === 'ots'
+}
+
 // 仅供图标和预览复用，筛选始终传入原扩展名。
 export function formatFamily(ext: string) {
   return variants.get(ext) ?? ext
 }
 
-export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'doc', 'xls', 'ppt', 'wps', 'et', 'dps', 'ofd', 'html', 'rtf', 'eml', 'epub', ...variants.keys()]
+export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'doc', 'xls', 'ppt', 'wps', 'et', 'dps', 'ofd', 'html', 'rtf', 'eml', 'epub', ...variants.keys(), ...openDocuments]
 export type FilterGroup = 'roots' | 'types' | 'date' | 'size'
 
 export function emptyFilters() {

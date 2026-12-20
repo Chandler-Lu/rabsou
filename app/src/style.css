@@ -93,9 +93,9 @@ progress { margin-bottom: 24px; accent-color: var(--accent); }
 .result:focus-visible { outline-offset: -3px; }
 .file-icon { width: 28px; color: #596879; stroke-width: 1.7; }
 .file-icon:is(.pdf, .ofd) { color: #b55841; }
-.file-icon:is(.docx, .doc, .wps) { color: #3565a4; }
-.file-icon:is(.xlsx, .xls, .et) { color: #187050; }
-.file-icon:is(.pptx, .ppt, .dps) { color: #b35024; }
+.file-icon:is(.docx, .doc, .wps, .odt, .ott) { color: #3565a4; }
+.file-icon:is(.xlsx, .xls, .et, .ods, .ots) { color: #187050; }
+.file-icon:is(.pptx, .ppt, .dps, .odp, .otp) { color: #b35024; }
 .file-icon text { stroke: none; fill: currentColor; font: bold 10px -apple-system, sans-serif; }
 .file-icon.epub text { font-size: 8px; }
 .details { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -201,9 +201,9 @@ li { border-bottom: 1px solid var(--line); padding: 6px 0; }
   .details .snippet { color: #d2dfdd; }
   .file-icon { color: #b8c9df; }
   .file-icon:is(.pdf, .ofd) { color: #ff9f89; }
-  .file-icon:is(.docx, .doc, .wps) { color: #8bbeff; }
-  .file-icon:is(.xlsx, .xls, .et) { color: #75dca8; }
-  .file-icon:is(.pptx, .ppt, .dps) { color: #ffad7c; }
+  .file-icon:is(.docx, .doc, .wps, .odt, .ott) { color: #8bbeff; }
+  .file-icon:is(.xlsx, .xls, .et, .ods, .ots) { color: #75dca8; }
+  .file-icon:is(.pptx, .ppt, .dps, .odp, .otp) { color: #ffad7c; }
   mark { background: #674f1e; color: #ffe69d; }
   .primary:enabled:hover { background: #167368; }
   .local i { background: var(--green); }
