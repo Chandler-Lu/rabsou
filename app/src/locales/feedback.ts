@@ -4,6 +4,7 @@ import { locale } from '../messages'
 // 旧版 IPC 直接返回简体中文提示。仅在显示时按完整消息查找，业务判断仍使用原值。
 type Translation = [traditional: string, english: string, japanese: string]
 const messages: Record<string, Translation> = {
+  '最多保留四层外部搜索条件': ['最多可保留 4 層先前的搜尋條件。', 'You can keep up to four previous searches.', '前の検索条件は 4 件まで保持できます。'],
   '正则表达式有误，请检查括号和转义符': ['正規表示式有誤，請檢查括號和跳脫字元。', 'Invalid regular expression. Check parentheses and escape sequences.', '正規表現に誤りがあります。括弧とエスケープ文字を確認してください。'],
   '表达式可以匹配空内容，请写得更具体': ['此表示式會符合空字串，請縮小比對範圍。', 'This expression matches an empty string. Make it more specific.', '空文字列に一致する正規表現です。条件を絞ってください。'],
   '请至少输入一个不带排除符的关键词': ['請至少輸入一個未加減號的關鍵字。', 'Enter at least one keyword without a leading minus sign.', '先頭にマイナス記号がないキーワードを 1 つ以上入力してください。'],

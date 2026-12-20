@@ -51,7 +51,7 @@ impl Engine {
         }
         let letters = term.to_ascii_uppercase();
         let letters = letters.as_bytes();
-        let candidates = if query.name_only {
+        let candidates = if query.name_only() {
             Vec::new()
         } else {
             self.index.initial_ids(letters)?
@@ -72,7 +72,7 @@ impl Engine {
             if matched.is_none() && names.is_empty() {
                 continue;
             }
-            let read = !query.name_only && (matched.is_some() || query.has_other_terms());
+            let read = !query.name_only() && (matched.is_some() || query.has_other_terms());
             let body = file
                 .text_id
                 .filter(|_| read)

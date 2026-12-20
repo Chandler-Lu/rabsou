@@ -19,13 +19,11 @@ fn verify() -> Result<(), &'static str> {
         total += 1;
         let hits = session.search(&SearchRequest {
             query_id: total,
-            text: word.to_owned(),
-            regex: false,
-            word: false,
-            name_only: false,
-            filter: Default::default(),
-            order: Default::default(),
-            case_sensitive: false,
+            spec: rabsou::SearchSpec {
+                text: word.to_owned(),
+                ..Default::default()
+            },
+            ..Default::default()
         })?;
         // 每个命中文件都检查标记和位置。只输出汇总，不记录文件名或正文。
         for hit in &hits {

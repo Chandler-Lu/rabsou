@@ -85,7 +85,7 @@ export type Hit = {
   score: number
 }
 
-export type SortKey = 'score' | 'size' | 'mtime' | 'type'
+export type SortKey = 'default' | 'score' | 'size' | 'mtime' | 'type'
 export type SortOrder = { sort: SortKey, desc: boolean }
 
 export type FileFilter = {
@@ -104,14 +104,19 @@ export type AnswerRequest = {
 }
 type AnswerEvent = { event: 'embedding' | 'answering' } | { event: 'delta', data: string }
 
-export type Request = SortOrder & FileFilter & {
-  queryId: number
+export type SearchSpec = {
+  filter: FileFilter
+  within: SearchSpec[]
+  approximate: boolean
+  synonyms: boolean
   text: string
   regex: boolean
   word: boolean
   caseSensitive: boolean
   nameOnly: boolean
 }
+
+export type SearchRequest = SortOrder & SearchSpec & { queryId: number }
 
 export type Snippet = { fileId: number, text: string, marks: [number, number][] }
 
@@ -238,7 +243,7 @@ export const backend = {
     core().invoke<Snippet[]>('snippets', { queryId, fileIds }),
   reorder: (queryId: number, generation: number, order: SortOrder) =>
     core().invoke<number[]>('sort_results', { queryId, generation, order }),
-  search(req: Request, receive: Channel<SearchEvent>['onmessage']) {
+  search(req: SearchRequest, receive: Channel<SearchEvent>['onmessage']) {
     const onEvent = new (core().Channel)<SearchEvent>()
     onEvent.onmessage = receive
     return core().invoke<void>('search', { req, onEvent })

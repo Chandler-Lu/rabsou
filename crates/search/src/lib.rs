@@ -107,7 +107,7 @@ impl Engine {
     }
 
     fn verify_bodies(&self, query: &Query, ids: impl IntoIterator<Item = i64>) -> Result<Vec<Hit>> {
-        if query.name_only {
+        if query.name_only() {
             return Ok(Vec::new());
         }
         let work = ids
@@ -143,7 +143,7 @@ impl Engine {
 
     fn corpus(&self, query: &Query, files: &[FileRef<'_>]) -> Corpus {
         // 平均长度和 N 必须来自同一批文件。共用原文的副本各计一次。
-        let chars = if query.name_only {
+        let chars = if query.name_only() {
             0
         } else {
             files
@@ -170,7 +170,7 @@ impl Engine {
         files: &[FileRef<'_>],
         cancelled: &AtomicBool,
     ) -> Result<Vec<Job>> {
-        let groups = if query.name_only {
+        let groups = if query.name_only() {
             Vec::new()
         } else {
             query
@@ -183,7 +183,7 @@ impl Engine {
                 })
                 .collect::<Result<Vec<_>>>()?
         };
-        let mut by_text = HashMap::with_capacity(if query.name_only {
+        let mut by_text = HashMap::with_capacity(if query.name_only() {
             0
         } else {
             self.lengths.len().min(files.len())
@@ -193,14 +193,19 @@ impl Engine {
             if cancelled.load(Ordering::Relaxed) {
                 return Ok(Vec::new());
             }
-            let text_id = if query.name_only { None } else { file.text_id };
+            let text_id = if query.name_only() {
+                None
+            } else {
+                file.text_id
+            };
             let terms = query.name_hits(file.name);
             if !query.satisfied(&terms, |i, _| {
-                text_id.is_some_and(|id| {
-                    groups[i]
-                        .as_ref()
-                        .is_none_or(|ids| ids.binary_search(&id).is_ok())
-                })
+                query.group_searches_body(i)
+                    && text_id.is_some_and(|id| {
+                        groups[i]
+                            .as_ref()
+                            .is_none_or(|ids| ids.binary_search(&id).is_ok())
+                    })
             }) {
                 continue;
             }
@@ -241,7 +246,7 @@ impl Engine {
         let mut rows = Vec::new();
         for file in files {
             let mut length = 0;
-            let body = if !query.name_only
+            let body = if !query.name_only()
                 && let Some(id) = file.text_id
             {
                 let text = self.read_body(id, &mut local)?;
@@ -294,7 +299,7 @@ impl Engine {
 
     /// 只在可见行请求时读取同一快照的原文。
     pub fn snippet(&self, query: &Query, text_id: i64) -> Result<Snippet> {
-        ensure!(!query.name_only, "仅文件名查询无需正文");
+        ensure!(!query.name_only(), "仅文件名查询无需正文");
         Ok(query.snippet(&self.read_body(text_id, &mut None)?, false))
     }
 

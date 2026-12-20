@@ -64,10 +64,10 @@ window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   sentAt = performance.now()
   requests++
   current = req.queryId
-  result = rows.filter(row => (!req.rootIds.length || req.rootIds.includes(row.root))
-    && (!req.exts.length || req.exts.includes(row.ext))
-    && row.mtime >= (req.mtimeFrom ?? -Infinity) && row.mtime <= (req.mtimeTo ?? Infinity)
-    && row.size >= (req.sizeMin ?? 0) && row.size <= (req.sizeMax ?? Infinity))
+  result = rows.filter(row => (!req.filter.rootIds.length || req.filter.rootIds.includes(row.root))
+    && (!req.filter.exts.length || req.filter.exts.includes(row.ext))
+    && row.mtime >= (req.filter.mtimeFrom ?? -Infinity) && row.mtime <= (req.filter.mtimeTo ?? Infinity)
+    && row.size >= (req.filter.sizeMin ?? 0) && row.size <= (req.filter.sizeMax ?? Infinity))
   send('started', { candidates: result.length })
   for (let i = 0; i < result.length; i += 50) {
     if (i && i % 2500 === 0) await nextFrame()

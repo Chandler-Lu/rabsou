@@ -68,8 +68,22 @@ impl Active {
     }
 }
 
-impl SearchRequest {
-    fn compile(&self) -> Result<Query, &'static str> {
+impl super::SearchSpec {
+    pub fn compile(&self) -> Result<Query, &'static str> {
+        if self.within.len() > 4 || self.within.iter().any(|layer| !layer.within.is_empty()) {
+            return Err("最多保留四层外部搜索条件");
+        }
+        let mut layers = self.within.iter().chain(std::iter::once(self));
+        let first = layers.next().unwrap().compile_layer()?;
+        layers.try_fold(first, |query, layer| Ok(query.and(layer.compile_layer()?)))
+    }
+
+    pub fn select<'a>(&self, files: &'a [indexer::FileRecord]) -> Vec<search::FileRef<'a>> {
+        let outer: Vec<_> = self.within.iter().map(|s| &s.filter).collect();
+        self.filter.select_within(files, &outer)
+    }
+
+    fn compile_layer(&self) -> Result<Query, &'static str> {
         let flags = Flags {
             regex: self.regex,
             case: self.case_sensitive,
@@ -157,7 +171,7 @@ impl Session {
         let Some(current) = self.start(req.query_id) else {
             return;
         };
-        let query = match req.compile() {
+        let query = match req.spec.compile() {
             Ok(query) => current.query.get_or_init(|| query),
             Err(message) => {
                 if !current.cancelled() {
@@ -173,15 +187,16 @@ impl Session {
             return;
         }
         // 缩写只能来自本次检索的第一组，界面不能另外指定待发送的词或原文。
-        if !req.regex
-            && let Some(term) = req.text.split_whitespace().next()
+        if req.spec.within.is_empty()
+            && !req.spec.regex
+            && let Some(term) = req.spec.text.split_whitespace().next()
             && semantic::expansion::abbreviation(term)
         {
             current
                 .abbreviation
-                .get_or_init(|| (term.to_owned(), req.filter.clone()));
+                .get_or_init(|| (term.to_owned(), req.spec.filter.clone()));
         }
-        let files = req.filter.select(&self.files);
+        let files = req.spec.select(&self.files);
         let results = self
             .engine
             .stream_files(query, &files, &current.stop, |event| {

@@ -85,7 +85,7 @@ impl Engine {
         stop: &AtomicBool,
     ) -> Result<Preview> {
         let doc = self.preview_document(text_id)?;
-        let mut preview = window(&doc, query, has_hits && !query.name_only, request, stop)?;
+        let mut preview = window(&doc, query, has_hits && !query.name_only(), request, stop)?;
         if doc.spans.iter().any(|s| matches!(s.loc, Loc::Ocr { .. })) {
             preview.low_confidence =
                 self.read_preview(text_id, store::Reader::low_confidence_pages)?;

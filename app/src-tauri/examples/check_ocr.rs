@@ -51,13 +51,11 @@ fn verify() -> Result<(), &'static str> {
             query_id += 1;
             let request = SearchRequest {
                 query_id: query_id as u64,
-                text: term.clone(),
-                regex: false,
-                case_sensitive: false,
-                word: false,
-                name_only: false,
-                filter: Default::default(),
-                order: Default::default(),
+                spec: rabsou::SearchSpec {
+                    text: term.clone(),
+                    ..Default::default()
+                },
+                ..Default::default()
             };
             for hit in session.search(&request)? {
                 assert!(hit.count > 0);
@@ -177,13 +175,11 @@ fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'st
     let session = Arc::new(Session::open(data, 1, 0)?);
     let hits = session.search(&SearchRequest {
         query_id: 1,
-        text: "模拟识别".into(),
-        regex: false,
-        case_sensitive: false,
-        word: false,
-        name_only: false,
-        filter: Default::default(),
-        order: Default::default(),
+        spec: rabsou::SearchSpec {
+            text: "模拟识别".into(),
+            ..Default::default()
+        },
+        ..Default::default()
     })?;
     assert_eq!(hits.len(), 2);
     for hit in hits {

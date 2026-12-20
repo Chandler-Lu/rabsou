@@ -246,7 +246,7 @@ export function useSearch() {
     timer = setTimeout(async () => {
       try {
         issued.value = queryId
-        await backend.search({ ...options, ...filter, ...order.value, text, queryId }, message => {
+        await backend.search({ ...options, filter, ...order.value, text, queryId, within: [], approximate: false, synonyms: false }, message => {
           if (sequence !== queryId || !pending.value) return
           if (message.event === 'started') {
             candidates.value = message.data.candidates

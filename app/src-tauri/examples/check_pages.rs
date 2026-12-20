@@ -58,13 +58,12 @@ fn verify() -> Result<(), &'static str> {
     let session = Arc::new(Session::build(root.path(), db.path(), 1)?);
     let mut request = SearchRequest {
         query_id: 1,
-        regex: true,
-        text: "(?s)Alpha.*Charlie|Delta".into(),
-        case_sensitive: false,
-        word: false,
-        name_only: false,
-        filter: Default::default(),
-        order: Default::default(),
+        spec: rabsou::SearchSpec {
+            regex: true,
+            text: "(?s)Alpha.*Charlie|Delta".into(),
+            ..Default::default()
+        },
+        ..Default::default()
     };
     let hits = session.search(&request)?;
     let hit = hits
@@ -111,8 +110,8 @@ fn verify() -> Result<(), &'static str> {
     assert_eq!(zoom.len(), normal.len());
     assert!((normal[0].x - zoom[0].x).abs() < 0.002);
     request.query_id = 2;
-    request.text = "sample".into();
-    request.name_only = true;
+    request.spec.text = "sample".into();
+    request.spec.name_only = true;
     assert_eq!(session.search(&request)?.len(), 1);
     assert!(session.page_marks(1, id, 0, 2.).is_err());
     assert!(session.page_marks(2, id, 0, 2.)?.is_empty());

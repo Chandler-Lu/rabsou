@@ -139,13 +139,12 @@ fn main() -> std::process::ExitCode {
             id += 1;
             let req = SearchRequest {
                 query_id: id,
-                text: text.to_owned(),
-                regex,
-                word: false,
-                case_sensitive: false,
-                name_only: false,
-                filter: Default::default(),
-                order: Default::default(),
+                spec: rabsou::SearchSpec {
+                    text: text.to_owned(),
+                    regex,
+                    ..Default::default()
+                },
+                ..Default::default()
             };
             let (a, b) = measure(&session, &req, expected);
             first.push(a.as_micros());
@@ -158,13 +157,11 @@ fn main() -> std::process::ExitCode {
     // 全程跑完一次，确认事件没有遗漏，批内无分数，完成后才能排序。
     let req = SearchRequest {
         query_id: id + 1,
-        text: "记录".into(),
-        regex: false,
-        word: false,
-        case_sensitive: false,
-        name_only: false,
-        filter: Default::default(),
-        order: Default::default(),
+        spec: rabsou::SearchSpec {
+            text: "记录".into(),
+            ..Default::default()
+        },
+        ..Default::default()
     };
     let mut seen = vec![false; FILES];
     let mut batches = 0;

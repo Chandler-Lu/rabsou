@@ -256,3 +256,96 @@ pub fn compare(engine: &Engine, docs: &[String], queries: usize, seed: u64) -> R
         "combinations":coverage.iter().filter(|&&n| n>0).count()}),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merged_queries_match_full_scan_and_plain_text() -> Result<()> {
+        let docs = corpus();
+        let dir = tempfile::tempdir()?;
+        let engine = Engine::build(dir.path(), docs.iter().map(|s| Input::plain(s)))?;
+        let names: Vec<_> = (0..=docs.len())
+            .map(|i| {
+                format!(
+                    "归档 {i} {} 第三季度报告 草案.{}",
+                    if i % 2 == 0 { "部署" } else { "资料" },
+                    if i % 3 == 0 { "pdf" } else { "docx" }
+                )
+            })
+            .collect();
+        let files: Vec<_> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| FileRef {
+                id: i as i64 + 1,
+                name,
+                mtime: i as u64,
+                text_id: (i < docs.len()).then_some(i as i64 + 1),
+            })
+            .collect();
+        let mut rng = Rng(20270104);
+        let texts = [
+            "归档",
+            "*案.pdf",
+            "资料 OR 部署",
+            "使用 -资料",
+            "部署 OR 测试 -草案",
+            "部署",
+            "Kubernetes",
+            "nodeport",
+            "草案",
+            r#""rollout restart""#,
+            "结尾",
+            "2026",
+            "服务",
+            "ＡＢＣ",
+        ];
+        let regexes = [
+            r"^归档",
+            r"(?i)nodeport",
+            r"第.章",
+            r"部署|使用",
+            r"\.pdf$",
+            r"(?s)资料.*部署",
+        ];
+        let sample = |rng: &mut Rng, f: Flags| {
+            let pool = if f.regex {
+                regexes.as_slice()
+            } else {
+                texts.as_slice()
+            };
+            pool[rng.n(pool.len())]
+        };
+        let mut matched = 0;
+        let mut direct = 0;
+        for i in 0..1000 {
+            let left = flags(rng.n(16));
+            let same = i % 3 == 0;
+            let right = if same { left } else { flags(rng.n(16)) };
+            let (a, b) = (sample(&mut rng, left), sample(&mut rng, right));
+            let merged = parse(a, left).unwrap().and(parse(b, right).unwrap());
+            let indexed = engine.search_files(&merged, &files)?;
+            assert_eq!(
+                indexed,
+                engine.full_scan_files(&merged, &files)?,
+                "第 {i} 条"
+            );
+            matched += usize::from(!indexed.is_empty());
+            if !left.regex && !right.regex {
+                // 同一输入框只有一套开关。异组选项另以左侧开关统一编译后再比较。
+                let unified = parse(a, left).unwrap().and(parse(b, left).unwrap());
+                let plain = parse(&format!("{a} {b}"), left).unwrap();
+                assert_eq!(
+                    engine.search_files(&unified, &files)?,
+                    engine.search_files(&plain, &files)?
+                );
+                direct += 1;
+            }
+        }
+        assert!(matched > 100 && direct > 100);
+        println!("合并查询=1000 有命中={matched} 直接输入对照={direct} 不一致=0");
+        Ok(())
+    }
+}

@@ -38,18 +38,30 @@ pub struct Folder {
     pub excludes: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SearchRequest {
-    pub query_id: u64,
+pub struct SearchSpec {
     pub text: String,
     pub regex: bool,
     pub case_sensitive: bool,
     pub word: bool,
     #[serde(default)]
     pub name_only: bool,
-    #[serde(flatten)]
+    #[serde(default)]
+    pub approximate: bool,
+    #[serde(default)]
+    pub synonyms: bool,
     pub filter: indexer::FileFilter,
+    #[serde(default)]
+    pub within: Vec<SearchSpec>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchRequest {
+    pub query_id: u64,
+    #[serde(flatten)]
+    pub spec: SearchSpec,
     #[serde(flatten)]
     pub order: SortOrder,
 }
@@ -325,17 +337,46 @@ mod tests {
     }
 
     #[test]
+    fn layered_request_preserves_scopes_filters_and_limits() {
+        let session = fixture();
+        let mut req: SearchRequest = serde_json::from_value(serde_json::json!({
+            "queryId":1, "text":"兔.", "regex":true, "caseSensitive":false, "word":false,
+            "filter":{"exts":["PDF"],"sizeMax":0},
+            "within":[{"text":"0.pdf -兔搜","word":false,"caseSensitive":false,"regex":false,
+                "nameOnly":true,"filter":{"rootIds":[1],"mtimeTo":0}}]
+        }))
+        .unwrap();
+        let rows = session.search(&req).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            (rows[0].file_id, rows[0].count, rows[0].name_hit),
+            (1, 2, true)
+        );
+        req.spec.filter.root_ids = vec![2];
+        assert!(session.search(&req).unwrap().is_empty());
+        req.spec.filter.root_ids.clear();
+        req.spec.filter.mtime_from = Some(1);
+        assert!(session.search(&req).unwrap().is_empty());
+        let layer = req.spec.within[0].clone();
+        req.spec.within = vec![layer.clone(); 4];
+        assert!(req.spec.compile().is_ok());
+        req.spec.within.push(layer.clone());
+        assert!(req.spec.compile().is_err());
+        req.spec.within.pop();
+        req.spec.within[0].within.push(layer);
+        assert!(req.spec.compile().is_err());
+    }
+
+    #[test]
     fn copies_have_independent_paths_and_offline_state() {
         let session = fixture();
         let mut req = SearchRequest {
             query_id: 1,
-            text: "兔搜".into(),
-            regex: false,
-            case_sensitive: false,
-            word: false,
-            name_only: false,
-            filter: Default::default(),
-            order: Default::default(),
+            spec: SearchSpec {
+                text: "兔搜".into(),
+                ..Default::default()
+            },
+            ..Default::default()
         };
         let hits = session.search(&req).unwrap();
         assert_eq!(hits.len(), 2);
@@ -351,8 +392,8 @@ mod tests {
         assert!(session.file(1).is_some());
         assert!(session.file(2).is_none());
         assert!(session.file(3).is_none());
-        req.regex = true;
-        req.text = "[".into();
+        req.spec.regex = true;
+        req.spec.text = "[".into();
         assert!(session.search(&req).is_err());
     }
 
@@ -364,13 +405,11 @@ mod tests {
         session.files[1].failure = Some(Failure::Corrupt);
         let mut req = SearchRequest {
             query_id: 1,
-            text: "0.pdf 兔搜".into(),
-            regex: false,
-            case_sensitive: false,
-            word: false,
-            name_only: false,
-            filter: Default::default(),
-            order: Default::default(),
+            spec: SearchSpec {
+                text: "0.pdf 兔搜".into(),
+                ..Default::default()
+            },
+            ..Default::default()
         };
         let rows = session.search(&req).unwrap();
         assert_eq!(rows.len(), 1);
@@ -378,10 +417,10 @@ mod tests {
             (rows[0].file_id, rows[0].count, rows[0].name_hit),
             (1, 2, true)
         );
-        req.name_only = true;
+        req.spec.name_only = true;
         assert!(session.search(&req).unwrap().is_empty());
-        req.text = "*.pdf".into();
-        req.filter.mtime_from = Some(1);
+        req.spec.text = "*.pdf".into();
+        req.spec.filter.mtime_from = Some(1);
         let rows = session.search(&req).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(
@@ -389,7 +428,7 @@ mod tests {
             (9, 0, true)
         );
         assert!(rows[0].offline);
-        req.filter.size_min = Some(1);
+        req.spec.filter.size_min = Some(1);
         assert!(session.search(&req).unwrap().is_empty());
     }
 
@@ -422,6 +461,7 @@ mod tests {
         .into_iter()
         .enumerate()
         {
+            json = serde_json::json!({"filter":json});
             json["queryId"] = (index + 1).into();
             json["text"] = "兔搜".into();
             json["regex"] = false.into();
@@ -446,16 +486,16 @@ mod tests {
         session.files[1].size = 10;
         let mut req: SearchRequest = serde_json::from_value(serde_json::json!({
             "queryId": 8, "text":"兔搜", "word":false, "regex":false, "caseSensitive":false,
-            "sort":"size", "desc":false, "exts":["pdf"], "sizeMin":10
+            "sort":"size", "desc":false, "filter":{"exts":["pdf"], "sizeMin":10}
         }))
         .unwrap();
         assert_eq!(req.order.sort, search::SortKey::Size);
         assert!(!req.order.desc);
-        assert_eq!(req.filter.size_min, Some(10));
+        assert_eq!(req.spec.filter.size_min, Some(10));
         let hits = session.search(&req).unwrap();
         assert_eq!(hits.iter().map(|h| h.file_id).collect::<Vec<_>>(), [2, 1]);
         req.query_id = 7;
-        req.text = "没有结果".into();
+        req.spec.text = "没有结果".into();
         session.search(&req).unwrap();
         assert!(session.reorder(7, req.order).is_err());
         req.order.desc = true;
@@ -469,13 +509,11 @@ mod tests {
     fn request(query_id: u64) -> SearchRequest {
         SearchRequest {
             query_id,
-            text: "兔搜".into(),
-            regex: false,
-            case_sensitive: false,
-            word: false,
-            name_only: false,
-            filter: Default::default(),
-            order: Default::default(),
+            spec: SearchSpec {
+                text: "兔搜".into(),
+                ..Default::default()
+            },
+            ..Default::default()
         }
     }
 
@@ -490,8 +528,8 @@ mod tests {
         assert_eq!(body.marks, [(0, 2), (3, 5)]);
         assert!(preview(&session, 1, 3).is_err());
         let mut req = request(2);
-        req.name_only = true;
-        req.text = "0.pdf".into();
+        req.spec.name_only = true;
+        req.spec.text = "0.pdf".into();
         session.search(&req).unwrap();
         assert!(preview(&session, 1, 2).is_err());
         assert!(preview(&session, 2, 2).is_err());
@@ -537,8 +575,8 @@ mod tests {
         });
         assert_eq!(events, ["started", "batch", "done"]);
         let mut req = request(2);
-        req.name_only = true;
-        req.text = "0.pdf".into();
+        req.spec.name_only = true;
+        req.spec.text = "0.pdf".into();
         assert_eq!(session.search(&req).unwrap().len(), 1);
         assert!(session.snippets(1, &[1]).is_err());
         assert!(session.snippets(2, &[2]).is_err());
@@ -577,8 +615,8 @@ mod tests {
         session.cancel(3);
         assert_eq!(session.snippets(4, &[2]).unwrap().len(), 1);
         let mut req = request(5);
-        req.regex = true;
-        req.text = "[".into();
+        req.spec.regex = true;
+        req.spec.text = "[".into();
         let mut failed = false;
         session.stream(&req, |message| {
             assert!(matches!(

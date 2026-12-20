@@ -8,16 +8,15 @@ fn query(session: &Session, id: u64, roots: &[i64]) -> Vec<i64> {
     session
         .search(&SearchRequest {
             query_id: id,
-            text: "资料".into(),
-            word: false,
-            name_only: false,
-            case_sensitive: false,
-            regex: false,
-            order: Default::default(),
-            filter: indexer::FileFilter {
-                root_ids: roots.to_vec(),
+            spec: rabsou::SearchSpec {
+                text: "资料".into(),
+                filter: indexer::FileFilter {
+                    root_ids: roots.to_vec(),
+                    ..Default::default()
+                },
                 ..Default::default()
             },
+            ..Default::default()
         })
         .unwrap()
         .into_iter()
@@ -412,13 +411,13 @@ fn summaries() {
     assert!(session.summarize(&data, 1, &cfg, || false).is_err());
     let pattern = SearchRequest {
         query_id: 2,
-        text: "资料[乙禁]".into(),
-        regex: true,
-        case_sensitive: false,
-        word: false,
-        name_only: false,
-        order: Default::default(),
-        filter,
+        spec: rabsou::SearchSpec {
+            text: "资料[乙禁]".into(),
+            regex: true,
+            filter,
+            ..Default::default()
+        },
+        ..Default::default()
     };
     assert_eq!(session.search(&pattern).unwrap().len(), 2);
     assert!(session.summarize(&data, 1, &cfg, || true).is_err());
@@ -652,16 +651,16 @@ fn smart_expansion() {
         session
             .search(&SearchRequest {
                 query_id,
-                text: text.into(),
-                regex: false,
-                word: false,
-                case_sensitive: false,
-                name_only,
-                order: Default::default(),
-                filter: indexer::FileFilter {
-                    root_ids: roots,
+                spec: rabsou::SearchSpec {
+                    text: text.into(),
+                    name_only,
+                    filter: indexer::FileFilter {
+                        root_ids: roots,
+                        ..Default::default()
+                    },
                     ..Default::default()
                 },
+                ..Default::default()
             })
             .unwrap()
             .len()

@@ -122,7 +122,7 @@ pub fn recall(
                 let ok = match allowed.get(&vector.text) {
                     Some(&flag) => flag,
                     None => {
-                        let flag = !query.excluded(&db.body(vector.text)?);
+                        let flag = !query.excluded_body(&db.body(vector.text)?);
                         allowed.insert(vector.text, flag);
                         flag
                     }

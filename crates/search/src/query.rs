@@ -16,16 +16,48 @@ pub struct Flags {
     pub name_only: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scope {
+    Both,
+    Name,
+}
+
+enum Matcher {
+    Re { re: Regex, word: bool },
+}
+
 struct Term {
     plan: Plan,
-    re: Regex,
-    word: bool,
+    scope: Scope,
+    matcher: Matcher,
+}
+
+impl Term {
+    fn new(plan: Plan, re: Regex, flags: Flags) -> Self {
+        Self {
+            plan: if flags.name_only { Plan::All } else { plan },
+            scope: if flags.name_only {
+                Scope::Name
+            } else {
+                Scope::Both
+            },
+            matcher: Matcher::Re {
+                re,
+                word: flags.word,
+            },
+        }
+    }
+
+    fn body(&self) -> bool {
+        self.scope == Scope::Both
+    }
 }
 /// `must` 各组之间是“且”，组内是“或”；`not` 里的任意一项命中即排除。
 pub struct Query {
     must: Vec<Vec<Term>>,
     not: Vec<Term>,
-    pub(crate) name_only: bool,
+    // 全部词都只查文件名时，跳过正文读取。
+    only_names: bool,
 }
 
 const HS: &str = r"[\s--\n]";
@@ -36,7 +68,7 @@ pub fn parse(input: &str, f: Flags) -> Result<Query, String> {
         return Ok(Query {
             must: vec![vec![regex_term(input, f)?]],
             not: vec![],
-            name_only: f.name_only,
+            only_names: f.name_only,
         });
     }
     let (mut must, mut not): (Vec<Vec<Term>>, Vec<Term>) = (vec![], vec![]);
@@ -62,7 +94,7 @@ pub fn parse(input: &str, f: Flags) -> Result<Query, String> {
     Ok(Query {
         must,
         not,
-        name_only: f.name_only,
+        only_names: f.name_only,
     })
 }
 
@@ -143,15 +175,11 @@ fn literal_term(s: &str, f: Flags) -> Result<Term, String> {
     if wildcard {
         pat.push_str(r"\z");
     }
-    Ok(Term {
-        plan: if f.name_only {
-            Plan::All
-        } else {
-            Plan::Lit(index_text(&s).into_iter().collect())
-        },
-        re: build(&pat, f)?,
-        word: f.word,
-    })
+    Ok(Term::new(
+        Plan::Lit(index_text(&s).into_iter().collect()),
+        build(&pat, f)?,
+        f,
+    ))
 }
 
 fn build(p: &str, f: Flags) -> Result<Regex, String> {
@@ -174,15 +202,12 @@ fn regex_term(p: &str, f: Flags) -> Result<Term, String> {
     if h.properties().minimum_len() == Some(0) {
         return Err("表达式可以匹配空内容，请写得更具体".into());
     }
-    Ok(Term {
-        plan: if f.name_only {
-            Plan::All
-        } else {
-            simplify(plan(&h))
-        },
-        re,
-        word: f.word,
-    })
+    let candidate = if f.name_only {
+        Plan::All
+    } else {
+        simplify(plan(&h))
+    };
+    Ok(Term::new(candidate, re, f))
 }
 
 /// 能枚举出全部可能文本时返回它们（已折叠），否则 None。
@@ -309,19 +334,19 @@ fn simplify(p: Plan) -> Plan {
     }
 }
 
-impl Term {
+impl Matcher {
     /// 统计通过边界核对的命中次数。全词判定看相邻字符：相邻的是英文、数字、下划线才算“没到边界”，
     /// 相邻的是汉字则算到了边界。不能用 `\b`，它把汉字也当作单词字符，“使用set命令”会搜不到 set。
     fn matches(&self, t: &str) -> bool {
-        if !self.word {
-            return self.re.is_match(t);
+        if let Self::Re { re, word: false } = self {
+            return re.is_match(t);
         }
         self.ranges(t).next().is_some()
     }
 
     fn count(&self, t: &str) -> usize {
-        if !self.word {
-            return self.re.find_iter(t).count();
+        if let Self::Re { re, word: false } = self {
+            return re.find_iter(t).count();
         }
         self.ranges(t).count()
     }
@@ -335,11 +360,12 @@ impl Term {
         t: &'a str,
         stop: Option<&'a AtomicBool>,
     ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+        let Self::Re { re, word } = self;
         let mut at = 0;
         std::iter::from_fn(move || {
             while at < t.len() && !stop.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
-                let m = self.re.find_at(t, at)?;
-                if !self.word || self.on_boundary(t, m.start(), m.end()) {
+                let m = re.find_at(t, at)?;
+                if !word || self.on_boundary(t, m.start(), m.end()) {
                     // 编译时已经拒绝所有可匹配空串的表达式。
                     at = m.end();
                     return Some(m.range());
@@ -371,8 +397,20 @@ pub struct Snippet {
 }
 
 impl Query {
+    /// 保留组的顺序与每个词独立编译的选项，统一核对和计分。
+    pub fn and(mut self, other: Self) -> Self {
+        self.only_names &= other.only_names;
+        self.must.extend(other.must);
+        self.not.extend(other.not);
+        self
+    }
+
+    pub(crate) fn group_searches_body(&self, i: usize) -> bool {
+        self.must[i].iter().any(Term::body)
+    }
+
     pub fn name_only(&self) -> bool {
-        self.name_only
+        self.only_names
     }
 
     pub(crate) fn has_other_terms(&self) -> bool {
@@ -380,8 +418,10 @@ impl Query {
     }
 
     pub(crate) fn matches_other_terms(&self, name: &str, body: Option<&str>) -> bool {
-        let matches =
-            |term: &Term| term.matches(name) || body.is_some_and(|text| term.matches(text));
+        let matches = |term: &Term| {
+            term.matcher.matches(name)
+                || term.body() && body.is_some_and(|text| term.matcher.matches(text))
+        };
         !self.not.iter().any(matches)
             && self
                 .must
@@ -401,7 +441,8 @@ impl Query {
             .must
             .iter()
             .flatten()
-            .map(|term| term.matches_until(body, Some(stop)))
+            .filter(|term| term.body())
+            .map(|term| term.matcher.matches_until(body, Some(stop)))
             .collect();
         let mut heap: BinaryHeap<_> = streams
             .iter_mut()
@@ -422,9 +463,14 @@ impl Query {
     }
 
     pub(super) fn snippet(&self, source: &str, name: bool) -> Snippet {
-        let terms = || self.must.iter().flatten();
+        let terms = || {
+            self.must
+                .iter()
+                .flatten()
+                .filter(|term| name || term.body())
+        };
         let Some(first) = terms()
-            .filter_map(|t| t.ranges(source).next())
+            .filter_map(|t| t.matcher.ranges(source).next())
             .map(|r| r.start)
             .min()
         else {
@@ -459,7 +505,7 @@ impl Query {
             text.push('…');
         }
         let mut ranges: Vec<_> = terms()
-            .flat_map(|t| t.ranges(source).take_while(|r| r.start < end))
+            .flat_map(|t| t.matcher.ranges(source).take_while(|r| r.start < end))
             .map(|r| (r.start, r.end.min(end)))
             .collect();
         ranges.sort_unstable();
@@ -492,7 +538,13 @@ impl Query {
     pub fn passage_matches(&self, field: &str) -> (usize, usize) {
         self.must
             .iter()
-            .map(|group| group.iter().map(|t| t.count(field)).sum::<usize>())
+            .map(|group| {
+                group
+                    .iter()
+                    .filter(|t| t.body())
+                    .map(|t| t.matcher.count(field))
+                    .sum::<usize>()
+            })
             .fold((0, 0), |(groups, total), n| {
                 (groups + usize::from(n != 0), total + n)
             })
@@ -506,14 +558,14 @@ impl Query {
         chunks: &[store::vectors::Chunk],
     ) -> Vec<(usize, usize)> {
         let mut scores = vec![(0, 0); chunks.len()];
-        if self.name_only {
+        if self.only_names {
             return scores;
         }
         let mut seen = vec![None; chunks.len()];
         for (group, terms) in self.must.iter().enumerate() {
-            for term in terms {
+            for term in terms.iter().filter(|term| term.body()) {
                 let mut index = 0;
-                for hit in term.ranges(text) {
+                for hit in term.matcher.ranges(text) {
                     while index < chunks.len() && chunks[index].end as usize <= hit.start {
                         index += 1;
                     }
@@ -550,32 +602,44 @@ impl Query {
     }
 
     pub fn excluded(&self, field: &str) -> bool {
-        self.not.iter().any(|term| term.matches(field))
+        self.not.iter().any(|term| term.matcher.matches(field))
+    }
+
+    pub fn excluded_body(&self, body: &str) -> bool {
+        self.not
+            .iter()
+            .any(|term| term.body() && term.matcher.matches(body))
     }
 
     pub(crate) fn name_hits(&self, name: &str) -> NameTerms {
         self.must
             .iter()
             .flatten()
-            .map(|term| !name.is_empty() && term.matches(name))
+            .map(|term| !name.is_empty() && term.matcher.matches(name))
             .collect()
     }
 
     pub(crate) fn counts(&self, body: &str, stop: Option<&AtomicBool>) -> Option<Counts> {
         // 单篇正文可能有大量命中，全词边界不合格时也要及时响应取消。
         let Some(flag) = stop else {
-            return (!self.excluded(body)).then(|| {
+            return (!self.excluded_body(body)).then(|| {
                 self.must
                     .iter()
                     .flatten()
-                    .map(|term| term.count(body))
+                    .map(|term| {
+                        if term.body() {
+                            term.matcher.count(body)
+                        } else {
+                            0
+                        }
+                    })
                     .collect()
             });
         };
         if self
             .not
             .iter()
-            .any(|term| term.matches_until(body, stop).next().is_some())
+            .any(|term| term.body() && term.matcher.matches_until(body, stop).next().is_some())
         {
             return None;
         }
@@ -583,18 +647,22 @@ impl Query {
             .must
             .iter()
             .flatten()
-            .map(|term| term.matches_until(body, stop).count())
+            .map(|term| {
+                if term.body() {
+                    term.matcher.matches_until(body, stop).count()
+                } else {
+                    0
+                }
+            })
             .collect();
         (!flag.load(Ordering::Relaxed)).then_some(counts)
     }
 
     /// 自测独立按组遍历两个字段，不走候选筛选、跨文件复用或扁平位置计算。
     pub(crate) fn scan(&self, name: &str, body: Option<&str>) -> Option<(NameTerms, Counts)> {
-        if self
-            .not
-            .iter()
-            .any(|t| t.count(name) > 0 || body.is_some_and(|s| t.count(s) > 0))
-        {
+        if self.not.iter().any(|t| {
+            t.matcher.count(name) > 0 || t.body() && body.is_some_and(|s| t.matcher.count(s) > 0)
+        }) {
             return None;
         }
         let mut names = NameTerms::new();
@@ -602,8 +670,10 @@ impl Query {
         for group in &self.must {
             let mut matched = false;
             for term in group {
-                let in_name = !name.is_empty() && term.count(name) > 0;
-                let n = body.map_or(0, |s| term.count(s));
+                let in_name = !name.is_empty() && term.matcher.count(name) > 0;
+                let n = body
+                    .filter(|_| term.body())
+                    .map_or(0, |s| term.matcher.count(s));
                 names.push(in_name);
                 counts.push(n);
                 matched |= in_name || n > 0;
@@ -645,8 +715,37 @@ mod tests {
         )
         .unwrap()
         .must[0][0]
+            .matcher
             .count(text)
     }
+    #[test]
+    fn name_terms_never_count_or_highlight_in_body() {
+        let query = parse(
+            "标题 -草稿",
+            Flags {
+                name_only: true,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .and(parse("正文", Flags::default()).unwrap());
+        let body = "草稿标题😀正文";
+        assert_eq!(query.snippet(body, false).marks, [(6, 8)]);
+        assert_eq!(query.name_snippet("标题").marks, [(0, 2)]);
+        assert_eq!(query.passage_matches(body), (1, 1));
+        let stop = AtomicBool::new(false);
+        assert_eq!(
+            query.preview_ranges(body, &stop).collect::<Vec<_>>(),
+            std::iter::once(16..22).collect::<Vec<_>>()
+        );
+        for flag in [None, Some(&stop)] {
+            assert_eq!(query.counts(body, flag).unwrap().as_slice(), [0, 1]);
+        }
+        assert!(query.scan("无", Some(body)).is_none());
+        assert!(query.scan("标题", Some(body)).is_some());
+        assert!(query.scan("标题草稿", Some(body)).is_none());
+    }
+
     #[test]
     fn semantics() {
         assert_eq!(

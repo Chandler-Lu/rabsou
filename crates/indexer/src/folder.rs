@@ -90,7 +90,7 @@ pub fn build_folder(root: &Path, data: &Path) -> Result<Vec<FileRecord>> {
 }
 
 /// 命令行和桌面端在同一份文件清单上应用过滤条件。空集合表示不限。
-#[derive(Clone, Default, serde::Deserialize)]
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct FileFilter {
     pub root_ids: Vec<i64>,
@@ -103,12 +103,21 @@ pub struct FileFilter {
 
 impl FileFilter {
     pub fn select<'a>(&self, files: &'a [FileRecord]) -> Vec<search::FileRef<'a>> {
+        self.select_within(files, &[])
+    }
+
+    /// 逐层核对，交集为空时保留空结果。单层内的空列表仍表示不限。
+    pub fn select_within<'a>(
+        &self,
+        files: &'a [FileRecord],
+        outer: &[&Self],
+    ) -> Vec<search::FileRef<'a>> {
         // 频繁切换条件时，避免十万行清单不断扩容并留下大块空闲堆页。
         let mut selected = Vec::with_capacity(files.len());
         selected.extend(
             files
                 .iter()
-                .filter(|f| self.accepts(f))
+                .filter(|f| self.accepts(f) && outer.iter().all(|layer| layer.accepts(f)))
                 .map(|f| search::FileRef {
                     id: f.id,
                     name: &f.name,

@@ -55,8 +55,8 @@ test('筛选与组字共用防抖，删除文件夹后取消旧查询并保留�
   await vi.advanceTimersByTimeAsync(150)
   const [req, send] = search.mock.calls[0]
   expect(req).toMatchObject({
-    regex: true, text: '项目.*预算', rootIds: [2], exts: ['pdf'],
-    mtimeFrom: new Date(2026, 0, 1).getTime(), sizeMin: 1048576,
+    regex: true, text: '项目.*预算', within: [], approximate: false, synonyms: false,
+    filter: { rootIds: [2], exts: ['pdf'], mtimeFrom: new Date(2026, 0, 1).getTime(), sizeMin: 1048576 },
   })
   state.status.value = { ...state.status.value!, roots: roots.slice(0, 1), generation: 2 }
   expect(cancel).toHaveBeenCalledExactlyOnceWith(req.queryId)
@@ -64,7 +64,7 @@ test('筛选与组字共用防抖，删除文件夹后取消旧查询并保留�
   expect(state.elapsed.value).toBeUndefined()
   await vi.advanceTimersByTimeAsync(150)
   expect(search).toHaveBeenCalledTimes(2)
-  expect(search.mock.calls[1][0]).toMatchObject({ rootIds: [], exts: ['pdf'], sizeMin: 1048576 })
+  expect(search.mock.calls[1][0]).toMatchObject({ filter: { rootIds: [], exts: ['pdf'], sizeMin: 1048576 } })
   expect(state.labels.value.map(f => f.group)).toEqual(['types', 'date', 'size'])
 })
 
@@ -334,7 +334,7 @@ test('切换项目后清除上一项目的文件夹限制，保留关键词和�
   expect(cancel).toHaveBeenCalledWith(search.mock.calls[0][0].queryId)
   await vi.advanceTimersByTimeAsync(150)
   expect(search).toHaveBeenCalledTimes(2)
-  expect(search.mock.calls[1][0]).toMatchObject({ rootIds: [], text: '报表', exts: ['xlsx'] })
+  expect(search.mock.calls[1][0]).toMatchObject({ text: '报表', filter: { rootIds: [], exts: ['xlsx'] } })
   state.status.value = { ...state.status.value!, roots: [], indexed: 0, projectId: 3 }
   await vi.advanceTimersByTimeAsync(300)
   expect(search).toHaveBeenCalledTimes(2)
@@ -358,8 +358,8 @@ test('智能找文件只在主动选择时发问题，保留目录和大小，�
   await vi.advanceTimersByTimeAsync(160)
   expect(remote).toHaveBeenCalledWith(original, '2026-12-01', true)
   expect(local.mock.lastCall![0]).toMatchObject({
-    text: '水务 方案 OR 规划 -初稿', regex: false, nameOnly: true, rootIds: [1], sizeMin: 2097152,
-    exts: ['pptx', 'ppt'], mtimeFrom: +new Date(2026, 10, 1), mtimeTo: +new Date(2026, 11, 1) - 1,
+    text: '水务 方案 OR 规划 -初稿', regex: false, nameOnly: true, filter: { rootIds: [1], sizeMin: 2097152,
+    exts: ['pptx', 'ppt'], mtimeFrom: +new Date(2026, 10, 1), mtimeTo: +new Date(2026, 11, 1) - 1 },
   })
   state.undoInterpret()
   expect(state.query.value).toBe(original)
@@ -407,7 +407,7 @@ test('同一项目的索引刷新保留第一次转换，等待期间再次点�
   expect(state.query.value).toBe('预算')
   state.status.value = { ...state.status.value!, generation: 3 }
   await vi.advanceTimersByTimeAsync(160)
-  expect(local.mock.lastCall![0]).toMatchObject({ text: '预算', exts: ['xlsx'] })
+  expect(local.mock.lastCall![0]).toMatchObject({ text: '预算', filter: { exts: ['xlsx'] } })
   expect(state.previous.value?.question).toBe('找项目预算表')
   state.undoInterpret()
   expect(state.query.value).toBe('找项目预算表')
@@ -455,7 +455,7 @@ test('复用已完成的首轮检索，只传查询编号，补搜保留原词�
   await vi.advanceTimersByTimeAsync(160)
   expect(local).toHaveBeenCalledTimes(2)
   expect(local.mock.lastCall![0]).toMatchObject({
-    text: 'dsth OR 动态试验台 OR "Dynamic System Test Hub"', exts: ['txt'], rootIds: [1], sizeMin: 2097152,
+    text: 'dsth OR 动态试验台 OR "Dynamic System Test Hub"', filter: { exts: ['txt'], rootIds: [1], sizeMin: 2097152 },
   })
   expect(state.interpreting.value).toBe(false)
   state.undoInterpret()
