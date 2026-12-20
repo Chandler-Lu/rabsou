@@ -146,6 +146,7 @@ fn progress_and_retry() {
             | MonitorEvent::VectorProgress(_)
             | MonitorEvent::VectorError => panic!("未启用向量化"),
             MonitorEvent::Recognize(_) => panic!("未启用外部识别"),
+            MonitorEvent::Current(_) => panic!("未请求当前文件"),
             MonitorEvent::Progress(v) => events.push(v[0]),
             MonitorEvent::Paused(_) => panic!("未请求暂停"),
             MonitorEvent::Snapshot(report, _) => {
@@ -162,6 +163,10 @@ fn progress_and_retry() {
     assert_eq!(session.catalog(false, 50).len(), 1);
     let failed = session.catalog(true, 0);
     assert_eq!(failed.len(), 2);
+    sender.send(indexer::Control::Current).unwrap();
+    assert!(
+        matches!(monitor.next_event().unwrap(), MonitorEvent::Current(files) if files.is_empty())
+    );
     sender.send(indexer::Control::Pause(true)).unwrap();
     assert!(matches!(
         monitor.next_event().unwrap(),

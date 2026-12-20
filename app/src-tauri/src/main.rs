@@ -136,6 +136,7 @@ enum Update {
     Model(bool),
     Vectors(semantic::build::Progress),
     Warning(&'static str),
+    Current(Vec<(i64, String)>),
     Progress(Vec<(i64, usize, usize)>),
     Paused(bool),
     Failed(&'static str),
@@ -271,6 +272,11 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                             let _ = channel.send(Update::Paused(paused));
                         }
                     }
+                    indexer::MonitorEvent::Current(files) => {
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::Current(files));
+                        }
+                    }
                     indexer::MonitorEvent::Progress(counts) => {
                         if let Some(channel) = state.updates.lock().unwrap().as_ref() {
                             let _ = channel.send(Update::Progress(counts));
@@ -369,6 +375,11 @@ fn control(state: &Desktop, command: indexer::Control) -> Result<(), &'static st
         .ok_or("索引进程未就绪")?
         .send(command)
         .map_err(|_| "无法控制索引进程，请稍后再试")
+}
+
+#[tauri::command]
+fn index_current(state: State<'_, Desktop>) -> Result<(), &'static str> {
+    control(&state, indexer::Control::Current)
 }
 
 #[tauri::command]
@@ -823,6 +834,7 @@ fn main() -> std::process::ExitCode {
             retry_file,
             retry_unindexed,
             rebuild_project,
+            index_current,
             pause_index,
             resume_index,
             rescan,

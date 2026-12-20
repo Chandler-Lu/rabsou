@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { feedback } from './locales/feedback'
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import icon from '../src-tauri/icons/icon.svg'
 import folder from './folder.svg'
 import { displayName, locale, modelText, naturalText, answerText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
@@ -101,6 +101,35 @@ const indexing = computed(() => {
   return { done, total, running, label }
 })
 
+const fileAnchor = ref<HTMLElement>()
+const currentFiles = ref<string[]>([])
+const tooltipPosition = ref({})
+function hideFiles() {
+  fileAnchor.value = undefined
+  currentFiles.value = []
+}
+function showFiles(event: Event) {
+  if (!indexing.value.running || paused.value) return
+  const target = event.currentTarget as HTMLElement
+  const rect = target.getBoundingClientRect()
+  tooltipPosition.value = {
+    left: Math.max(8, Math.min(rect.left, innerWidth - 448)) + 'px',
+    bottom: innerHeight - rect.top + 6 + 'px',
+  }
+  fileAnchor.value = target
+}
+watch(fileAnchor, (anchor, _, cleanup) => {
+  if (!anchor) return
+  const refresh = () => {
+    if (!anchor.isConnected) return hideFiles()
+    void backend.indexCurrent().catch(hideFiles)
+  }
+  refresh()
+  const timer = window.setInterval(refresh, 300)
+  cleanup(() => window.clearInterval(timer))
+})
+watch([paused, () => indexing.value.running, () => active.value?.id], hideFiles)
+
 async function toggleIndex() {
   try {
     await backend.pause(!paused.value)
@@ -187,8 +216,13 @@ async function monitor() {
         needsModel.value = message.data
         return
       }
+      if (message.event === 'current') {
+        if (fileAnchor.value) currentFiles.value = message.data.flatMap(([id, path]) => active.value?.roots.includes(id) ? [path] : [])
+        return
+      }
       if (message.event === 'paused') { paused.value = message.data; return }
       if (message.event === 'progress') { counts.value = message.data; return }
+      hideFiles()
       counts.value = []
       if (message.event === 'failed') { paused.value = false; return fail(message.data) }
       publish(message.data)
@@ -268,6 +302,11 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <Teleport to="body">
+    <div v-if="currentFiles.length" class="current-files" role="tooltip" :style="tooltipPosition">
+      <div v-for="(path, i) in currentFiles" :key="i">{{ path }}</div>
+    </div>
+  </Teleport>
   <main>
     <div v-if="dragging" class="drop-target">{{ u.drop }}</div>
     <aside v-if="temporary" class="temp-bar">
@@ -440,7 +479,7 @@ onUnmounted(() => {
       <template v-if="status && indexing.running && !status.indexed && !status.failed.length">
         <progress v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="f.indexing" />
         <progress v-else :aria-label="f.indexing" />
-        <h2>{{ indexing.label }}</h2>
+        <h2 tabindex="0" @mouseenter="showFiles" @mouseleave="hideFiles" @focus="showFiles" @blur="hideFiles">{{ indexing.label }}</h2>
         <p v-if="indexing.total">{{ indexing.done }} / {{ indexing.total }}</p>
         <p>{{ f.queryHint }}</p>
       </template>
@@ -495,7 +534,7 @@ onUnmounted(() => {
       <span v-else-if="status?.partial">{{ f.partial(status.partial) }}</span>
       <div v-if="indexing.running || paused" class="index-progress">
         <progress v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="indexing.label" />
-        <span>{{ indexing.label }}<template v-if="indexing.total"> {{ indexing.done }}/{{ indexing.total }}</template></span>
+        <span tabindex="0" @mouseenter="showFiles" @mouseleave="hideFiles" @focus="showFiles" @blur="hideFiles">{{ indexing.label }}<template v-if="indexing.total"> {{ indexing.done }}/{{ indexing.total }}</template></span>
         <button :title="paused ? f.resume : f.pause" :aria-label="paused ? f.resume : f.pause" @click="toggleIndex">
           <svg viewBox="0 0 20 20"><path v-if="paused" d="M6 4l9 6-9 6Z"/><path v-else d="M7 4v12M13 4v12"/></svg>
         </button>

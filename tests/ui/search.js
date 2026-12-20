@@ -578,6 +578,7 @@ window.checkDesktop = async () => {
       saved = { ...args.patch }
       return saved
     }
+    if (cmd === 'index_current') return sendIndex('current', [[1,'材料/进度.pdf'],[2,'复核.txt'],[99,'其他项目.txt']])
     if (cmd === 'pause_index' || cmd === 'resume_index') {
       controls++
       return sendIndex('paused', cmd === 'pause_index')
@@ -608,7 +609,13 @@ window.checkDesktop = async () => {
     await wait()
     has('.empty', '正在建立索引')
     if (el('.empty progress').value !== 7 || el('.empty progress').max !== 16) throw Error('进度串项目')
+    el('.empty h2').dispatchEvent(new MouseEvent('mouseenter'))
+    await wait()
+    has('.current-files', '材料/进度.pdf')
+    has('.current-files', '复核.txt')
+    if (el('.current-files').textContent.includes('其他项目')) throw Error('当前文件串项目')
     await click('[aria-label="暂停索引"]')
+    if (document.querySelector('.current-files')) throw Error('暂停后残留文件名')
     has('.empty', '索引已暂停')
     await click('[aria-label="继续索引"]')
     await publish({ indexed: 1, indexing: true })
@@ -624,6 +631,12 @@ window.checkDesktop = async () => {
     const before = searches
     sendIndex('progress', [[1, 8, 16]])
     await pause(210)
+    el('.index-progress span').dispatchEvent(new MouseEvent('mouseenter'))
+    await wait()
+    has('.current-files', '复核.txt')
+    el('.index-progress span').dispatchEvent(new MouseEvent('mouseleave'))
+    await wait()
+    if (document.querySelector('.current-files')) throw Error('移开后残留文件名')
     if (searches !== before || !el('.reader mark')) throw Error('上报进度打断搜索')
     await type('')
     await publish({ indexed: 1, failed: [[7, 'password']] })

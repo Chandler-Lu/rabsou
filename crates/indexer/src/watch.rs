@@ -31,6 +31,7 @@ pub enum MonitorEvent {
     VectorProgress(semantic::build::Progress),
     VectorError,
     Recognize(store::egress::Document),
+    Current(Vec<(i64, String)>),
     // 根目录编号、已处理文件数、待处理总数。
     Progress(Vec<(i64, usize, usize)>),
     Snapshot(Report, ScanStatus),
@@ -39,6 +40,7 @@ pub enum MonitorEvent {
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Control {
+    Current,
     FormatsChanged,
     RefreshVectors,
     Embedded(Option<Vec<Vec<f32>>>),
@@ -65,12 +67,52 @@ impl Controller {
 
 #[derive(Default)]
 pub(crate) struct Gate {
+    current: Mutex<std::collections::HashMap<std::thread::ThreadId, (i64, String)>>,
     paused: Mutex<bool>,
     reply: Mutex<Option<Reply>>,
     wake: Condvar,
 }
 
+struct Processing<'a> {
+    gate: &'a Gate,
+    thread: std::thread::ThreadId,
+    previous: Option<(i64, String)>,
+}
+
+impl Drop for Processing<'_> {
+    fn drop(&mut self) {
+        // 离开压缩包成员时恢复外层文件，出错返回时也清理。
+        let mut files = self.gate.current.lock().unwrap();
+        if let Some(previous) = self.previous.take() {
+            files.insert(self.thread, previous);
+        } else {
+            files.remove(&self.thread);
+        }
+    }
+}
+
 impl Gate {
+    pub fn processing(&self, file: &store::catalog::FileMeta) -> impl Drop + '_ {
+        let thread = std::thread::current().id();
+        let previous = self
+            .current
+            .lock()
+            .unwrap()
+            .insert(thread, (file.root, file.relative.clone()));
+        Processing {
+            gate: self,
+            thread,
+            previous,
+        }
+    }
+
+    fn files(&self) -> Vec<(i64, String)> {
+        let mut files: Vec<_> = self.current.lock().unwrap().values().cloned().collect();
+        files.sort();
+        files.dedup();
+        files
+    }
+
     // 索引串行等待本次答复，控制线程仍可接收暂停或设置变更。
     pub fn recognize(&self, doc: store::egress::Document) -> Option<Vec<Vec<text::OcrLine>>> {
         let (tx, rx) = mpsc::channel();
@@ -250,6 +292,11 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
                     }
                     continue;
                 }
+                if let Control::Current = command {
+                    let files = gate.files();
+                    let _ = ipc::send(&mut io::stdout().lock(), &MonitorEvent::Current(files));
+                    continue;
+                }
                 if let Control::Pause(value) = command {
                     let mut out = io::stdout().lock();
                     gate.set(value);
@@ -316,4 +363,33 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
             let _ = rx.try_recv();
         }
     }
+}
+
+#[test]
+fn current_files_track_parallel_work_and_restore_archive() {
+    let gate = Gate::default();
+    let file = |name: &str| store::catalog::FileMeta {
+        root: 1,
+        relative: name.into(),
+        size: 0,
+        mtime: 0,
+        ctime: 0,
+    };
+    {
+        let _archive = gate.processing(&file("a.zip"));
+        {
+            let _member = gate.processing(&file("a.zip/b.txt"));
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let _other = gate.processing(&file("c.pdf"));
+                    assert_eq!(
+                        gate.files(),
+                        [(1, "a.zip/b.txt".into()), (1, "c.pdf".into())]
+                    );
+                });
+            });
+        }
+        assert_eq!(gate.files(), [(1, "a.zip".into())]);
+    }
+    assert!(gate.files().is_empty());
 }

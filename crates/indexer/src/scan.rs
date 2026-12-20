@@ -456,7 +456,8 @@ impl Scanner {
                     rescan.insert(*root);
                 }
                 Control::Plan(plan) => self.plan = plan.clone(),
-                Control::FormatsChanged
+                Control::Current
+                | Control::FormatsChanged
                 | Control::Pause(_)
                 | Control::Recognized(_)
                 | Control::Embedded(_)
@@ -762,6 +763,7 @@ impl Scanner {
         let mut errors = Vec::new();
         for (kind, item) in changes {
             gate.wait();
+            let _current = gate.processing(&item.meta);
             match fingerprint(&item.path) {
                 Ok(hash) => groups
                     .entry((
@@ -839,16 +841,19 @@ impl Scanner {
                 batch.clear_empty_pages(&hash)?;
             }
             for item in deferred_images {
+                let _current = gate.processing(&item.meta);
                 item.save(batch, Err(Failure::Deferred), 0)?;
                 advance(item.meta.root)?;
             }
             for item in errors {
+                let _current = gate.processing(&item.meta);
                 item.save(batch, Err(Failure::Io), 0)?;
                 advance(item.meta.root)?;
             }
             for (found, files) in cached {
                 report.reused += files.len();
                 for item in files {
+                    let _current = gate.processing(&item.meta);
                     item.save(batch, Ok(found), 0)?;
                     advance(item.meta.root)?;
                 }
@@ -859,13 +864,17 @@ impl Scanner {
                 &mut report,
                 &mut advance,
                 &mut scans,
-                self.plan.whole,
-                &formats,
+                ParseOptions {
+                    whole: self.plan.whole,
+                    formats: &formats,
+                    gate,
+                },
             )?;
             Ok(())
         })?;
         for (root, meta, enabled, retry, unchanged) in archives {
             gate.wait();
+            let _current = gate.processing(&meta);
             let path = root.path().unwrap().join(&meta.relative);
             let scan = crate::archive::Scan {
                 root,
@@ -899,6 +908,7 @@ impl Scanner {
         for (index, mut doc, attempts) in scans {
             gate.wait();
             let ((kind, hash, engine, _, base_parser), files) = &fresh[index];
+            let _current = gate.processing(&files[0].meta);
             let mut picture_links = Vec::new();
             let mut picture_job = None;
             let mut external = None;
@@ -1062,14 +1072,23 @@ fn parser_name(
     }
 }
 
+struct ParseOptions<'a> {
+    whole: bool,
+    formats: &'a Formats,
+    gate: &'a Gate,
+}
+
 fn parse_groups(
     groups: &[(ParseKey, Vec<Pending>)],
     batch: &mut Batch<'_>,
     report: &mut Report,
     advance: &mut impl FnMut(i64) -> Result<()>,
     scans: &mut Vec<(usize, crate::Extracted, u8)>,
-    whole: bool,
-    formats: &Formats,
+    ParseOptions {
+        whole,
+        formats,
+        gate,
+    }: ParseOptions<'_>,
 ) -> Result<()> {
     if groups.is_empty() {
         return Ok(());
@@ -1081,10 +1100,11 @@ fn parse_groups(
     thread::scope(|scope| {
         let (tx, rx) = mpsc::sync_channel(1);
         let producer = scope.spawn(move || {
-            Pool::default().run_with_formats(
+            Pool::default().run_tracked(
                 &paths,
                 formats,
                 &std::sync::atomic::AtomicBool::new(false),
+                |id| gate.processing(&groups[id].1[0].meta),
                 |row| {
                     tx.send(row)
                         .map_err(|_| std::io::ErrorKind::BrokenPipe.into())
@@ -1093,6 +1113,7 @@ fn parse_groups(
         });
         for row in rx {
             let ((kind, hash, engine, defer, parser), files) = &groups[row.id];
+            let _current = gate.processing(&files[0].meta);
             report.parsed += 1;
             // 正文必须来自计算哈希时的那一版，避免把改写中的文件错挂到旧哈希。
             let result = match row.result {

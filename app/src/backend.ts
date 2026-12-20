@@ -77,7 +77,7 @@ export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, limit?: string | null, partial: boolean, offline: boolean
 }
 export type Counts = [number, number, number][]
-type Update = { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
+type Update = { event: 'current', data: [number, string][] } | { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]
@@ -284,6 +284,7 @@ export const backend = {
   retryUnindexed: (generation: number) => core().invoke<void>('retry_unindexed', { generation }),
   rebuild: (generation: number) => core().invoke<void>('rebuild_project', { generation }),
   retry: (generation: number, fileId: number) => core().invoke<void>('retry_file', { generation, fileId }),
+  indexCurrent: () => core().invoke<void>('index_current'),
   pause: (value: boolean) => core().invoke<void>(value ? 'pause_index' : 'resume_index'),
   deep: (generation: number, rootIds: number[]) => core().invoke<void>('deep_parse', { generation, rootIds }),
   rescan: (rootId: number) => core().invoke<void>('rescan', { rootId }),

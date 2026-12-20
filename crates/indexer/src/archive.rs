@@ -376,6 +376,7 @@ impl Walk<'_, '_> {
         }
         for (n, (file, kind, stamp)) in selected.into_iter().enumerate() {
             self.gate.wait();
+            let _current = self.gate.processing(&file);
             let reply = self.request(Some(&choices[n..]), Some(stream), n == 0);
             stream = self.generation;
             let child = if choices[n].nested {

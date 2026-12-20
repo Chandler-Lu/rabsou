@@ -75,6 +75,17 @@ impl Pool {
         stop: &AtomicBool,
         accept: impl Fn(Outcome) -> io::Result<()> + Sync,
     ) -> io::Result<()> {
+        self.run_tracked(paths, formats, stop, |_| (), accept)
+    }
+
+    pub(crate) fn run_tracked<G>(
+        &self,
+        paths: &[PathBuf],
+        formats: &Formats,
+        stop: &AtomicBool,
+        start: impl Fn(usize) -> G + Sync,
+        accept: impl Fn(Outcome) -> io::Result<()> + Sync,
+    ) -> io::Result<()> {
         let next = AtomicUsize::new(0);
         thread::scope(|scope| {
             let mut handles = Vec::new();
@@ -86,6 +97,7 @@ impl Pool {
                         let Some(path) = paths.get(id) else {
                             break;
                         };
+                        let _current = start(id);
                         let mut attempts = 0;
                         let result = loop {
                             attempts += 1;
