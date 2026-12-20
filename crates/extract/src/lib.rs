@@ -74,7 +74,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
         &["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"],
     ),
     (Kind::Pdf, &["pdf"]),
-    (Kind::Archive, &["zip"]),
+    (Kind::Archive, &["zip", "7z"]),
     (Kind::Html, &["html", "htm", "xhtml"]),
     (Kind::Rtf, &["rtf"]),
     (Kind::Eml, &["eml"]),
@@ -231,7 +231,10 @@ impl Kind {
     }
 
     pub fn version(self) -> u32 {
-        if matches!(self, Self::Pdf | Self::Office | Self::Legacy) {
+        if matches!(
+            self,
+            Self::Pdf | Self::Office | Self::Legacy | Self::Archive
+        ) {
             2
         } else {
             1

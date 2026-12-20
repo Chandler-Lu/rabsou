@@ -22,66 +22,119 @@ use store::{
 pub(crate) struct Job {
     path: PathBuf,
     chain: Vec<Entry>,
-    member: Option<Entry>,
+    // 子进程中断后从尚未返回的成员恢复。
+    resume: Option<Vec<Choice>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Choice {
+    entry: Entry,
     target: Option<String>,
+    nested: bool,
 }
 
 #[derive(Serialize, Deserialize)]
-pub(crate) enum Reply {
+enum Reply {
     List(Listing),
     Document([u8; 32], crate::Extracted),
+    Empty,
 }
 
-#[derive(Default)]
-pub(crate) struct Session {
-    current: Option<(PathBuf, Vec<Entry>, Archive)>,
+type Response = Result<Reply, Failure>;
+
+fn open(job: &Job) -> Result<Archive, Failure> {
+    if job.chain.len() > 2 {
+        return Err(Failure::Limit);
+    }
+    let mut archive = Archive::open(Source::Path(&job.path))?;
+    for entry in &job.chain {
+        archive = Archive::open(Source::Bytes {
+            name: &entry.name,
+            data: archive.bytes(entry)?,
+        })?;
+    }
+    Ok(archive)
 }
 
-impl Session {
-    pub fn handle<'a>(
-        &mut self,
-        job: Job,
-        pdf: impl FnOnce() -> Option<&'a PdfParser>,
-    ) -> Result<Reply, Failure> {
-        if job.chain.len() > 2 {
-            return Err(Failure::Limit);
-        }
-        if self
-            .current
-            .as_ref()
-            .is_none_or(|(path, chain, _)| *path != job.path || *chain != job.chain)
-        {
-            self.current = None;
-            let mut zip = Archive::open(Source::Path(&job.path))?;
-            for entry in &job.chain {
-                let data = zip.bytes(entry)?;
-                zip = Archive::open(Source::Bytes {
-                    name: &entry.name,
-                    data,
-                })?;
+pub(crate) fn handle<'a>(
+    job: Job,
+    input: &mut impl std::io::Read,
+    output: &mut impl std::io::Write,
+    mut pdf: impl FnMut() -> Option<&'a PdfParser>,
+) -> std::io::Result<()> {
+    serve(
+        open(&job),
+        job.chain.len(),
+        job.resume,
+        input,
+        output,
+        &mut pdf,
+    )
+}
+
+// 先返回目录，索引进程只下发一次所需成员清单。每个结果单独成帧，嵌套包递归使用同一管道。
+fn serve<'a>(
+    archive: Result<Archive, Failure>,
+    depth: usize,
+    resume: Option<Vec<Choice>>,
+    input: &mut impl std::io::Read,
+    output: &mut impl std::io::Write,
+    pdf: &mut impl FnMut() -> Option<&'a PdfParser>,
+) -> std::io::Result<()> {
+    let mut archive = match archive {
+        Ok(a) => a,
+        Err(code) => {
+            for _ in 0..resume.as_ref().map_or(1, |v| v.len().max(1)) {
+                ipc::send(output, &Response::Err(code))?;
             }
-            self.current = Some((job.path, job.chain, zip));
+            return Ok(());
         }
-        let zip = &mut self.current.as_mut().unwrap().2;
-        let Some(member) = job.member else {
-            return zip.list().map(Reply::List);
+    };
+    let plan = if let Some(choices) = resume {
+        choices
+    } else {
+        let listing = archive.list().map(Reply::List);
+        ipc::send(output, &listing)?;
+        if listing.is_err() {
+            return Ok(());
+        }
+        ipc::receive::<Vec<Choice>>(input)?
+    };
+    if plan.is_empty() {
+        return ipc::send(output, &Response::Ok(Reply::Empty));
+    }
+    let entries = plan.iter().map(|c| c.entry.clone()).collect::<Vec<_>>();
+    let mut choices = plan.into_iter();
+    archive.selected(&entries, |result| {
+        let Some(choice) = choices.next() else {
+            return Err(std::io::ErrorKind::InvalidData.into());
         };
-        let data = zip.bytes(&member)?;
+        let data = match result {
+            Ok(data) => data,
+            Err(code) => return ipc::send(output, &Response::Err(code)),
+        };
         let hash = blake3::hash(&data).into();
         let source = Source::Bytes {
-            name: &member.name,
+            name: &choice.entry.name,
             data,
         };
-        let target = job.target.as_deref();
+        if choice.nested {
+            if depth >= 2 {
+                return ipc::send(output, &Response::Err(Failure::Limit));
+            }
+            return serve(Archive::open(source), depth + 1, None, input, output, pdf);
+        }
+        let target = choice.target.as_deref();
         let parser = if source.kind(target) == Some(Kind::Pdf) {
             pdf()
         } else {
             None
         };
-        source
+        let reply = source
             .extract(target, parser)
-            .map(|doc| Reply::Document(hash, doc))
-    }
+            .map(|doc| Reply::Document(hash, doc));
+        ipc::send(output, &reply)
+    })
 }
 
 #[derive(Serialize, Deserialize, PartialEq)]
@@ -110,6 +163,7 @@ struct Walk<'a, 'db> {
     gate: &'a Gate,
     report: &'a mut Report,
     child: Option<Process>,
+    generation: u64,
     chain: Vec<Entry>,
     retry_ids: &'a BTreeSet<i64>,
     old: Snapshot,
@@ -127,27 +181,35 @@ fn failed(
 }
 
 impl Walk<'_, '_> {
-    fn request(&mut self, member: Option<&Entry>) -> Result<Reply, Failure> {
-        let job = Job {
-            path: self.path.to_owned(),
-            chain: self.chain.clone(),
-            member: member.cloned(),
-            target: member
-                .and_then(|entry| self.formats.target(Path::new(&entry.name)))
-                .map(str::to_owned),
-        };
+    fn request(
+        &mut self,
+        plan: Option<&[Choice]>,
+        mut stream: Option<u64>,
+        send: bool,
+    ) -> Response {
+        let pool = Pool::default();
+        let stop = AtomicBool::new(false);
         for attempt in 0..2 {
-            if self.child.is_none() {
-                self.child = Some(Process::start("--parser").map_err(|_| Failure::Io)?);
-            }
-            let reply = Pool::default().exchange(
-                self.child.as_mut().unwrap(),
-                &job,
-                &AtomicBool::new(false),
-            );
+            let reply = if let Some(child) = self.child.as_mut()
+                && stream == Some(self.generation)
+            {
+                pool.exchange_stream(child, plan.filter(|_| send), &stop)
+            } else {
+                let mut child = Process::start("--parser").map_err(|_| Failure::Io)?;
+                self.generation += 1;
+                let job = Job {
+                    path: self.path.to_owned(),
+                    chain: self.chain.clone(),
+                    resume: plan.map(|choices| choices.to_vec()),
+                };
+                let reply = pool.exchange(&mut child, &job, &stop);
+                self.child = Some(child);
+                reply
+            };
             if matches!(reply, Err(Failure::Timeout | Failure::Crashed)) {
                 self.child = None;
                 if attempt == 0 {
+                    stream = None;
                     continue;
                 }
             }
@@ -160,12 +222,12 @@ impl Walk<'_, '_> {
         &mut self,
         meta: &FileMeta,
         parent: i64,
-        entry: &Entry,
+        reply: Response,
         kind: Kind,
         parser: &str,
     ) -> Result<i64> {
         self.report.parsed += 1;
-        let doc = match self.request(Some(entry)) {
+        let doc = match reply {
             Ok(Reply::Document(hash, mut doc)) => {
                 if !doc.pictures.is_empty() || doc.pages.iter().any(|p| p.needs_ocr) {
                     if doc.document.text.trim().is_empty() {
@@ -200,8 +262,14 @@ impl Walk<'_, '_> {
         self.batch.archive_file(meta, Some(parent), doc)
     }
 
-    fn list(&mut self, meta: &FileMeta, parent: Option<i64>, id: i64) -> Result<()> {
-        let listing = match self.request(None) {
+    fn list(
+        &mut self,
+        meta: &FileMeta,
+        parent: Option<i64>,
+        id: i64,
+        response: Response,
+    ) -> Result<()> {
+        let listing = match response {
             Ok(Reply::List(list)) => list,
             Err(code) => {
                 failed(self.batch, meta, parent, code)?;
@@ -215,6 +283,8 @@ impl Walk<'_, '_> {
                 .archive_file(meta, parent, State::Container(true))?;
         }
         let mut old = self.batch.archive_children(id)?;
+        let mut choices = Vec::new();
+        let mut selected = Vec::new();
         for entry in listing.entries {
             self.gate.wait();
             let relative = format!("{}/{}", meta.relative, entry.name);
@@ -245,33 +315,66 @@ impl Walk<'_, '_> {
             };
             let nested =
                 kind == Some(Kind::Archive) && self.chain.len() < 2 && entry.failure.is_none();
-            let child = if nested {
-                let child = self
-                    .batch
-                    .archive_file(&file, Some(id), State::Container(false))?;
-                self.chain.push(entry);
-                self.list(&file, Some(id), child)?;
-                self.chain.pop();
-                child
-            } else if let Some(child) = previous
+            if !nested
+                && let Some(child) = previous
                 && !self.retry_ids.contains(&child)
                 && self.old.entries.get(&child) == Some(&stamp)
             {
                 self.batch.keep_member(child, file.ctime)?;
                 self.report.reused += 1;
+                self.next.entries.insert(child, stamp);
+                continue;
+            }
+            if !nested && let Some(child) = previous {
+                self.report.removed += self.batch.clear_children(child)?;
+            }
+            let child = match (entry.failure, kind) {
+                (Some(code), _) => failed(self.batch, &file, Some(id), code)?,
+                (None, None) | (None, Some(Kind::Archive)) if !nested => {
+                    self.batch
+                        .archive_file(&file, Some(id), State::Container(false))?
+                }
+                (None, Some(kind)) => {
+                    let target = self
+                        .formats
+                        .target(Path::new(&entry.name))
+                        .map(str::to_owned);
+                    choices.push(Choice {
+                        entry,
+                        target,
+                        nested,
+                    });
+                    selected.push((file, kind, stamp));
+                    continue;
+                }
+                _ => unreachable!(),
+            };
+            self.next.entries.insert(child, stamp);
+        }
+        let mut stream = self.generation;
+        if choices.is_empty() {
+            anyhow::ensure!(
+                matches!(
+                    self.request(Some(&[]), Some(stream), true),
+                    Ok(Reply::Empty)
+                ),
+                "压缩包结束帧无效"
+            );
+        }
+        for (n, (file, kind, stamp)) in selected.into_iter().enumerate() {
+            self.gate.wait();
+            let reply = self.request(Some(&choices[n..]), Some(stream), n == 0);
+            stream = self.generation;
+            let child = if choices[n].nested {
+                let child = self
+                    .batch
+                    .archive_file(&file, Some(id), State::Container(false))?;
+                self.chain.push(choices[n].entry.clone());
+                self.list(&file, Some(id), child, reply)?;
+                self.chain.pop();
                 child
             } else {
-                if let Some(child) = previous {
-                    self.report.removed += self.batch.clear_children(child)?;
-                }
-                match (entry.failure, kind) {
-                    (Some(code), _) => failed(self.batch, &file, Some(id), code)?,
-                    (None, Some(Kind::Archive) | None) => {
-                        self.batch
-                            .archive_file(&file, Some(id), State::Container(false))?
-                    }
-                    (None, Some(k)) => self.document(&file, id, &entry, k, &stamp.parser)?,
-                }
+                self.document(&file, id, reply, kind, &stamp.parser)?
             };
             self.next.entries.insert(child, stamp);
         }
@@ -341,6 +444,7 @@ impl Scan<'_> {
             gate: self.gate,
             report,
             child: None,
+            generation: 0,
             chain: Vec::new(),
             old,
             retry_ids: self.retry_ids,
@@ -351,7 +455,8 @@ impl Scan<'_> {
                 ..Default::default()
             },
         };
-        walk.list(meta, None, id)?;
+        let response = walk.request(None, None, true);
+        walk.list(meta, None, id, response)?;
         let state = serde_json::to_string(&walk.next)?;
         batch.set_archive_state(id, &state)
     }

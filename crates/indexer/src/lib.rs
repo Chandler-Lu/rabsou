@@ -236,8 +236,7 @@ fn render(
 fn parser() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
-    let mut pdf = None;
-    let mut archive = archive::Session::default();
+    let pdf = std::cell::OnceCell::new();
     loop {
         let load = || {
             library()
@@ -250,8 +249,9 @@ fn parser() -> io::Result<()> {
                 continue;
             }
             ParseRequest::Archive(job) => {
-                let result = archive.handle(job, || pdf.get_or_insert_with(load).as_ref().ok());
-                ipc::send(&mut output, &result)?;
+                archive::handle(job, &mut input, &mut output, || {
+                    pdf.get_or_init(load).as_ref().ok()
+                })?;
                 continue;
             }
             ParseRequest::Extract(path) => (path, None),
@@ -260,7 +260,7 @@ fn parser() -> io::Result<()> {
                 let parser = if image {
                     None
                 } else {
-                    pdf.get_or_insert_with(load).as_ref().ok()
+                    pdf.get_or_init(load).as_ref().ok()
                 };
                 let result = render(parser, request, image);
                 ipc::send(&mut output, &result)?;
@@ -270,7 +270,7 @@ fn parser() -> io::Result<()> {
         let source = extract::Source::Path(&path);
         let target = target.as_deref();
         let parser = if source.kind(target) == Some(Kind::Pdf) {
-            pdf.get_or_insert_with(load).as_ref().ok()
+            pdf.get_or_init(load).as_ref().ok()
         } else {
             None
         };

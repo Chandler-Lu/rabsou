@@ -131,6 +131,18 @@ impl Pool {
         request: &I,
         stop: &AtomicBool,
     ) -> Result<O, Failure> {
+        self.exchange_stream(child, Some(request), stop)
+    }
+
+    pub(super) fn exchange_stream<
+        I: serde::Serialize + Sync + ?Sized,
+        O: serde::de::DeserializeOwned + Send,
+    >(
+        &self,
+        child: &mut Process,
+        request: Option<&I>,
+        stop: &AtomicBool,
+    ) -> Result<O, Failure> {
         let mut input = child.0.stdin.take().unwrap();
         let mut output = child.0.stdout.take().unwrap();
         let start = Instant::now();
@@ -138,7 +150,9 @@ impl Pool {
         let (tx, rx) = mpsc::sync_channel(1);
         let result = thread::scope(|scope| {
             scope.spawn(|| {
-                let reply = ipc::send(&mut input, request).and_then(|_| ipc::receive(&mut output));
+                let reply = request
+                    .map_or(Ok(()), |r| ipc::send(&mut input, &r))
+                    .and_then(|_| ipc::receive(&mut output));
                 let _ = tx.send(reply);
             });
             loop {
