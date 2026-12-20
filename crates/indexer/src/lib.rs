@@ -229,6 +229,20 @@ fn render(
     if request.picture.is_some() {
         return extract::render_image(std::io::Cursor::new(picture(&request)?), 0);
     }
+    if request
+        .target
+        .as_deref()
+        .and_then(Kind::for_extension)
+        .or_else(|| Kind::for_path(&request.path))
+        == Some(Kind::Iwork)
+    {
+        if let Some(hash) = request.hash
+            && scan::fingerprint(&request.path).ok() != Some(hash)
+        {
+            return Err(Failure::Io);
+        }
+        return extract::iwork::render(&request.path, parser, request.page, request.scale);
+    }
     let file = checked_file(&request)?;
     if image {
         return extract::render_image(file, request.page);
@@ -278,7 +292,7 @@ fn parser() -> io::Result<()> {
         };
         let source = extract::Source::Path(&path);
         let target = target.as_deref();
-        let parser = if source.kind(target) == Some(Kind::Pdf) {
+        let parser = if matches!(source.kind(target), Some(Kind::Pdf | Kind::Iwork)) {
             pdf.get_or_init(load).as_ref().ok()
         } else {
             None

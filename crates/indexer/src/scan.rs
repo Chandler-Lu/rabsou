@@ -70,6 +70,22 @@ pub(crate) struct Scanner {
 
 fn metadata(root: &Root, path: &Path) -> Result<FileMeta> {
     let m = path.symlink_metadata()?;
+    if cfg!(target_os = "macos") && m.is_dir() && Kind::for_path(path) == Some(Kind::Iwork) {
+        let mut meta = FileMeta {
+            root: root.id,
+            relative: relative_path(&root.path().unwrap(), path)?,
+            size: 0,
+            mtime: 0,
+            ctime: 0,
+        };
+        for child in extract::iwork::files(path)? {
+            let part = metadata(root, &child)?;
+            meta.size = meta.size.saturating_add(part.size);
+            meta.mtime = meta.mtime.max(part.mtime);
+            meta.ctime = meta.ctime.max(part.ctime);
+        }
+        return Ok(meta);
+    }
     ensure!(m.is_file(), "路径不是普通文件");
     let modified = m.modified()?.duration_since(UNIX_EPOCH).unwrap_or_default();
     #[cfg(unix)]
@@ -197,7 +213,13 @@ fn inventory(
                 {
                     continue;
                 }
-                stack.push(path);
+                if cfg!(target_os = "macos") && Kind::for_path(&path) == Some(Kind::Iwork) {
+                    if formats.for_path(&path) == Some(Kind::Iwork) {
+                        visit(Kind::Iwork, metadata(root, &path)?)
+                    }
+                } else {
+                    stack.push(path);
+                }
             } else if kind.is_file() {
                 if let Some(parser) = formats.for_path(&path) {
                     visit(parser, metadata(root, &path)?);
@@ -296,8 +318,22 @@ pub fn temporary_with_formats(
     Ok((files, skipped))
 }
 
-fn fingerprint(path: &Path) -> Result<Hash> {
-    ensure!(path.symlink_metadata()?.is_file(), "文件类型变化");
+pub(super) fn fingerprint(path: &Path) -> Result<Hash> {
+    let metadata = path.symlink_metadata()?;
+    if cfg!(target_os = "macos") && metadata.is_dir() && Kind::for_path(path) == Some(Kind::Iwork) {
+        let mut hash = blake3::Hasher::new_derive_key("rabsou iWork package v1");
+        for child in extract::iwork::files(path)? {
+            let name = relative_path(path, &child)?;
+            let info = child.symlink_metadata()?;
+            ensure!(info.is_file(), "部件已变更");
+            hash.update(&(name.len() as u64).to_le_bytes())
+                .update(name.as_bytes())
+                .update(&info.len().to_le_bytes());
+            hash.update_reader(fs::File::open(child)?)?;
+        }
+        return Ok(hash.finalize().into());
+    }
+    ensure!(metadata.is_file(), "文件类型变化");
     let mut hasher = blake3::Hasher::new();
     hasher.update_reader(fs::File::open(path)?)?;
     Ok(hasher.finalize().into())
@@ -320,7 +356,13 @@ impl Pending {
         attempts: u8,
     ) -> Result<()> {
         // 枚举后掉盘导致的打开失败不能覆盖上一版可检索正文。
-        if result.is_err() && (self.upgrade || !self.path.is_file()) {
+        if result.is_err()
+            && (self.upgrade
+                || !(self.path.is_file()
+                    || cfg!(target_os = "macos")
+                        && Kind::for_path(&self.path) == Some(Kind::Iwork)
+                        && self.path.is_dir()))
+        {
             return Ok(());
         }
         let name = self
@@ -516,7 +558,8 @@ impl Scanner {
             for (kind, meta) in files.drain(..) {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
-                let visual = matches!(kind, Kind::Image | Kind::Pdf);
+                let visual = matches!(kind, Kind::Image | Kind::Pdf)
+                    || (kind == Kind::Iwork && !ocr_disabled.contains(&root.id));
                 let office = matches!(kind, Kind::Office | Kind::Legacy);
                 let images = office && !ocr_disabled.contains(&root.id);
                 let pending_model =
@@ -579,6 +622,7 @@ impl Scanner {
                 let explicit = rescan.contains(&root.id) || requested;
                 let defer = self.defer_new
                     && visual
+                    && kind != Kind::Iwork
                     && !requested
                     && (rebuild.contains(&root.id)
                         || !(unchanged && (pending_model || change_model)));
@@ -748,7 +792,9 @@ impl Scanner {
             let rebuilding = files.iter().any(|f| rebuild.contains(&f.meta.root));
             if rebuilding {
                 reset.insert(hash);
-            } else if files.iter().any(|f| f.retry) && matches!(kind, Kind::Image | Kind::Pdf) {
+            } else if files.iter().any(|f| f.retry)
+                && matches!(kind, Kind::Image | Kind::Pdf | Kind::Iwork)
+            {
                 retry_pages.insert(hash);
             }
             let mut found = if whole || rebuilding {
@@ -756,7 +802,11 @@ impl Scanner {
             } else {
                 db.cached(&hash, &parser, kind.version())?
             };
-            if !rebuilding && found.is_none() && matches!(kind, Kind::Image | Kind::Pdf) {
+            if !rebuilding
+                && !parser.ends_with("@noocr")
+                && found.is_none()
+                && matches!(kind, Kind::Image | Kind::Pdf | Kind::Iwork)
+            {
                 let parser = engine.as_ref().map_or_else(
                     || local.parser(kind),
                     |e| format!("{}@{}", kind.parser(), e),
@@ -1005,7 +1055,7 @@ fn parser_name(
     disabled: bool,
 ) -> std::borrow::Cow<'static, str> {
     let name = formats.parser(path, kind);
-    if disabled && matches!(kind, Kind::Office | Kind::Legacy) {
+    if disabled && matches!(kind, Kind::Office | Kind::Legacy | Kind::Iwork) {
         format!("{name}@noocr").into()
     } else {
         name
@@ -1061,6 +1111,14 @@ fn parse_groups(
                         })?;
                         Ok((id, true))
                     }
+                }
+                Ok(doc)
+                    if *kind == Kind::Iwork
+                        && parser.ends_with("@noocr")
+                        && doc.pages.iter().any(|p| p.needs_ocr)
+                        && doc.document.text.is_empty() =>
+                {
+                    Err(Failure::Deferred)
                 }
                 Ok(doc) if !doc.pictures.is_empty() && !parser.ends_with("@noocr") => {
                     scans.push((row.id, doc, row.attempts));

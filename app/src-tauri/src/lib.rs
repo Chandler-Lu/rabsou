@@ -312,7 +312,12 @@ impl Session {
             return None;
         }
         let path = record.disk_path();
-        if path.symlink_metadata().ok()?.is_file() && self.formats.for_path(path).is_some() {
+        let meta = path.symlink_metadata().ok()?;
+        if (meta.is_file() && self.formats.for_path(path).is_some())
+            || (cfg!(target_os = "macos")
+                && meta.is_dir()
+                && self.formats.for_path(path) == Some(indexer::Kind::Iwork))
+        {
             Some(path.to_owned())
         } else {
             None

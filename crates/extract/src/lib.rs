@@ -47,6 +47,7 @@ pub enum Failure {
     Io,
 }
 
+pub mod iwork;
 mod office;
 mod plain;
 mod rich;
@@ -63,6 +64,7 @@ pub enum Kind {
     Epub,
     Ofd,
     Odf,
+    Iwork,
     Archive,
     Plain,
 }
@@ -79,6 +81,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
     (Kind::Rtf, &["rtf"]),
     (Kind::Eml, &["eml"]),
     (Kind::Epub, &["epub"]),
+    (Kind::Iwork, &["pages", "numbers", "key"]),
     (Kind::Ofd, &["ofd"]),
     (Kind::Odf, &["odt", "ott", "ods", "ots", "odp", "otp"]),
     (
@@ -172,7 +175,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
 ];
 
 impl Kind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Image,
         Self::Pdf,
         Self::Office,
@@ -184,6 +187,7 @@ impl Kind {
         Self::Epub,
         Self::Ofd,
         Self::Odf,
+        Self::Iwork,
         Self::Archive,
     ];
 
@@ -222,6 +226,7 @@ impl Kind {
             Self::Eml => "eml",
             Self::Epub => "epub",
             Self::Ofd => "ofd",
+            Self::Iwork => "iwork",
             Self::Odf => "odf",
             Self::Archive => "archive",
             Self::Office => "office",
@@ -277,6 +282,7 @@ fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<E
         Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd | Kind::Odf => {
             rich::read(source, kind)?
         }
+        Kind::Iwork => return iwork::read(source, target, None),
         Kind::Pdf | Kind::Archive => return Err(Failure::Unsupported),
     };
     if pictures.is_empty() && document.text.trim().is_empty() {

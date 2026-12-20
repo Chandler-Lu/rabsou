@@ -33,9 +33,16 @@ impl FileRecord {
 
     /// 显示大量命中时使用卷快照，打开原文件和渲染页面时另行核对当前卷。
     pub fn offline(&self) -> bool {
-        self.external
-            .as_ref()
-            .map_or_else(|| !self.disk_path().is_file(), |root| root.mount.is_none())
+        self.external.as_ref().map_or_else(
+            || {
+                let path = self.disk_path();
+                !(path.is_file()
+                    || (cfg!(target_os = "macos")
+                        && crate::Kind::for_path(path) == Some(crate::Kind::Iwork)
+                        && path.is_dir()))
+            },
+            |root| root.mount.is_none(),
+        )
     }
     pub fn available(&self) -> bool {
         self.external

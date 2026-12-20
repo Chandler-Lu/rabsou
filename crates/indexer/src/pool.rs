@@ -196,7 +196,7 @@ impl PageRenderer {
         request: &PageRequest,
         kind: Kind,
     ) -> Result<RenderedPage, Failure> {
-        if request.picture.is_none() && !matches!(kind, Kind::Image | Kind::Pdf) {
+        if request.picture.is_none() && !matches!(kind, Kind::Image | Kind::Pdf | Kind::Iwork) {
             return Err(Failure::Unsupported);
         }
         self.request(&(request, kind == Kind::Image || request.picture.is_some()))

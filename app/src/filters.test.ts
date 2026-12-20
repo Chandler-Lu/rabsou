@@ -67,3 +67,7 @@ test('开放文档与模板保留各自的筛选值和图标文字', () => {
     expect(compile({ types: ext.toUpperCase() })).toMatchObject({ exts: [ext] })
   }
 })
+
+test('iWork 三类文件均可按原扩展名筛选', () => {
+  for (const ext of ['pages', 'numbers', 'key']) expect(formats).toContain(ext)
+})

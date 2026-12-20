@@ -51,6 +51,7 @@
 | Word | 搜索 DOCX、DOCM、DOTX、DOTM 中的段落和表格 |
 | Excel | 搜索 XLSX、XLSM、XLTX、XLTM、XLSB 中的内容，查看工作表和单元格地址 |
 | PowerPoint | 搜索 PPTX、PPTM、POTX、POTM、PPSX、PPSM 中的幻灯片文字和备注 |
+| iWork | 搜索 Pages 正文、Numbers 文字单元格与 Keynote 幻灯片文字。旧版文件优先读取包内预览 PDF，其次尝试本地识别预览图。Numbers 的数字单元格暂不收录 |
 | 开放文档 | 搜索 ODT、OTT 的段落和标题，ODS、OTS 的单元格，ODP、OTP 的幻灯片和备注 |
 | 文本、代码、网页与邮件 | 支持 TXT、Markdown、CSV、JSON、日志、常见源代码、HTML、RTF、EML 和 EPUB |
 | 图片与扫描件 | 识别 PNG、JPEG、TIFF、BMP、WebP 和扫描 PDF 中的文字，可对照原图或原页 |
@@ -140,6 +141,7 @@
 | 本地存储 | [SQLite](https://sqlite.org/) 和 [rusqlite](https://github.com/rusqlite/rusqlite) 保存文件信息、正文和原文位置，[Zstandard](https://github.com/meta/zstd) 与 [zstd-rs](https://github.com/gyscos/zstd-rs) 压缩正文和位置数据 |
 | PDF 提取与预览 | [PDFium](https://pdfium.googlesource.com/pdfium/) 与 [pdfium-render](https://github.com/ajrcarey/pdfium-render) 读取文字坐标、渲染原页。感谢 [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) 与 [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) 提供预编译库和测试工具 |
 | 文档与邮件 | [office_oxide](https://github.com/yfedoseev/office_oxide) 解析 Office 文档，[zip](https://github.com/zip-rs/zip2) 和 [quick-xml](https://github.com/tafia/quick-xml) 读取 EPUB 和 OFD，[html5ever](https://github.com/servo/html5ever)、[mail-parser](https://github.com/stalwartlabs/mail-parser) 和 [encoding_rs](https://github.com/hsivonen/encoding_rs) 分别处理网页、邮件和字符编码 |
+| iWork | [snap](https://github.com/BurntSushi/rust-snappy) 解压 IWA 部件 |
 | 压缩包 | [zip](https://github.com/zip-rs/zip2) 读取 ZIP，[sevenz-rust2](https://github.com/hasenbanck/sevenz-rust2) 按压缩块顺序读取 7z |
 | 图片与本地 OCR | [image](https://github.com/image-rs/image) 与 [image-webp](https://github.com/image-rs/image-webp) 处理图像。兔搜通过 [oar-ocr](https://github.com/GreatV/oar-ocr)、[ort](https://github.com/pykeio/ort) 和 [ONNX Runtime](https://github.com/microsoft/onnxruntime) 在本机运行 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv6 模型。ONNX 模型和字典来自 [oar-ocr 发布资源](https://github.com/GreatV/oar-ocr/releases/tag/v0.7.0)，兔搜用 [sha2](https://github.com/RustCrypto/hashes/tree/master/sha2) 校验文件摘要 |
 | Excel 导出 | [rust_xlsxwriter](https://github.com/jmcnamara/rust_xlsxwriter) 将搜索结果和检索条件分别写入同一工作簿的两张表 |

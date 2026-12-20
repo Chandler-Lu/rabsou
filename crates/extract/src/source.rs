@@ -60,6 +60,9 @@ impl Source<'_> {
         pdf: Option<&PdfParser>,
     ) -> Result<Extracted, Failure> {
         let kind = self.kind(target).ok_or(Failure::Unsupported)?;
+        if kind == Kind::Iwork {
+            return crate::iwork::read(self, target, pdf);
+        }
         if matches!(&self, Self::Path(path) if !path.is_file()) {
             return Err(Failure::Io);
         }

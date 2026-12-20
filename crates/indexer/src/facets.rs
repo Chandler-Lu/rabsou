@@ -69,11 +69,12 @@ fn year_start(year: i32) -> u64 {
 fn category(ext: &str) -> &'static str {
     match ext {
         "pdf" => "pdf",
-        "doc" | "docx" | "docm" | "dotx" | "dotm" | "wps" | "wpt" | "rtf" | "odt" | "ott" => "word",
+        "doc" | "docx" | "docm" | "dotx" | "dotm" | "wps" | "wpt" | "rtf" | "odt" | "ott"
+        | "pages" => "word",
         "xls" | "xlsx" | "xlsm" | "xltx" | "xltm" | "xlsb" | "et" | "ett" | "csv" | "ods"
-        | "ots" => "excel",
+        | "ots" | "numbers" => "excel",
         "ppt" | "pptx" | "pptm" | "potx" | "potm" | "ppsx" | "ppsm" | "dps" | "dpt" | "odp"
-        | "otp" => "powerpoint",
+        | "otp" | "key" => "powerpoint",
         "html" | "xhtml" | "htm" | "eml" | "epub" | "mht" | "mhtml" | "msg" => "web",
         "png" | "jpg" | "jpeg" | "tif" | "tiff" | "webp" | "bmp" | "gif" | "heic" | "avif" => {
             "image"

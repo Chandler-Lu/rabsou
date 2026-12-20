@@ -125,7 +125,7 @@ fn serve<'a>(
             return serve(Archive::open(source), depth + 1, None, input, output, pdf);
         }
         let target = choice.target.as_deref();
-        let parser = if source.kind(target) == Some(Kind::Pdf) {
+        let parser = if matches!(source.kind(target), Some(Kind::Pdf | Kind::Iwork)) {
             pdf()
         } else {
             None
