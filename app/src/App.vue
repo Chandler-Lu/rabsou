@@ -112,9 +112,13 @@ function showFiles(event: Event) {
   if (!indexing.value.running || paused.value) return
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
+  const bar = target.previousElementSibling
+  const top = bar instanceof HTMLProgressElement && bar.offsetHeight
+    ? Math.min(rect.top, bar.getBoundingClientRect().top) : rect.top
   tooltipPosition.value = {
     left: Math.max(8, Math.min(rect.left, innerWidth - 448)) + 'px',
-    bottom: innerHeight - rect.top + 6 + 'px',
+    bottom: innerHeight - top + 6 + 'px',
+    maxHeight: Math.max(36, top - 14) + 'px',
   }
   fileAnchor.value = target
 }

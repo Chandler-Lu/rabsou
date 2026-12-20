@@ -277,7 +277,7 @@ footer button:enabled:hover { color: var(--green); text-decoration: underline; }
 .index-progress, .index-progress button, .show-settings { display: flex; align-items: center; }
 .index-progress { color: var(--green); gap: 6px; overflow: hidden; }
 .current-files {
-  position: fixed; z-index: 20; pointer-events: none;
+  position: fixed; z-index: 20; pointer-events: none; overflow: hidden;
   max-width: min(420px, calc(100vw - 40px)); padding: 6px 10px;
   background: var(--paper); color: var(--ink); border: 1px solid var(--edge);
   border-radius: 6px; box-shadow: 0 3px 12px #0002; overflow-wrap: anywhere;

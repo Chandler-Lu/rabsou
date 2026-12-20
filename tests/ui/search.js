@@ -637,6 +637,7 @@ window.checkDesktop = async () => {
     el('.empty h2').dispatchEvent(new MouseEvent('mouseenter'))
     await wait()
     has('.current-files', '材料/进度.pdf')
+    if (el('.current-files').getBoundingClientRect().bottom > el('.empty progress').getBoundingClientRect().top) throw Error('文件提示遮挡进度条')
     has('.current-files', '复核.txt')
     if (el('.current-files').textContent.includes('其他项目')) throw Error('当前文件串项目')
     await click('[aria-label="暂停索引"]')
