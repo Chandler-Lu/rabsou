@@ -50,6 +50,7 @@ pub fn render_image(file: impl Read + Seek, page: u32) -> Result<RenderedPage, F
         input.format(),
         Some(
             ImageFormat::Png
+                | ImageFormat::Gif
                 | ImageFormat::Jpeg
                 | ImageFormat::Tiff
                 | ImageFormat::Bmp

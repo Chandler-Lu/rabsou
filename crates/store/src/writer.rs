@@ -210,6 +210,9 @@ impl Batch<'_> {
         if self.db.execute("DELETE FROM texts WHERE id=?1", [id])? == 0 {
             return Ok(false);
         }
+        self.db
+            .prepare_cached("DELETE FROM meta WHERE key='pictures:'||?1")?
+            .execute([id])?;
         self.db.execute(
             "INSERT INTO tombstones(text_id,seq) VALUES (?1,?2)",
             params![id, next],

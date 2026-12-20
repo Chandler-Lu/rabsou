@@ -114,6 +114,7 @@ fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'st
     let mut monitor = Monitor::start_with_plan(
         data,
         store::egress::Plan {
+            embedded: None,
             image: Some("baidu-basic".into()),
             pdf: Some("mineru-vlm".into()),
             whole: true,
@@ -147,6 +148,8 @@ fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'st
                     assert_eq!(job.engine, "baidu-basic");
                     let img = indexer::PageRenderer::default()
                         .render(&indexer::PageRequest {
+                            picture: None,
+                            target: None,
                             path,
                             page,
                             hash: Some(job.hash),

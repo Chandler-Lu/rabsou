@@ -170,6 +170,8 @@ pub struct PageRequest {
     pub hash: Option<[u8; 32]>,
     pub page: u32,
     pub scale: f32,
+    pub picture: Option<u32>,
+    pub target: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -178,16 +180,13 @@ enum ParseRequest {
     Extract(PathBuf),
     Alias(PathBuf, String),
     Render(PageRequest, bool),
+    Inspect(PageRequest),
     Archive(archive::Job),
 }
 
-fn render(
-    parser: Option<&PdfParser>,
-    request: PageRequest,
-    image: bool,
-) -> Result<RenderedPage, Failure> {
+fn checked_file(request: &PageRequest) -> Result<std::fs::File, Failure> {
     use std::io::Seek;
-    let mut file = std::fs::File::open(request.path).map_err(|_| Failure::Io)?;
+    let mut file = std::fs::File::open(&request.path).map_err(|_| Failure::Io)?;
     if let Some(expected) = request.hash {
         let mut hash = blake3::Hasher::new();
         hash.update_reader(&mut file).map_err(|_| Failure::Io)?;
@@ -196,6 +195,36 @@ fn render(
         }
         file.rewind().map_err(|_| Failure::Io)?;
     }
+    Ok(file)
+}
+
+fn picture(request: &PageRequest) -> Result<std::sync::Arc<[u8]>, Failure> {
+    let ext = request
+        .target
+        .as_deref()
+        .or_else(|| request.path.extension()?.to_str())
+        .ok_or(Failure::Unsupported)?;
+    extract::picture_bytes(
+        checked_file(request)?,
+        &ext.to_ascii_lowercase(),
+        request.picture.ok_or(Failure::Empty)?,
+    )
+}
+
+fn inspect(request: &PageRequest) -> Result<Option<[u8; 32]>, Failure> {
+    let data = picture(request)?;
+    Ok(extract::useful_picture(&data)?.then(|| blake3::hash(&data).into()))
+}
+
+fn render(
+    parser: Option<&PdfParser>,
+    request: PageRequest,
+    image: bool,
+) -> Result<RenderedPage, Failure> {
+    if request.picture.is_some() {
+        return extract::render_image(std::io::Cursor::new(picture(&request)?), 0);
+    }
+    let file = checked_file(&request)?;
     if image {
         return extract::render_image(file, request.page);
     }
@@ -216,6 +245,10 @@ fn parser() -> io::Result<()> {
                 .and_then(|lib| PdfParser::load(&lib))
         };
         let (path, target) = match ipc::receive(&mut input)? {
+            ParseRequest::Inspect(request) => {
+                ipc::send(&mut output, &inspect(&request))?;
+                continue;
+            }
             ParseRequest::Archive(job) => {
                 let result = archive.handle(job, || pdf.get_or_insert_with(load).as_ref().ok());
                 ipc::send(&mut output, &result)?;

@@ -68,6 +68,8 @@ pub fn recognize(
     egress::recognition::recognize(dir, prompts, job, &path, || {
         let image = indexer::PageRenderer::default()
             .render(&indexer::PageRequest {
+                picture: job.page.filter(|_| job.embedded),
+                target: None,
                 path: path.clone(),
                 hash: Some(job.hash),
                 page: job.page.ok_or("缺少页码")?,

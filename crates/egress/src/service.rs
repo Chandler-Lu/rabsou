@@ -45,9 +45,9 @@ impl Policy {
     }
 
     pub fn plan(&self) -> Plan {
-        let engine = |whole| {
+        let engine = |whole, embedded: bool| {
             let url = self.endpoint_for(whole).ok()?;
-            if self.global == Mode::Off && !exempt(&parse(url).ok()?, &self.trusted) {
+            if !embedded && self.global == Mode::Off && !exempt(&parse(url).ok()?, &self.trusted) {
                 return None;
             }
             Some(match url {
@@ -68,13 +68,15 @@ impl Policy {
                 }
             })
         };
-        let image = engine(false);
+        let image = engine(false, false);
         let pdf = if self.pdf == Pdf::Pages {
             image.clone()
         } else {
-            engine(true)
+            engine(true, false)
         };
         Plan {
+            // 关闭时仍需在主进程登记零发送量。
+            embedded: engine(false, true),
             image,
             pdf,
             whole: matches!(self.pdf, Pdf::Mineru | Pdf::Uniparser),

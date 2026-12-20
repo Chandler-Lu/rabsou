@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 解析子进程内的文件提取入口。每个进程按需加载一个 PDFium 实例。
 pub mod archive;
+mod embedded;
+pub use embedded::{Picture, picture_bytes, useful_picture};
 mod layout;
 mod pdf;
 mod picture;
@@ -25,6 +27,8 @@ pub struct Extracted {
     pub document: CanonicalText,
     pub pages: Vec<PageStats>,
     pub joins: usize,
+    pub pictures: Vec<Picture>,
+    pub skipped_pictures: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -227,7 +231,11 @@ impl Kind {
     }
 
     pub fn version(self) -> u32 {
-        if self == Self::Pdf { 2 } else { 1 }
+        if matches!(self, Self::Pdf | Self::Office | Self::Legacy) {
+            2
+        } else {
+            1
+        }
     }
 }
 
@@ -244,6 +252,8 @@ pub fn read_as(
 }
 
 fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<Extracted, Failure> {
+    let mut pictures = Vec::new();
+    let mut skipped_pictures = 0;
     let document = match kind {
         Kind::Image => {
             return Ok(Extracted {
@@ -254,20 +264,26 @@ fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<E
                     garbled: false,
                 }],
                 joins: 0,
+                pictures,
+                skipped_pictures,
             });
         }
-        Kind::Office | Kind::Legacy => office::read(source, target)?,
+        Kind::Office | Kind::Legacy => {
+            office::read(source, target, &mut pictures, &mut skipped_pictures)?
+        }
         Kind::Plain => plain::read(source)?,
         Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd | Kind::Odf => {
             rich::read(source, kind)?
         }
         Kind::Pdf | Kind::Archive => return Err(Failure::Unsupported),
     };
-    if document.text.trim().is_empty() {
+    if pictures.is_empty() && document.text.trim().is_empty() {
         return Err(Failure::Empty);
     }
     Ok(Extracted {
         document,
+        pictures,
+        skipped_pictures,
         pages: Vec::new(),
         joins: 0,
     })

@@ -302,6 +302,7 @@ fn fingerprint(path: &Path) -> Result<Hash> {
 }
 
 struct Pending {
+    upgrade: bool,
     defer: bool,
     retry: bool,
     engine: Option<String>,
@@ -317,7 +318,7 @@ impl Pending {
         attempts: u8,
     ) -> Result<()> {
         // 枚举后掉盘导致的打开失败不能覆盖上一版可检索正文。
-        if result.is_err() && !self.path.is_file() {
+        if result.is_err() && (self.upgrade || !self.path.is_file()) {
             return Ok(());
         }
         let name = self
@@ -445,6 +446,7 @@ impl Scanner {
         let archive_roots = db.archive_roots()?;
         let mut archives = Vec::new();
         let mut reclassified = Vec::new();
+        let ocr_disabled = db.ocr_disabled()?;
         let mut old = db.scan_files()?;
         // 整个目录读完才判定删除。跨轮次复用清单的容量，不保留上次的文件信息。
         let mut files = std::mem::take(&mut self.inventory);
@@ -514,7 +516,10 @@ impl Scanner {
                 let key = (root.id, meta.relative.clone());
                 let previous = old.remove(&key);
                 let visual = matches!(kind, Kind::Image | Kind::Pdf);
-                let pending_model = visual && previous.as_ref().is_some_and(|r| r.pending_ocr);
+                let office = matches!(kind, Kind::Office | Kind::Legacy);
+                let images = office && !ocr_disabled.contains(&root.id);
+                let pending_model =
+                    (visual || images) && previous.as_ref().is_some_and(|r| r.pending_ocr);
 
                 let change_model = visual
                     && local.ready
@@ -578,12 +583,18 @@ impl Scanner {
                         || !(unchanged && (pending_model || change_model)));
                 if !retry
                     && unchanged
-                    && previous.is_some_and(|row| {
+                    && previous.as_ref().is_some_and(|row| {
                         let path = Path::new(&meta.relative);
-                        let parser = formats.parser(path, kind);
+                        let parser =
+                            parser_name(&formats, path, kind, ocr_disabled.contains(&root.id));
                         if row.failed {
                             return prior.for_path(path) == Some(kind)
-                                && prior.parser(path, kind) == parser;
+                                && parser_name(
+                                    &prior,
+                                    path,
+                                    kind,
+                                    ocr_disabled.contains(&root.id),
+                                ) == parser;
                         }
                         row.version.is_some_and(|v| v >= kind.version())
                             && row.parser.as_deref().is_some_and(|saved| {
@@ -602,6 +613,13 @@ impl Scanner {
                     changes.push((
                         kind,
                         Pending {
+                            upgrade: office
+                                && unchanged
+                                && !explicit
+                                && previous
+                                    .as_ref()
+                                    .and_then(|r| r.version)
+                                    .is_some_and(|v| v < kind.version()),
                             defer,
                             retry: requested,
                             // 切换服务、首次安装本地模型均不回传存量文档。
@@ -613,6 +631,9 @@ impl Scanner {
                             } else {
                                 match kind {
                                     Kind::Image => self.plan.image.clone(),
+                                    Kind::Office | Kind::Legacy if images => {
+                                        self.plan.embedded.clone()
+                                    }
                                     Kind::Pdf => self.plan.pdf.clone(),
                                     _ => None,
                                 }
@@ -703,7 +724,12 @@ impl Scanner {
                         hash,
                         item.engine.clone(),
                         item.defer,
-                        formats.parser(&item.path, kind),
+                        parser_name(
+                            &formats,
+                            &item.path,
+                            kind,
+                            ocr_disabled.contains(&item.meta.root),
+                        ),
                     ))
                     .or_default()
                     .push(item),
@@ -747,6 +773,9 @@ impl Scanner {
             }
         }
         drop(db);
+        // 用户新建或修改的文件优先。后台升级失败时保留旧正文。
+        let upgrading = |files: &[Pending]| files.iter().all(|f| f.upgrade);
+        fresh.sort_by_key(|(_, files)| upgrading(files));
         let mut scans = Vec::new();
         writer.transaction(|batch| {
             for id in reclassified {
@@ -815,9 +844,12 @@ impl Scanner {
             advance(root.id)?;
         }
         // 慢速识别不能占用写事务。每页缓存可独立恢复，正文和文件关联同时提交。
+        scans.sort_by_key(|(index, _, _)| upgrading(&fresh[*index].1));
         for (index, mut doc, attempts) in scans {
             gate.wait();
-            let ((kind, hash, engine, _, _), files) = &fresh[index];
+            let ((kind, hash, engine, _, base_parser), files) = &fresh[index];
+            let mut picture_links = Vec::new();
+            let mut picture_job = None;
             let mut external = None;
             if let Some(engine) = engine {
                 let rules = store::egress::load(data)?.roots;
@@ -832,19 +864,36 @@ impl Scanner {
                     });
                 if let Some((file, rule)) = source {
                     let job = store::egress::Document {
+                        embedded: !doc.pictures.is_empty(),
                         root: rule.id,
                         identity: rule.identity.clone(),
                         engine: engine.clone(),
                         hash: *hash,
                         relative: file.meta.relative.clone(),
-                        pages: doc.pages.len() as u32,
+                        pages: doc.pages.len().max(doc.pictures.len()) as u32,
                         page: (!(*kind == Kind::Pdf && self.plan.whole)).then_some(0),
                     };
-                    external = crate::external::apply(gate, writer, job, &mut doc, &mut report)?
-                        .map(|flags| (flags, format!("{}@{}", kind.parser(), engine)));
+                    if doc.pictures.is_empty() {
+                        external =
+                            crate::external::apply(gate, writer, job, &mut doc, &mut report)?
+                                .map(|flags| (flags, format!("{}@{}", kind.parser(), engine)));
+                    } else {
+                        picture_job = Some(job);
+                    }
                 }
             }
-            let (flags, parser) = if let Some((flags, parser)) = external {
+            let (flags, parser) = if !doc.pictures.is_empty() {
+                let job = crate::recognize::embedded::Job {
+                    path: &files[0].path,
+                    hash: *hash,
+                    external: picture_job,
+                    gate,
+                };
+                (
+                    local.pictures(writer, job, &mut doc, &mut picture_links, &mut report)?,
+                    base_parser.to_string(),
+                )
+            } else if let Some((flags, parser)) = external {
                 (Ok(flags), parser)
             } else {
                 let mut parser = local.parser(*kind);
@@ -875,6 +924,9 @@ impl Scanner {
                             },
                             flags,
                         )?;
+                        if !doc.pictures.is_empty() {
+                            batch.picture_links(id, &picture_links)?;
+                        }
                         report.reused += files.len() - 1;
                         Ok((id, partial))
                     }
@@ -945,6 +997,20 @@ impl Scanner {
     }
 }
 
+fn parser_name(
+    formats: &Formats,
+    path: &Path,
+    kind: Kind,
+    disabled: bool,
+) -> std::borrow::Cow<'static, str> {
+    let name = formats.parser(path, kind);
+    if disabled && matches!(kind, Kind::Office | Kind::Legacy) {
+        format!("{name}@noocr").into()
+    } else {
+        name
+    }
+}
+
 fn parse_groups(
     groups: &[(ParseKey, Vec<Pending>)],
     batch: &mut Batch<'_>,
@@ -994,6 +1060,10 @@ fn parse_groups(
                         })?;
                         Ok((id, true))
                     }
+                }
+                Ok(doc) if !doc.pictures.is_empty() && !parser.ends_with("@noocr") => {
+                    scans.push((row.id, doc, row.attempts));
+                    continue;
                 }
                 Ok(doc)
                     if (whole && *kind == Kind::Pdf && engine.is_some())

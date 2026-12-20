@@ -142,7 +142,7 @@ fn dispatch(
         return Err("没有配置外部接口");
     }
     let endpoint = parse(&policy.endpoint)?;
-    let (manual, counts) = authorize(&config, &endpoint, prompts, purpose, &mut items)?;
+    let (manual, counts) = authorize(&config, &endpoint, prompts, purpose, &mut items, false)?;
     let (mime, body) = match encode(items)? {
         Body::Png(png) => ("image/png", png),
         Body::Json(bytes) => ("application/json", bytes),
@@ -180,6 +180,7 @@ pub(super) fn authorize(
     prompts: &Confirmations,
     purpose: Purpose,
     items: &mut Vec<Item>,
+    embedded: bool,
 ) -> Result<(bool, Vec<db::FileCount>)> {
     let policy = &config.policy;
     let mut manual = false;
@@ -191,7 +192,16 @@ pub(super) fn authorize(
         else {
             return false;
         };
-        match decide(endpoint, policy.global, root.mode, &policy.trusted) {
+        let decision = if embedded {
+            match policy.global.max(root.mode.unwrap_or(policy.global)) {
+                super::Mode::Off => Decision::Deny,
+                super::Mode::Manual => Decision::AskUser,
+                super::Mode::Auto => Decision::Allow,
+            }
+        } else {
+            decide(endpoint, policy.global, root.mode, &policy.trusted)
+        };
+        match decision {
             Decision::Deny => false,
             Decision::AskUser => {
                 manual = true;

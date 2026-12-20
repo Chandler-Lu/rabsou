@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 工作进程只在当前扫描有未缓存的页面时加载模型，扫描结束即释放。
+pub(super) mod embedded;
 use crate::{Extracted, Failure, Kind, PageRenderer, PageRequest, Report};
 use ocr::{
     Recognizer,
@@ -49,6 +50,17 @@ impl<'a> Local<'a> {
     }
 
     fn page(&mut self, path: &Path, hash: [u8; 32], page: u32) -> Result<Vec<OcrLine>, Failure> {
+        self.recognize(&PageRequest {
+            path: path.to_path_buf(),
+            hash: Some(hash),
+            page,
+            scale: 200. / 72.,
+            picture: None,
+            target: None,
+        })
+    }
+
+    fn recognize(&mut self, request: &PageRequest) -> Result<Vec<OcrLine>, Failure> {
         if !self.ready {
             return Err(Failure::Unsupported);
         }
@@ -57,13 +69,10 @@ impl<'a> Local<'a> {
         });
         let engine = engine.as_ref().map_err(|reason| *reason)?;
         let image = self.renderer.render_as(
-            &PageRequest {
-                path: path.to_path_buf(),
-                hash: Some(hash),
-                page,
-                scale: 200. / 72.,
-            },
-            self.formats.for_path(path).ok_or(Failure::Unsupported)?,
+            request,
+            self.formats
+                .for_path(&request.path)
+                .ok_or(Failure::Unsupported)?,
         )?;
         engine.page(&image.webp).map_err(|_| Failure::Ocr)
     }

@@ -118,8 +118,16 @@ impl Session {
         let kind = self
             .formats
             .for_path(&file.path)
-            .filter(|k| matches!(k, indexer::Kind::Image | indexer::Kind::Pdf))
-            .ok_or("仅支持 PDF 和图片")?;
+            .filter(|k| {
+                matches!(
+                    k,
+                    indexer::Kind::Image
+                        | indexer::Kind::Pdf
+                        | indexer::Kind::Office
+                        | indexer::Kind::Legacy
+                )
+            })
+            .ok_or("仅支持 PDF、图片和 Office 内嵌图片")?;
         if self.offline(file) {
             return Err(OFFLINE);
         }
@@ -146,6 +154,9 @@ impl Session {
         let page = renderer
             .render_as(
                 &PageRequest {
+                    picture: matches!(kind, indexer::Kind::Office | indexer::Kind::Legacy)
+                        .then_some(key.page),
+                    target: self.formats.alias(&file.ext).map(str::to_owned),
                     path: file.path.clone(),
                     hash,
                     page: key.page,
@@ -189,6 +200,9 @@ impl Session {
         let data = self.page_data(&active, key, Some(ticket))?;
         if active.cancelled() || ticket != self.pages.focus.load(Ordering::Relaxed) {
             return Err(STALE);
+        }
+        if data.count <= 1 {
+            return Ok(data);
         }
         let session = Arc::downgrade(self);
         let count = data.count;

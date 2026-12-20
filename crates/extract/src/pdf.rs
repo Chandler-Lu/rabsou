@@ -100,6 +100,8 @@ impl PdfParser {
         }
         let (document, joins) = layout::reflow(pages);
         Ok(Extracted {
+            pictures: Vec::new(),
+            skipped_pictures: 0,
             document,
             pages: stats,
             joins,

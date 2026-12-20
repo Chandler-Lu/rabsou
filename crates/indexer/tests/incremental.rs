@@ -16,6 +16,8 @@ fn parser() -> Result<()> {
     loop {
         let path: PathBuf = ipc::receive(&mut io::stdin().lock())?;
         let value: Result<Extracted, Failure> = Ok(Extracted {
+            pictures: Vec::new(),
+            skipped_pictures: 0,
             document: text::CanonicalText::from_lines(&fs::read_to_string(path)?),
             joins: 0,
             pages: Vec::new(),

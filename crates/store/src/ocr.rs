@@ -19,7 +19,23 @@ fn lines(blob: &[u8]) -> Result<Vec<OcrLine>> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct PictureLink {
+    pub ordinal: u32,
+    pub hash: [u8; 32],
+    pub engine: String,
+    pub anchor: text::Loc,
+}
+
 impl Batch<'_> {
+    pub fn picture_links(&self, id: i64, links: &[PictureLink]) -> Result<()> {
+        self.db.execute(
+            "INSERT OR REPLACE INTO meta(key,value) VALUES('pictures:'||?1,?2)",
+            params![id, serde_json::to_string(links)?],
+        )?;
+        Ok(())
+    }
+
     pub fn clear_empty_pages(&self, hash: &[u8; 32]) -> Result<()> {
         self.db
             .prepare_cached("DELETE FROM ocr_pages WHERE content_hash=?1 AND confidence IS NULL")?
@@ -67,6 +83,28 @@ pub fn confidence(rows: &[OcrLine]) -> Option<f32> {
 }
 
 impl Reader {
+    pub fn ocr_disabled(&self) -> Result<std::collections::BTreeSet<i64>> {
+        Ok(self
+            .0
+            .prepare("SELECT id FROM roots WHERE local_ocr=0")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+    fn picture_links(&self, id: i64) -> Result<Vec<PictureLink>> {
+        let saved: Option<String> = self
+            .0
+            .query_row(
+                "SELECT value FROM meta WHERE key='pictures:'||?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(saved
+            .map(|s| serde_json::from_str(&s))
+            .transpose()?
+            .unwrap_or_default())
+    }
+
     pub fn recognized_page(&self, id: i64, page: u32) -> Result<Option<Vec<OcrLine>>> {
         let bytes: Option<Vec<u8>> = self
             .0
@@ -78,7 +116,25 @@ impl Reader {
                 |r| r.get(0),
             )
             .optional()?;
-        bytes.map(|v| lines(&v)).transpose()
+        if let Some(blob) = bytes {
+            return Ok(Some(lines(&blob)?));
+        }
+        let Some(link) = self
+            .picture_links(id)?
+            .into_iter()
+            .find(|p| p.ordinal == page)
+        else {
+            return Ok(None);
+        };
+        let blob: Option<Vec<u8>> = self
+            .0
+            .query_row(
+                "SELECT result FROM ocr_pages WHERE content_hash=?1 AND page=0 AND engine=?2",
+                params![link.hash.as_slice(), link.engine],
+                |r| r.get(0),
+            )
+            .optional()?;
+        blob.map(|v| lines(&v)).transpose()
     }
 
     pub fn low_confidence_pages(&self, id: i64) -> Result<Vec<u32>> {
@@ -87,9 +143,16 @@ impl Reader {
             AND o.engine=substr(t.parser,instr(t.parser,'@')+1)
             WHERE t.id=?1 AND t.flags & 8 != 0 AND o.confidence<0.8 ORDER BY o.page",
         )?;
-        Ok(stmt
+        let mut low = stmt
             .query_map([id], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?)
+            .collect::<rusqlite::Result<Vec<u32>>>()?;
+        for link in self.picture_links(id)? {
+            let uncertain:bool=self.0.query_row("SELECT EXISTS(SELECT 1 FROM ocr_pages WHERE content_hash=?1 AND page=0 AND engine=?2 AND confidence<0.8)",params![link.hash.as_slice(),link.engine],|r|r.get(0))?;
+            if uncertain {
+                low.push(link.ordinal);
+            }
+        }
+        Ok(low)
     }
 }
 

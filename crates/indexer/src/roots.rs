@@ -139,12 +139,21 @@ pub fn document_path(data: &Path, job: &store::egress::Document) -> Result<PathB
         path.symlink_metadata()?.is_file() && path.canonicalize()? == path,
         "文件位置已变更"
     );
-    ensure!(
-        matches!(
-            crate::Kind::for_path(&path),
-            Some(crate::Kind::Image | crate::Kind::Pdf)
-        ),
-        "文件类型无效"
-    );
+    let kind = crate::Kind::for_path(&path);
+    if job.embedded {
+        ensure!(
+            matches!(kind, Some(crate::Kind::Office | crate::Kind::Legacy))
+                && job.page.is_some_and(|ordinal| ordinal < 200)
+                && !store::Reader::open(data)?
+                    .ocr_disabled()?
+                    .contains(&job.root),
+            "文档图片识别已停用"
+        );
+    } else {
+        ensure!(
+            matches!(kind, Some(crate::Kind::Image | crate::Kind::Pdf)),
+            "文件类型无效"
+        );
+    }
     Ok(path)
 }

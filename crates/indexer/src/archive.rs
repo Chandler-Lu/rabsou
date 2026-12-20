@@ -167,7 +167,7 @@ impl Walk<'_, '_> {
         self.report.parsed += 1;
         let doc = match self.request(Some(entry)) {
             Ok(Reply::Document(hash, mut doc)) => {
-                if doc.pages.iter().any(|p| p.needs_ocr) {
+                if !doc.pictures.is_empty() || doc.pages.iter().any(|p| p.needs_ocr) {
                     if doc.document.text.trim().is_empty() {
                         return failed(self.batch, meta, Some(parent), Failure::Deferred);
                     }
@@ -177,7 +177,11 @@ impl Walk<'_, '_> {
                     return failed(self.batch, meta, Some(parent), Failure::Empty);
                 }
                 let partial = doc.document.partial;
-                let parser = if doc.pages.iter().any(|p| p.needs_ocr) {
+                let deferred;
+                let parser = if !doc.pictures.is_empty() {
+                    deferred = format!("{parser}@deferred");
+                    &deferred
+                } else if doc.pages.iter().any(|p| p.needs_ocr) {
                     "pdf@deferred"
                 } else {
                     parser

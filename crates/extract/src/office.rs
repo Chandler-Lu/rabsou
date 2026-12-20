@@ -10,39 +10,48 @@ use office_oxide::{
 use std::collections::{HashMap, VecDeque};
 use text::{CanonicalText, Loc, TextBuilder};
 
-pub(super) fn read(source: Source<'_>, target: Option<&str>) -> Result<CanonicalText, Failure> {
+pub(super) fn open(
+    input: impl std::io::Read + std::io::Seek + Send + 'static,
+    ext: &str,
+) -> Result<Document, Failure> {
     let mut options = ParseOptions::default();
     options.limits.package_bytes = 512 << 20;
     options.limits.part_bytes = 128 << 20;
     options.limits.memory_bytes = 512 << 20;
     options.limits.embedded_depth = 0;
     options.lazy_pictures = true;
-    let ext = source
-        .name()
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    let explicit_format = match target.unwrap_or(&ext) {
-        "wps" | "wpt" => Some(DocumentFormat::Doc),
-        "et" | "ett" => Some(DocumentFormat::Xls),
-        "dps" | "dpt" => Some(DocumentFormat::Ppt),
-        _ => target.and_then(DocumentFormat::from_extension),
+    let format = match ext {
+        "wps" | "wpt" => DocumentFormat::Doc,
+        "et" | "ett" => DocumentFormat::Xls,
+        "dps" | "dpt" => DocumentFormat::Ppt,
+        _ => DocumentFormat::from_extension(ext).ok_or(Failure::Unsupported)?,
     };
-    let file = match source {
-        Source::Path(path) if explicit_format.is_none() => Document::open_with(path, &options),
-        _ => {
-            let format = explicit_format
-                .or_else(|| DocumentFormat::from_extension(&ext))
-                .ok_or(Failure::Unsupported)?;
-            Document::from_reader_with(source.reader()?, format, &options)
-        }
-    }
-    .map_err(|err| match err {
+    Document::from_reader_with(input, format, &options).map_err(|err| match err {
         OfficeError::UnsupportedFormat(reason) if reason.contains("encrypted") => Failure::Password,
         OfficeError::Panic(_) => Failure::Crashed,
         _ => Failure::Corrupt,
-    })?;
+    })
+}
+
+pub(super) fn read(
+    source: Source<'_>,
+    target: Option<&str>,
+    pictures: &mut Vec<crate::Picture>,
+    skipped: &mut usize,
+) -> Result<CanonicalText, Failure> {
+    let ext = target
+        .or_else(|| source.name().extension()?.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let mut input = source.reader()?;
+    let anchors = if DocumentFormat::from_extension(&ext) == Some(DocumentFormat::Xlsx) {
+        let anchors = crate::embedded::anchors(&mut input);
+        std::io::Seek::rewind(&mut input).map_err(|_| Failure::Io)?;
+        anchors
+    } else {
+        Vec::new()
+    };
+    let file = open(input, &ext)?;
     let mut doc = match file.format() {
         DocumentFormat::Xlsx => workbook(file.as_xlsx().ok_or(Failure::Corrupt)?)?,
         DocumentFormat::Docx | DocumentFormat::Pptx => blocks(&file),
@@ -65,6 +74,11 @@ pub(super) fn read(source: Source<'_>, target: Option<&str>) -> Result<Canonical
         }
     };
     doc.partial |= file.damage().iter().any(|item| item.is_loss());
+    crate::embedded::collect(&file, &anchors, pictures, skipped);
+    if pictures.len() > 200 {
+        pictures.truncate(200);
+        doc.partial = true;
+    }
     Ok(doc)
 }
 

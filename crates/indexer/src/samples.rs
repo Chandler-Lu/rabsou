@@ -88,6 +88,8 @@ mod tests {
         let sample = Sample::new(
             1,
             Ok(Extracted {
+                pictures: Vec::new(),
+                skipped_pictures: 0,
                 document: text::CanonicalText::from_lines("测试"),
                 pages: vec![
                     PageStats {

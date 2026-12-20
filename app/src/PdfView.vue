@@ -5,7 +5,7 @@ import { nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { backend, type PageMark } from './backend'
 import { previewText as t } from './messages'
 
-const props = defineProps<{ queryId: number, fileId: number, current: number, target?: number, loading: boolean }>()
+const props = defineProps<{ queryId: number, fileId: number, current: number, target?: number, embedded?: boolean, loading: boolean }>()
 const page = ref(props.target ?? 0)
 const count = ref(0)
 const zoom = ref(100)
@@ -65,11 +65,12 @@ onBeforeUnmount(() => { serial++; clear() })
 
 <template>
   <div class="pdf-tools">
-    <button :disabled="!page" :aria-label="t.previousPage" :title="t.previousPage" @click="page--">
+    <button v-if="!embedded" :disabled="!page" :aria-label="t.previousPage" :title="t.previousPage" @click="page--">
       <svg viewBox="0 0 20 20"><path d="m12 5-5 5 5 5"/></svg>
     </button>
-    <span aria-live="polite">{{ page + 1 }} / {{ count || '…' }}</span>
-    <button :disabled="page + 1 >= count" :aria-label="t.nextPage" :title="t.nextPage" @click="page++">
+    <span v-if="embedded">{{ t.embedded(page + 1) }}</span>
+    <span v-else aria-live="polite">{{ page + 1 }} / {{ count || '…' }}</span>
+    <button v-if="!embedded" :disabled="page + 1 >= count" :aria-label="t.nextPage" :title="t.nextPage" @click="page++">
       <svg viewBox="0 0 20 20"><path d="m8 5 5 5-5 5"/></svg>
     </button>
     <button :disabled="zoom <= 75" :aria-label="t.zoomOut" :title="t.zoomOut" @click="zoom -= 25">

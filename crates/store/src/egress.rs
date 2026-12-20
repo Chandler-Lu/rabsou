@@ -141,10 +141,22 @@ pub fn begin(
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     ensure!(&read(&tx)? == expected, "外发设置已变更");
     let chars: i64 = files.iter().map(|f| f.chars).sum();
+    // 旧库的 mode 只记录自动和手动触发。关闭档自动拦截时在文件明细中另记结果。
+    let mut detail = serde_json::to_value(files)?;
+    let trigger = if mode == "off" {
+        ensure!(
+            purpose == "ocr" && files.len() == 1 && files[0].pages == 0 && chars == 0,
+            "无效的拦截记录"
+        );
+        detail[0]["blocked"] = true.into();
+        "auto"
+    } else {
+        mode
+    };
     let id = tx.query_row(
         "INSERT INTO egress_log(at,purpose,endpoint,mode,files,chars,ok)
          VALUES(CAST(unixepoch('subsec')*1000 AS INTEGER),?1,?2,?3,?4,?5,0) RETURNING id",
-        params![purpose, origin, mode, serde_json::to_string(files)?, chars],
+        params![purpose, origin, trigger, detail.to_string(), chars],
         |r| r.get(0),
     )?;
     tx.commit()?;
@@ -163,7 +175,8 @@ pub fn success(dir: &Path, id: i64) -> Result<()> {
 pub fn list(dir: &Path, before: Option<i64>) -> Result<Vec<Record>> {
     let db = crate::Reader::open(dir)?;
     let mut stmt = db.0.prepare(
-        "SELECT id,at,purpose,endpoint,mode,files,chars,ok
+        "SELECT id,at,purpose,endpoint,
+          CASE WHEN json_extract(files,'$[0].blocked') THEN 'off' ELSE mode END,files,chars,ok
         FROM egress_log WHERE id<?1 ORDER BY id DESC LIMIT 50",
     )?;
     let mut rows = stmt.query([before.unwrap_or(i64::MAX)])?;
@@ -186,6 +199,7 @@ pub fn list(dir: &Path, before: Option<i64>) -> Result<Vec<Record>> {
 /// 主进程下发引擎标识。索引进程既不接触密钥，也不用解释地址和信任规则。
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct Plan {
+    pub embedded: Option<String>,
     pub image: Option<String>,
     pub pdf: Option<String>,
     pub whole: bool,
@@ -193,6 +207,7 @@ pub struct Plan {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Document {
+    pub embedded: bool,
     pub engine: String,
     pub hash: [u8; 32],
     pub root: i64,

@@ -57,6 +57,7 @@ fn location(loc: Loc) -> String {
             format!("工作表 {} · 第 {} 行第 {} 列", sheet + 1, row + 1, col + 1)
         }
         Loc::Pdf { page, .. } | Loc::Ocr { page, .. } => format!("第 {} 页", page + 1),
+        Loc::Embedded { ordinal, .. } => format!("图片 {}", ordinal + 1),
         Loc::Whole => "正文".into(),
     }
 }

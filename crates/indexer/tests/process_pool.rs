@@ -20,6 +20,8 @@ fn fixture() -> io::Result<()> {
                 unreachable!()
             }
             _ => Ok(Extracted {
+                pictures: Vec::new(),
+                skipped_pictures: 0,
                 document: text::CanonicalText::from_lines("完成"),
                 pages: vec![],
                 joins: 0,

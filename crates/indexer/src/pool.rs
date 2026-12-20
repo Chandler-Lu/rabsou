@@ -182,19 +182,26 @@ impl PageRenderer {
         request: &PageRequest,
         kind: Kind,
     ) -> Result<RenderedPage, Failure> {
-        if !matches!(kind, Kind::Image | Kind::Pdf) {
+        if request.picture.is_none() && !matches!(kind, Kind::Image | Kind::Pdf) {
             return Err(Failure::Unsupported);
         }
+        self.request(&(request, kind == Kind::Image || request.picture.is_some()))
+    }
+
+    pub(super) fn inspect(&mut self, request: &PageRequest) -> Result<Option<[u8; 32]>, Failure> {
+        self.request(request)
+    }
+
+    fn request<I: serde::Serialize + Sync, O: serde::de::DeserializeOwned + Send>(
+        &mut self,
+        request: &I,
+    ) -> Result<O, Failure> {
         let pool = Pool::default();
         for attempt in 0..2 {
             if self.0.is_none() {
                 self.0 = Some(Process::start("--parser").map_err(|_| Failure::Io)?);
             }
-            let result = pool.exchange(
-                self.0.as_mut().unwrap(),
-                &(request, kind == Kind::Image),
-                &AtomicBool::new(false),
-            );
+            let result = pool.exchange(self.0.as_mut().unwrap(), request, &AtomicBool::new(false));
             if matches!(result, Err(Failure::Crashed | Failure::Timeout)) {
                 self.0 = None;
                 if attempt == 0 {

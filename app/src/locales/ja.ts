@@ -123,6 +123,7 @@ export const folderText = {
 }
 
 export const previewText = {
+  embedded: (n: number) => '画像内の文字 ' + n,
   text: 'テキスト', pdf: 'ページ', picture: '元の画像', pageView: 'ページプレビュー', uncertain: '文字認識に誤りがある可能性があります',
   uncertainPages: (p: number[]) => pages(p) + 'の文字認識に誤りがある可能性があります', previousPage: '前のページ', nextPage: '次のページ',
   zoomIn: '拡大', zoomOut: '縮小', fit: '幅に合わせる', pageFailed: 'ページを表示できません',

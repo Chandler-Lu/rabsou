@@ -19,7 +19,7 @@ unicode-normalization = "0.1"
 flate2 = "1"
 percent-encoding = "2"
 image-webp = "=0.2.5"
-image = { version="0.25", default-features=false, features=["png","webp","bmp","jpeg","tiff"] }
+image = { version="0.25", default-features=false, features=["png","webp","bmp","jpeg","tiff","gif"] }
 pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdfium_8125", "thread_safe"] }
 regex.workspace = true
 text.workspace = true

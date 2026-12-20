@@ -134,9 +134,16 @@ fn run(
     let pdf = path
         .extension()
         .is_some_and(|s| s.eq_ignore_ascii_case("pdf"));
-    let engine = if pdf { plan.pdf } else { plan.image };
+    let engine = if job.embedded {
+        plan.embedded
+    } else if pdf {
+        plan.pdf
+    } else {
+        plan.image
+    };
     if engine.as_deref() != Some(&job.engine)
         || whole != (pdf && plan.whole)
+        || (job.embedded && (whole || pdf || job.pages > 200))
         || job.pages == 0
         || job.pages > MAX_PAGES
         || job.page.is_some_and(|n| n >= job.pages)
@@ -164,7 +171,39 @@ fn run(
             None => Payload::Pdf(job.pages),
         },
     }];
-    let (manual, counts) = send::authorize(&settings, &endpoint, prompts, purpose, &mut items)?;
+    if job.embedded {
+        let rule = settings
+            .roots
+            .iter()
+            .find(|r| r.id == job.root && r.identity == job.identity)
+            .ok_or(CHANGED)?;
+        if policy.global.max(rule.mode.unwrap_or(policy.global)) == crate::Mode::Off {
+            // 只写编号和零发送量，禁止获取凭据、渲染或发送图片。
+            let blocked = db::FileCount {
+                path: format!("#{}/#{}", job.root, items[0].file),
+                pages: 0,
+                chars: 0,
+            };
+            db::begin(
+                dir,
+                &snapshot,
+                "ocr",
+                &endpoint.origin().ascii_serialization(),
+                "off",
+                &[blocked],
+            )
+            .map_err(|_| CHANGED)?;
+            return Err("已禁止外发");
+        }
+    }
+    let (manual, counts) = send::authorize(
+        &settings,
+        &endpoint,
+        prompts,
+        purpose,
+        &mut items,
+        job.embedded,
+    )?;
     let credential = transport.credentials(policy, whole)?;
     let mut session = Session {
         dir,

@@ -16,6 +16,7 @@ pub enum Loc {
     Pdf { page: u32, char_start: u32 },
     Ocr { page: u32, box_index: u32 },
     Whole,
+    Embedded { ordinal: u32, box_index: u32 },
 }
 
 impl Loc {

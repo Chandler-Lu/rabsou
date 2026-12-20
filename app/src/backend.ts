@@ -144,7 +144,7 @@ export type Snippet = { fileId: number, text: string, marks: [number, number][] 
 
 export type Location = {
   start: number, end: number, label: string, page?: number, heading?: number
-  kind: 'line' | 'page' | 'cell' | 'notes' | 'paragraph' | 'slide' | 'text'
+  kind: 'line' | 'page' | 'cell' | 'notes' | 'paragraph' | 'slide' | 'text' | 'embedded'
 }
 export type Preview = {
   text: string, offset: number, more: boolean, partial: boolean, lowConfidence?: number[]

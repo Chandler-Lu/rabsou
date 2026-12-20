@@ -91,6 +91,7 @@ impl Sample {
         let bytes = b"%PDF-1.7\nsample";
         std::fs::write(&path, bytes).unwrap();
         let job = Document {
+            embedded: false,
             root: cfg.roots[0].id,
             identity: cfg.roots[0].identity.clone(),
             engine: plan.pdf.or(plan.image).unwrap(),
@@ -333,4 +334,76 @@ fn vision_responses_sends_one_image_and_accepts_only_transcribed_text() {
         request["input"][0]["content"][1],
         json!({"type":"input_image","image_url":"data:image/png;base64,cG5n"})
     );
+}
+
+#[test]
+fn embedded_images_follow_document_consent_and_log_zero_on_block() {
+    let mut sample = Sample::new(Image::Http, Pdf::Local);
+    sample.path.set_extension("docx");
+    sample.job.relative = "合成.docx".into();
+    sample.job.embedded = true;
+    let mut api = Fake::default();
+    for mode in [Mode::Auto, Mode::Manual, Mode::Off] {
+        let mut cfg = load(sample.dir.path()).unwrap();
+        cfg.roots[0].mode = Some(mode);
+        save(sample.dir.path(), cfg).unwrap();
+        let weak = Arc::downgrade(&sample.consent);
+        sample.consent.subscribe(move |notice| {
+            if notice.closed {
+                return true;
+            }
+            assert_eq!(mode, Mode::Manual);
+            assert_eq!(notice.files[0].name, "合成.docx");
+            weak.upgrade().unwrap().answer(notice.request_id, true)
+        });
+        api.reply(json!({"lines":[{"text":"图片测试","box":[1,2,12,23],"conf":0.96}]}));
+        let response = sample.run(&mut api);
+        let log = db::list(sample.dir.path(), None).unwrap();
+        assert_eq!(log[0].mode, mode.code());
+        if mode == Mode::Off {
+            assert!(response.is_err());
+            assert!(!log[0].ok);
+            assert_eq!(log[0].files[0].pages, 0);
+        } else {
+            assert_eq!(response.unwrap()[0][0].text, "图片测试");
+            assert!(log[0].ok);
+        }
+    }
+    let mut cfg = load(sample.dir.path()).unwrap();
+    cfg.roots[0].mode = Some(Mode::Auto);
+    cfg.policy.global = Mode::Off;
+    save(sample.dir.path(), cfg).unwrap();
+    assert!(
+        run(
+            sample.dir.path(),
+            &sample.consent,
+            &sample.job,
+            &sample.path,
+            || panic!("关闭档不得渲染图片"),
+            &mut api
+        )
+        .is_err()
+    );
+    let log = db::list(sample.dir.path(), None).unwrap();
+    assert_eq!(log.len(), 4);
+    assert_eq!(log[0].mode, "off");
+    let mut cfg = load(sample.dir.path()).unwrap();
+    cfg.policy.global = Mode::Manual;
+    save(sample.dir.path(), cfg).unwrap();
+    let weak = Arc::downgrade(&sample.consent);
+    sample.consent.subscribe(move |notice| {
+        notice.closed || weak.upgrade().unwrap().answer(notice.request_id, false)
+    });
+    assert!(
+        run(
+            sample.dir.path(),
+            &sample.consent,
+            &sample.job,
+            &sample.path,
+            || panic!("拒绝后不得渲染图片"),
+            &mut api
+        )
+        .is_err()
+    );
+    assert_eq!(api.sent.len(), 2);
 }

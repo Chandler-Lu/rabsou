@@ -62,3 +62,12 @@ test('路径拼接保留根目录和文件名中的空格，缺少目录时不�
   expect(fullPath('D:\\demo', '记录.txt')).toBe('D:\\demo\\记录.txt')
   expect(fullPath('', '记录.txt')).toBe('')
 })
+
+test('文档中的图片文字显示图片序号，离线时保留文字并禁用原图按钮', async () => {
+  const p = page('采购明细', [[0, 2]])
+  p.locs = [{ start: 0, end: 4, kind: 'embedded', label: '', page: 2 }]
+  const html = await renderToString(createSSRApp(PreviewPage, { page: p, current: 0, ext: 'docx', offline: true }))
+  expect(html).toContain('图片中的文字 3')
+  expect(html).toContain('disabled')
+  expect(html).toContain('class="focus">采购</mark>')
+})

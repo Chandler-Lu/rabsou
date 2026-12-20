@@ -4,6 +4,7 @@ import { previewText as t } from './messages'
 
 export function locationLabel(loc?: Location) {
   if (!loc) return t.title
+  if (loc.kind === 'embedded') return t.embedded((loc.page ?? 0) + 1)
   if (loc.kind === 'line') return t.line(loc.label)
   if (loc.kind === 'cell') return loc.label
   return sourceLabel(loc.label) || t.title

@@ -92,7 +92,11 @@ impl Engine {
     ) -> Result<Preview> {
         let doc = self.preview_document(text_id)?;
         let mut preview = window(&doc, query, has_hits && !query.name_only(), request, stop)?;
-        if doc.spans.iter().any(|s| matches!(s.loc, Loc::Ocr { .. })) {
+        if doc
+            .spans
+            .iter()
+            .any(|s| matches!(s.loc, Loc::Ocr { .. } | Loc::Embedded { .. }))
+        {
             preview.low_confidence =
                 self.read_preview(text_id, store::Reader::low_confidence_pages)?;
         }
@@ -142,6 +146,10 @@ fn describe(loc: Loc, sheets: &[String], start: usize, end: usize) -> LocRange {
         Loc::Pdf { page: p, .. } | Loc::Ocr { page: p, .. } => {
             page = Some(p);
             ("page", format!("第 {} 页", p + 1))
+        }
+        Loc::Embedded { ordinal, .. } => {
+            page = Some(ordinal);
+            ("embedded", format!("图片中的文字 {}", ordinal + 1))
         }
         Loc::Whole => ("text", String::new()),
     };

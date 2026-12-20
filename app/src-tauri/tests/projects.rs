@@ -915,6 +915,8 @@ fn image_alias() {
     let rendered = indexer::PageRenderer::default()
         .render_as(
             &indexer::PageRequest {
+                picture: None,
+                target: None,
                 path,
                 hash: None,
                 page: 0,

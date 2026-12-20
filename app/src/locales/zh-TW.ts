@@ -175,6 +175,7 @@ export const folderText = {
 }
 
 export const previewText = {
+  embedded: (n: number) => '圖片中的文字 ' + n,
   text: '文字', pdf: '原頁', picture: '原圖', pageView: '原頁預覽', uncertain: '辨識結果可能有誤',
   uncertainPages: (pages: number[]) => '第 ' + pages.map(i => i + 1).join('、') + ' 頁辨識結果可能有誤', previousPage: '上一頁', nextPage: '下一頁',
   zoomIn: '放大', zoomOut: '縮小', fit: '符合寬度', pageFailed: '無法顯示頁面',

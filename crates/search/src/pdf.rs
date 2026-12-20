@@ -28,7 +28,12 @@ impl Engine {
             .iter()
             .enumerate()
             .filter_map(|(i, s)| {
-                let Loc::Ocr { page: p, box_index } = s.loc else {
+                let (Loc::Ocr { page: p, box_index }
+                | Loc::Embedded {
+                    ordinal: p,
+                    box_index,
+                }) = s.loc
+                else {
                     return None;
                 };
                 (page == p).then(|| {

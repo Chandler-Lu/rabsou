@@ -126,6 +126,7 @@ export const folderText = {
 }
 
 export const previewText = {
+  embedded: (n: number) => 'Text in image ' + n,
   text: 'Text', pdf: 'Page', picture: 'Image', pageView: 'Page preview', uncertain: 'OCR may contain errors',
   uncertainPages: (p: number[]) => 'Possible OCR errors · ' + pages(p), previousPage: 'Previous page', nextPage: 'Next page',
   zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit to width', pageFailed: 'Couldn’t display this page',
