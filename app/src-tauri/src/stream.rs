@@ -344,6 +344,8 @@ impl Session {
         );
         let mut last = Instant::now();
         let files = req.spec.select(&self.files);
+        let hide = req.spec.hide_similar;
+        let mut checked = 0;
         let results = self
             .engine
             .stream_files(query, &files, &current.stop, |event| {
@@ -353,25 +355,20 @@ impl Session {
                         limited,
                     },
                     Progress::Batch { hits, verified } => {
-                        let hits: Vec<_> = hits
-                            .into_iter()
-                            .map(|h| {
-                                self.hit(h, Some(&mut distribution))
-                                    .expect("当前快照包含命中文件")
-                            })
-                            .collect();
-                        current
-                            .sent
-                            .lock()
-                            .unwrap()
-                            .extend(hits.iter().map(|h| (h.file_id, h.count > 0)));
+                        checked = verified;
+                        // 等所有候选核对完才能确定最新文件。此时先只上报进度。
+                        let hits = if hide {
+                            vec![]
+                        } else {
+                            self.batch(&current, hits, Some(&mut distribution))
+                        };
                         SearchEvent::Batch { hits, verified }
                     }
                 };
                 if current.cancelled() || !send(message) {
                     return false;
                 }
-                if last.elapsed().as_millis() >= 300 {
+                if !hide && last.elapsed().as_millis() >= 300 {
                     last = Instant::now();
                     return !current.cancelled()
                         && send(SearchEvent::Facets(distribution.snapshot()));
@@ -381,11 +378,9 @@ impl Session {
         if current.cancelled() {
             return;
         }
-        let rows = results.and_then(|hits| indexer::sort_hits(&self.files, &hits, req.order));
-        if current.cancelled() {
-            return;
-        }
-        let Ok(rows) = rows else {
+        let Ok(mut rows) =
+            results.and_then(|hits| indexer::sort_hits(&self.files, &hits, req.order))
+        else {
             self.cancel(req.query_id);
             send(SearchEvent::Failed {
                 code: "read_error",
@@ -393,6 +388,75 @@ impl Session {
             });
             return;
         };
+
+        let approximate = req.spec.wants_approx();
+        let search_extra =
+            |send: &mut dyn FnMut(SearchEvent) -> bool,
+             exact: &[(&indexer::FileRecord, search::Hit)]| {
+                let ids: std::collections::HashSet<_> = exact.iter().map(|(_, h)| h.id).collect();
+                let remaining: Vec<_> = files
+                    .iter()
+                    .copied()
+                    .filter(|f| !ids.contains(&f.id))
+                    .collect();
+                if self.lattice.get().is_none() {
+                    let grid = search::Lattice::build(
+                        self.files.iter().map(|f| f.name.as_str()),
+                        &current.stop,
+                    )
+                    .ok_or("搜索已取消")?;
+                    let _ = self.lattice.set(Arc::new(grid));
+                }
+                let relaxed = req
+                    .spec
+                    .compile_layers(distance, dictionary, self.lattice.get())?;
+                let query = current.relaxed.get_or_init(|| relaxed);
+                let hits = self
+                    .engine
+                    .stream_files(query, &remaining, &current.stop, |event| {
+                        if current.cancelled() {
+                            return false;
+                        }
+                        if !hide
+                            && let Progress::Batch { hits, .. } = event
+                            && !hits.is_empty()
+                        {
+                            return send(SearchEvent::Approx {
+                                hits: self.batch(&current, hits, None),
+                            });
+                        }
+                        true
+                    })
+                    .map_err(|_| "读取原文失败")?;
+                indexer::sort_hits(&self.files, &hits, req.order).map_err(|_| "文件清单已更新")
+            };
+        // 隐藏重复时一起比较两组命中，避免旧的精确结果遮住更新的近似结果。
+        let mut early = (hide && approximate).then(|| search_extra(&mut send, &rows));
+        if hide {
+            let mut empty = Vec::new();
+            let extra = early
+                .as_mut()
+                .and_then(|result| result.as_mut().ok())
+                .unwrap_or(&mut empty);
+            self.hide_similar(&current, &mut rows, extra);
+            for batch in rows.chunks(50) {
+                if current.cancelled() {
+                    return;
+                }
+                let hits = self.batch(
+                    &current,
+                    batch.iter().map(|(_, hit)| *hit),
+                    Some(&mut distribution),
+                );
+                if !send(SearchEvent::Batch {
+                    hits,
+                    verified: checked,
+                }) {
+                    self.cancel(req.query_id);
+                    return;
+                }
+            }
+        }
         if current.cancelled() || !send(SearchEvent::Facets(distribution.snapshot())) {
             self.cancel(req.query_id);
             return;
@@ -401,13 +465,13 @@ impl Session {
         *current.order.lock().unwrap() = req.order;
         let hits = current
             .hits
-            .get_or_init(|| rows.into_iter().map(|(_, hit)| hit).collect());
-        if !req.spec.wants_approx() {
+            .get_or_init(|| rows.iter().map(|(_, hit)| *hit).collect());
+        if !approximate {
             let _ = current.approximate.set(vec![]);
         }
         let (order, scores) = hits.iter().map(|hit| (hit.id, hit.score)).unzip();
-        if !current.cancelled()
-            && !send(SearchEvent::Done {
+        if current.cancelled()
+            || !send(SearchEvent::Done {
                 total: hits.len(),
                 elapsed_ms: start.elapsed().as_millis() as u64,
                 order,
@@ -417,65 +481,14 @@ impl Session {
             self.cancel(req.query_id);
             return;
         }
-        if !req.spec.wants_approx() || current.cancelled() {
+        if !approximate || current.cancelled() {
             return;
         }
-        let exact: std::collections::HashSet<_> = hits.iter().map(|h| h.id).collect();
-        let remaining: Vec<_> = files
-            .into_iter()
-            .filter(|f| !exact.contains(&f.id))
-            .collect();
-        if self.lattice.get().is_none() {
-            let Some(grid) =
-                search::Lattice::build(self.files.iter().map(|f| f.name.as_str()), &current.stop)
-            else {
-                return;
-            };
-            let _ = self.lattice.set(Arc::new(grid));
-        }
-        let relaxed = req
-            .spec
-            .compile_layers(distance, dictionary, self.lattice.get());
-        let matches = relaxed.and_then(|query| {
-            let query = current.relaxed.get_or_init(|| query);
-            self.engine
-                .stream_files(query, &remaining, &current.stop, |event| {
-                    if current.cancelled() {
-                        return false;
-                    }
-                    if let Progress::Batch { hits, .. } = event
-                        && !hits.is_empty()
-                    {
-                        let hits: Vec<_> = hits
-                            .into_iter()
-                            .filter_map(|h| self.hit(h, None))
-                            .map(|mut h| {
-                                h.pinyin = query.pinyin_match(&h.name);
-                                h
-                            })
-                            .collect();
-                        current
-                            .approximate_ids
-                            .lock()
-                            .unwrap()
-                            .extend(hits.iter().map(|h| h.file_id));
-                        current
-                            .sent
-                            .lock()
-                            .unwrap()
-                            .extend(hits.iter().map(|h| (h.file_id, h.count > 0)));
-                        return send(SearchEvent::Approx { hits });
-                    }
-                    true
-                })
-                .map_err(|_| "读取原文失败，请重新建立索引")
-        });
+        let extra = early.unwrap_or_else(|| search_extra(&mut send, &rows));
         if current.cancelled() {
             return;
         }
-        let Ok(rows) = matches.and_then(|h| {
-            indexer::sort_hits(&self.files, &h, req.order).map_err(|_| "文件清单已更新")
-        }) else {
+        let Ok(rows) = extra else {
             let _ = current.approximate.set(vec![]);
             send(SearchEvent::Failed {
                 code: "approx",
@@ -483,6 +496,18 @@ impl Session {
             });
             return;
         };
+        if hide {
+            for batch in rows.chunks(50) {
+                if current.cancelled() {
+                    return;
+                }
+                let hits = self.batch(&current, batch.iter().map(|(_, hit)| *hit), None);
+                if !send(SearchEvent::Approx { hits }) {
+                    self.cancel(req.query_id);
+                    return;
+                }
+            }
+        }
         let approx = current
             .approximate
             .get_or_init(|| rows.into_iter().map(|(_, h)| h).collect());
@@ -496,6 +521,68 @@ impl Session {
         {
             self.cancel(req.query_id);
         }
+    }
+
+    fn batch(
+        &self,
+        active: &Active,
+        hits: impl IntoIterator<Item = search::Hit>,
+        mut distribution: Option<&mut indexer::facets::Distribution>,
+    ) -> Vec<Hit> {
+        let mut rows: Vec<_> = hits
+            .into_iter()
+            .filter_map(|hit| self.hit(hit, distribution.as_deref_mut()))
+            .collect();
+        if distribution.is_none()
+            && let Some(relaxed) = active.relaxed.get()
+        {
+            let mut ids = active.approximate_ids.lock().unwrap();
+            for row in &mut rows {
+                row.pinyin = relaxed.pinyin_match(&row.name);
+                ids.insert(row.file_id);
+            }
+        }
+        active
+            .sent
+            .lock()
+            .unwrap()
+            .extend(rows.iter().map(|h| (h.file_id, h.count > 0)));
+        rows
+    }
+
+    fn hide_similar(
+        &self,
+        active: &Active,
+        exact: &mut Vec<(&indexer::FileRecord, search::Hit)>,
+        extra: &mut Vec<(&indexer::FileRecord, search::Hit)>,
+    ) {
+        let mut candidates = Vec::new();
+        for (rows, query) in [
+            (exact.as_slice(), active.query.get()),
+            (extra.as_slice(), active.relaxed.get()),
+        ] {
+            let Some(query) = query else { continue };
+            for (file, hit) in rows {
+                if hit.count > 0
+                    && let Some(id) = file.text_id
+                {
+                    candidates.push((file.mtime, file.id, id, query));
+                }
+            }
+        }
+        candidates.sort_unstable_by_key(|&(mtime, id, ..)| std::cmp::Reverse((mtime, id)));
+        let mut passages = search::MatchedPassages::default();
+        let mut hidden = std::collections::HashSet::new();
+        for (_, file, text, query) in candidates {
+            if active.cancelled() {
+                return;
+            }
+            if passages.duplicate(&self.engine, query, text, &active.stop) {
+                hidden.insert(file);
+            }
+        }
+        exact.retain(|(_, hit)| !hidden.contains(&hit.id));
+        extra.retain(|(_, hit)| !hidden.contains(&hit.id));
     }
 
     pub fn preview(

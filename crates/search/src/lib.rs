@@ -14,6 +14,8 @@ mod preview;
 pub use preview::{Direction, Preview, PreviewRequest, passage};
 mod query;
 mod rank;
+mod similar;
+pub use similar::MatchedPassages;
 mod stream;
 pub use query::{Snippet, TermShape, cross_line_pattern, shape, without_exclusions};
 use rank::Corpus;

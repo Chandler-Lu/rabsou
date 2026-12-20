@@ -3,7 +3,7 @@ import { effectScope } from 'vue'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { backend, searchPreferences, percent, sizeLabel, type SearchEvent } from './backend'
 import { useSearch } from './search'
-import { emptyFilters } from './filters'
+import { clearGroup, emptyFilters } from './filters'
 
 let scope: ReturnType<typeof effectScope>
 beforeEach(() => {
@@ -21,6 +21,24 @@ function setup() {
   state.status.value = { projectId: 1, projects: [], indexing: false, roots: [], offline: 0, indexed: 3, generation: 1, partial: 0, failed: [] }
   return state
 }
+
+test('隐藏重复默认关闭，可从保存的搜索恢复和单独移除', async () => {
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  vi.spyOn(backend, 'cancel').mockResolvedValue()
+  const state = setup()
+  state.query.value = '预算'
+  await vi.advanceTimersByTimeAsync(150)
+  const spec = search.mock.calls[0][0]
+  expect(spec.hideSimilar).toBe(false)
+  state.restore({ ...spec, hideSimilar: true })
+  await vi.advanceTimersByTimeAsync(150)
+  expect(search.mock.calls[1][0].hideSimilar).toBe(true)
+  expect(state.labels.value.map(item => item.group)).toEqual(['hideSimilar'])
+  state.filters.value = clearGroup(state.filters.value, 'hideSimilar')
+  await vi.advanceTimersByTimeAsync(150)
+  expect(search.mock.calls[2][0].hideSimilar).toBe(false)
+  expect(state.labels.value).toEqual([])
+})
 
 test('组字期间不查，停止输入 150 毫秒后只查最后的词', async () => {
   const search = vi.spyOn(backend, 'search').mockResolvedValue()

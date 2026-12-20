@@ -61,6 +61,8 @@ pub struct SearchSpec {
     pub approximate: bool,
     #[serde(default)]
     pub synonyms: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hide_similar: bool,
     pub filter: indexer::FileFilter,
     #[serde(default)]
     pub within: Vec<SearchSpec>,

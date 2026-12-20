@@ -21,11 +21,11 @@ export function formatFamily(ext: string) {
 }
 
 export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'doc', 'xls', 'ppt', 'wps', 'et', 'dps', 'ofd', 'html', 'rtf', 'eml', 'epub', ...variants.keys(), ...openDocuments, 'pages', 'numbers', 'key', 'heic', 'heif', 'hif', 'ipynb', 'xmind', 'mobi', 'azw', 'azw3', 'chm']
-export type FilterGroup = 'roots' | 'types' | 'date' | 'size'
+export type FilterGroup = 'roots' | 'types' | 'date' | 'size' | 'hideSimilar'
 
 export function emptyFilters() {
   return {
-    folders: [] as FolderScope[], roots: [] as number[], types: '', noExtension: false, since: '', until: '',
+    folders: [] as FolderScope[], roots: [] as number[], types: '', noExtension: false, hideSimilar: false, since: '', until: '',
     min: '', max: '', unit: 'MB' as keyof typeof units,
   }
 }
@@ -72,6 +72,7 @@ export function clearGroup(value: Filters, group: FilterGroup): Filters {
   switch (group) {
     case 'roots': return { ...value, roots: [], folders: [] }
     case 'types': return { ...value, types: '', noExtension: false }
+    case 'hideSimilar': return { ...value, hideSimilar: false }
     case 'date': return { ...value, since: '', until: '' }
     case 'size': return { ...value, min: '', max: '' }
   }
@@ -105,5 +106,6 @@ export function filterLabels(f: Filters, roots: Folder[]) {
   if (f.min || f.max) list.push({
     group: 'size', text: (f.min && f.max ? f.min + ' – ' + f.max : f.min ? '≥ ' + f.min : '≤ ' + f.max) + ' ' + f.unit,
   })
+  if (f.hideSimilar) list.push({ group: 'hideSimilar', text: t.hideSimilar })
   return list
 }

@@ -29,6 +29,7 @@ export const regexHelp = {
 }
 
 export const filterText = {
+  hideSimilar: '隐藏重复', similarHint: '命中段落高度相似时，只显示最近修改的文件',
   open: '筛选', heading: '筛选文件', close: '关闭筛选', clear: '清空筛选', reset: '重置',
   apply: '应用筛选', cancel: '取消', remove: '移除筛选', active: '已选筛选条件',
   folders: '文件夹', all: '可多选，默认搜索全部', types: '文件类型', noExtension: '无扩展名',

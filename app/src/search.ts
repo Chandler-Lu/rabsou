@@ -278,7 +278,7 @@ export function useSearch() {
     timer = setTimeout(async () => {
       try {
         issued.value = queryId
-        const spec: SearchSpec = { ...options, filter, text, within: within.value, approximate: searchPreferences.approximate, synonyms: searchPreferences.synonyms }
+        const spec: SearchSpec = { ...options, filter, text, hideSimilar: filters.value.hideSimilar, within: within.value, approximate: searchPreferences.approximate, synonyms: searchPreferences.synonyms }
         await backend.search({ ...spec, ...order.value, queryId, adhoc: adhoc.value }, message => {
           if (sequence !== queryId) return
           if (approximating.value) {
@@ -350,7 +350,7 @@ export function useSearch() {
     layerCounts.value = counts
     const { regex, word, nameOnly, caseSensitive, filter } = clean(spec)
     const day = (n?: number) => n == null ? '' : localDay(new Date(n))
-    filters.value = { ...emptyFilters(), roots: filter.rootIds, folders: filter.folders,
+    filters.value = { ...emptyFilters(), hideSimilar: !!spec.hideSimilar, roots: filter.rootIds, folders: filter.folders,
       types: filter.exts.filter(Boolean).join(', '), noExtension: filter.exts.includes(''),
       since: day(filter.mtimeFrom), until: day(filter.mtimeTo), unit: 'B',
       min: String(filter.sizeMin ?? ''), max: String(filter.sizeMax ?? '') }
@@ -367,7 +367,7 @@ export function useSearch() {
     layerCounts.value = [...layerCounts.value, hits.value.length]
     within.value = [...within.value, { ...current, within: [] }]
     query.value = ''
-    filters.value = emptyFilters()
+    filters.value = { ...emptyFilters(), hideSimilar: filters.value.hideSimilar }
     Object.assign(options, { regex: false, word: false, nameOnly: false, caseSensitive: false })
   }
 

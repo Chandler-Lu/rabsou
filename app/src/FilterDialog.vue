@@ -88,6 +88,10 @@ defineExpose({ show })
         </button>
       </div>
       <div class="filter-fields">
+        <label class="hide-similar">
+          <input v-model="draft.hideSimilar" type="checkbox" />
+          <span>{{ t.hideSimilar }}<small>{{ t.similarHint }}</small></span>
+        </label>
         <fieldset>
           <legend>{{ t.folders }} <small>{{ t.all }}</small></legend>
           <div class="root-choices">

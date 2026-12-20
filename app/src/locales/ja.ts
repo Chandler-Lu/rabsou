@@ -34,6 +34,7 @@ export const regexHelp = {
 }
 
 export const filterText = {
+  hideSimilar: '重複を非表示', similarHint: '一致した段落がよく似ている場合、更新日時が最新のファイルだけを表示します。',
   open: '絞り込み', heading: 'ファイルを絞り込む', close: '絞り込みを閉じる', clear: '絞り込みを解除', reset: 'リセット',
   apply: '適用', cancel: 'キャンセル', remove: '条件を削除', active: '適用中の条件',
   folders: 'フォルダー', all: '複数選択可。未選択の場合はすべて検索します。', types: 'ファイルの種類', noExtension: '拡張子なし',

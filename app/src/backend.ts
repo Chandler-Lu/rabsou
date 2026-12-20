@@ -135,6 +135,7 @@ export type AnswerRequest = {
 type AnswerEvent = { event: 'embedding' | 'answering' } | { event: 'delta', data: string }
 
 export type SearchSpec = {
+  hideSimilar?: boolean
   filter: FileFilter
   within: SearchSpec[]
   approximate: boolean

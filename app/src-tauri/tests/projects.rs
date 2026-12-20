@@ -124,6 +124,109 @@ fn maintenance() {
     println!("未索引分页=50+2 批量重试=52 离线过滤后=26 重建目录=2 其他项目版本未变");
 }
 
+fn hide_similar() {
+    use indexer::export::{Format, ZH};
+    use rabsou::SearchEvent;
+    use std::time::{Duration, UNIX_EPOCH};
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("db");
+    let root = temp.path().join("docs");
+    fs::create_dir(&root).unwrap();
+    for (i, (path, body)) in [
+        (
+            "a.txt",
+            "材料一\n预算复核由项目组负责，年度预算执行情况将在月底统一公布。\n附录",
+        ),
+        (
+            "b.md",
+            "材料二\n预算复核由项目组负责 年度预算执行情况将在月末统一公布！",
+        ),
+        (
+            "c.txt",
+            "预算调整需要提交董事会并获得书面审批后再办理入账。",
+        ),
+        ("预算甲.txt", "只命中文件名"),
+        ("预算乙.txt", "只命中文件名"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let path = root.join(path);
+        fs::write(&path, body).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000 + i as u64))
+            .unwrap();
+    }
+    let session = Session::build(&root, &data, 1).unwrap();
+    let mut req = SearchRequest {
+        query_id: 1,
+        spec: rabsou::SearchSpec {
+            text: "预算".into(),
+            ..Default::default()
+        },
+        order: search::SortOrder {
+            sort: search::SortKey::Mtime,
+            desc: false,
+        },
+        ..Default::default()
+    };
+    let all = session.search(&req).unwrap();
+    assert_eq!(all.len(), 5);
+    req.query_id = 2;
+    req.spec.hide_similar = true;
+    let mut count = 0;
+    let mut shown = vec![];
+    session.stream(&req, |event| {
+        match event {
+            SearchEvent::Batch { hits, .. } => {
+                shown.extend(hits.into_iter().map(|hit| hit.file_id))
+            }
+            SearchEvent::Facets(f) => {
+                count = f.types.iter().map(|bucket| bucket.count).sum::<usize>()
+            }
+            SearchEvent::Done { total, order, .. } => {
+                assert_eq!(total, 4);
+                assert_eq!(order, shown);
+            }
+            SearchEvent::Failed { .. } => panic!("搜索失败"),
+            _ => {}
+        }
+        true
+    });
+    assert_eq!(count, 4);
+    assert_eq!(
+        shown,
+        all[1..].iter().map(|h| h.file_id).collect::<Vec<_>>()
+    );
+    assert_eq!(session.reorder(2, Default::default()).unwrap().len(), 4);
+    assert!(session.snippets(2, &[all[0].file_id]).is_err());
+    let csv = temp.path().join("out.csv");
+    assert_eq!(
+        session
+            .export(2, &csv, Format::Csv, &ZH, &false.into(), |_, _| {})
+            .unwrap(),
+        4
+    );
+    let csv = fs::read_to_string(csv).unwrap();
+    assert!(!csv.contains("a.txt") && csv.contains("b.md"));
+    req.query_id = 3;
+    req.spec.approximate = true;
+    assert_eq!(session.search(&req).unwrap().len(), 4);
+    req.query_id = 4;
+    req.spec.filter.exts = vec!["txt".into()];
+    let narrowed = session.search(&req).unwrap();
+    assert_eq!(narrowed.len(), 4);
+    assert_eq!(narrowed[0].name, "a.txt");
+    req.query_id = 5;
+    req.spec.filter.exts.clear();
+    req.spec.hide_similar = false;
+    assert_eq!(session.search(&req).unwrap().len(), 5);
+    println!("命中段落去重 5→4，名称命中保留 2，目录内排序和导出 4，移除条件恢复 5");
+}
+
 fn indexed_types() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("db");
@@ -358,6 +461,7 @@ fn main() -> ExitCode {
     if let Some(code) = indexer::run_child() {
         return code;
     }
+    hide_similar();
     indexed_types();
     format_rules();
     format_counts();

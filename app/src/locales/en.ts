@@ -37,6 +37,7 @@ export const regexHelp = {
 }
 
 export const filterText = {
+  hideSimilar: 'Hide duplicates', similarHint: 'Keep the most recently modified file for similar matching passages.',
   open: 'Filters', heading: 'Filter files', close: 'Close filters', clear: 'Clear filters', reset: 'Reset',
   apply: 'Apply filters', cancel: 'Cancel', remove: 'Remove filter', active: 'Active filters',
   folders: 'Folders', all: 'Select one or more. All folders are searched by default.', types: 'File types', noExtension: 'No extension',

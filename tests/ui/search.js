@@ -13,6 +13,7 @@ const rows = Array.from({ length: 100000 }, (_, i) => ({
 let current = 0
 let result = []
 let requests = 0
+let hideSimilar = false
 let sentAt = 0
 let completed = 0
 let snippetReads = 0
@@ -65,6 +66,7 @@ window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   sentAt = performance.now()
   requests++
   current = req.queryId
+  hideSimilar = req.hideSimilar
   result = rows.filter(row => (!req.filter.rootIds.length || req.filter.rootIds.includes(row.root))
     && (!req.filter.exts.length || req.filter.exts.includes(row.ext))
     && row.mtime >= (req.filter.mtimeFrom ?? -Infinity) && row.mtime <= (req.filter.mtimeTo ?? Infinity)
@@ -176,6 +178,23 @@ window.checkFilters = async () => {
   if (requests !== before + 1 || dialog.open) throw Error('取消后意外修改筛选')
   return { results: result.length, groups: chips.length, requests: requests - before,
     clipped: [...chips].filter(chip => chip.scrollWidth > chip.clientWidth).length }
+}
+
+window.checkHideSimilar = async () => {
+  const dialog = document.querySelector('.filters')
+  document.querySelector('.filter-toggle').click()
+  await nextFrame()
+  const checkbox = dialog.querySelector('.hide-similar input')
+  if (checkbox.checked) throw Error('默认应显示全部结果')
+  checkbox.click()
+  dialog.querySelector('.filter-actions .primary').click()
+  await pause(350)
+  const chip = document.querySelector('[aria-label="移除筛选 隐藏重复"]')
+  if (!chip || !hideSimilar) throw Error('未应用隐藏重复')
+  chip.click()
+  await pause(350)
+  if (hideSimilar || document.querySelectorAll('.applied span').length !== 4) throw Error('移除隐藏重复时影响其他条件')
+  return { applied: true, restored: true }
 }
 
 window.checkOrdering = async () => {
