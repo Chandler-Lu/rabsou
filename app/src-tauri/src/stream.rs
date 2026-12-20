@@ -26,6 +26,7 @@ use std::{
 pub enum SearchEvent {
     Started {
         candidates: usize,
+        limited: bool,
     },
     Batch {
         hits: Vec<Hit>,
@@ -74,13 +75,21 @@ impl super::SearchSpec {
     }
 
     pub fn compile_with_distance(&self, distance: usize) -> Result<Query, &'static str> {
+        self.compile_configured(distance, &search::Dictionary::default())
+    }
+
+    pub fn compile_configured(
+        &self,
+        distance: usize,
+        dictionary: &search::Dictionary,
+    ) -> Result<Query, &'static str> {
         if self.within.len() > 4 || self.within.iter().any(|layer| !layer.within.is_empty()) {
             return Err("最多保留四层外部搜索条件");
         }
         let mut layers = self.within.iter().chain(std::iter::once(self));
-        let first = layers.next().unwrap().compile_layer(distance)?;
+        let first = layers.next().unwrap().compile_layer(distance, dictionary)?;
         layers.try_fold(first, |query, layer| {
-            Ok(query.and(layer.compile_layer(distance)?))
+            Ok(query.and(layer.compile_layer(distance, dictionary)?))
         })
     }
 
@@ -89,14 +98,23 @@ impl super::SearchSpec {
         self.filter.select_within(files, &outer)
     }
 
-    fn compile_layer(&self, distance: usize) -> Result<Query, &'static str> {
+    fn compile_layer(
+        &self,
+        distance: usize,
+        dictionary: &search::Dictionary,
+    ) -> Result<Query, &'static str> {
         let flags = Flags {
             regex: self.regex,
             case: self.case_sensitive,
             word: self.word,
             name_only: self.name_only,
         };
-        search::parse_with_distance(&self.text, flags, distance).map_err(|reason| {
+        let query = if self.synonyms {
+            search::parse_expanded(&self.text, flags, distance, dictionary)
+        } else {
+            search::parse_with_distance(&self.text, flags, distance)
+        };
+        query.map_err(|reason| {
             if flags.regex && reason.contains("匹配空内容") {
                 "表达式可以匹配空内容，请写得更具体"
             } else if flags.regex {
@@ -179,20 +197,27 @@ impl Session {
     }
 
     pub fn stream(&self, req: &SearchRequest, send: impl FnMut(SearchEvent) -> bool) {
-        self.stream_with_distance(req, 10, send);
+        self.stream_configured(req, 10, &search::Dictionary::default(), send);
     }
 
-    pub fn stream_with_distance(
+    pub fn stream_configured(
         &self,
         req: &SearchRequest,
         distance: usize,
+        dictionary: &search::Dictionary,
         mut send: impl FnMut(SearchEvent) -> bool,
     ) {
         let start = Instant::now();
         let Some(current) = self.start(req.query_id) else {
             return;
         };
-        let query = match req.spec.compile_with_distance(distance) {
+        let compiled = req.spec.compile_configured(distance, dictionary);
+        let limited = compiled.as_ref().is_ok_and(Query::expansion_limit);
+        let query = match if limited {
+            req.spec.compile_with_distance(distance)
+        } else {
+            compiled
+        } {
             Ok(query) => current.query.get_or_init(|| query),
             Err(message) => {
                 if !current.cancelled() {
@@ -222,7 +247,10 @@ impl Session {
             .engine
             .stream_files(query, &files, &current.stop, |event| {
                 let message = match event {
-                    Progress::Started { candidates } => SearchEvent::Started { candidates },
+                    Progress::Started { candidates } => SearchEvent::Started {
+                        candidates,
+                        limited,
+                    },
                     Progress::Batch { hits, verified } => {
                         let hits: Vec<_> = hits
                             .into_iter()

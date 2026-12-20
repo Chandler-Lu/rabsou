@@ -473,10 +473,29 @@ async fn search(
     let session = state.session()?;
     let distance = background::get_settings(app.state()).search.near_default;
     tauri::async_runtime::spawn_blocking(move || {
-        session.stream_with_distance(&req, distance, |message| on_event.send(message).is_ok())
+        let mut dictionary = search::Dictionary::default();
+        if req
+            .spec
+            .within
+            .iter()
+            .chain(std::iter::once(&req.spec))
+            .any(|layer| layer.synonyms && !layer.regex)
+        {
+            let groups = history::db(&app)?.synonyms().map_err(|_| history::FAILED)?;
+            dictionary = search::Dictionary::new(
+                groups
+                    .iter()
+                    .filter(|g| g.enabled)
+                    .map(|g| g.terms.as_slice()),
+            );
+        }
+        session.stream_configured(&req, distance, &dictionary, |message| {
+            on_event.send(message).is_ok()
+        });
+        Ok::<_, &'static str>(())
     })
     .await
-    .map_err(|_| "搜索任务异常退出")?;
+    .map_err(|_| "搜索任务异常退出")??;
     Ok(())
 }
 
@@ -672,6 +691,10 @@ fn main() -> std::process::ExitCode {
         .setup(background::setup)
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            history::synonyms_list,
+            history::synonyms_save,
+            history::synonyms_import,
+            history::synonyms_export,
             history::history_list,
             history::history_record,
             history::history_delete,

@@ -550,7 +550,7 @@ mod tests {
             let json = serde_json::to_value(&message).unwrap();
             events.push(json["event"].as_str().unwrap().to_owned());
             match message {
-                SearchEvent::Started { candidates } => {
+                SearchEvent::Started { candidates, .. } => {
                     assert_eq!(candidates, 2);
                     assert!(session.snippets(1, &[1]).is_err());
                 }

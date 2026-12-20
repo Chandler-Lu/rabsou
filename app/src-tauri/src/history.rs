@@ -105,3 +105,47 @@ pub async fn history_delete(app: AppHandle, id: i64) -> Result<()> {
 pub async fn history_clear(app: AppHandle) -> Result<()> {
     db(&app)?.clear().map_err(|_| FAILED)
 }
+
+use crate::backup::{on_main, picker};
+use store::user::Synonyms;
+const BAD_GROUP: &str = "每组请输入 2 到 16 个不同的同义词";
+const FILE_ERROR: &str = "无法读写同义词表，请检查文件和访问权限";
+
+#[tauri::command]
+pub async fn synonyms_list(app: AppHandle) -> Result<Vec<Synonyms>> {
+    db(&app)?.synonyms().map_err(|_| FAILED)
+}
+#[tauri::command]
+pub async fn synonyms_save(app: AppHandle, groups: Vec<Synonyms>) -> Result<Vec<Synonyms>> {
+    let mut db = db(&app)?;
+    db.save_synonyms(&groups).map_err(|_| BAD_GROUP)?;
+    db.synonyms().map_err(|_| FAILED)
+}
+
+#[tauri::command]
+pub async fn synonyms_import(app: AppHandle) -> Result<Option<usize>> {
+    let Some(path) = on_main(&app, |_| picker::choose(None))? else {
+        return Ok(None);
+    };
+    let source = std::fs::read_to_string(path).map_err(|_| FILE_ERROR)?;
+    let mut all = db(&app)?.synonyms().map_err(|_| FAILED)?;
+    let old = all.len();
+    for group in Synonyms::decode(&source).map_err(|_| BAD_GROUP)? {
+        if !all.iter().any(|v| v.terms == group.terms) {
+            all.push(group);
+        }
+    }
+    db(&app)?.save_synonyms(&all).map_err(|_| FAILED)?;
+    Ok(Some(all.len() - old))
+}
+
+#[tauri::command]
+pub async fn synonyms_export(app: AppHandle) -> Result<Option<usize>> {
+    let Some(path) = on_main(&app, |_| picker::choose(Some("RabSou.txt")))? else {
+        return Ok(None);
+    };
+    let groups = db(&app)?.synonyms().map_err(|_| FAILED)?;
+    std::fs::write(path, Synonyms::encode(&groups).map_err(|_| BAD_GROUP)?)
+        .map_err(|_| FILE_ERROR)?;
+    Ok(Some(groups.len()))
+}

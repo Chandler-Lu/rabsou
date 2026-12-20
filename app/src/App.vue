@@ -25,7 +25,7 @@ import './preview.css'
 const {
   interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-  remember, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+  limited, remember, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
 const preview = ref<InstanceType<typeof TextPreview>>()
@@ -315,6 +315,7 @@ onUnmounted(() => {
       <button :disabled="deepBusy" @click="deep(false)">{{ f.later }}</button>
       <button class="primary" :disabled="deepBusy || paused" @click="deep(true)">{{ f.deep }}</button>
     </aside>
+    <aside v-if="limited" role="status">{{ feedback('同义词展开超过 64 个词，本次只搜索原词') }}</aside>
     <aside v-if="needsModel" role="status">{{ modelText.pending }}<button @click="settings?.models()">{{ modelText.manage }}</button></aside>
     <aside v-if="active?.missing?.length && status?.roots.length" role="status">
       {{ f.missingCount(active.missing.length) }}<button @click="projects?.show('list')">{{ f.repair }}</button>

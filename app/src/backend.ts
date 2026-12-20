@@ -18,6 +18,7 @@ export type ReleaseCheck = { status: 'available', tag: string } | { status: 'cur
 export const searchPreferences = reactive({
   history: true, approximate: false, synonyms: false, nearDefault: 10, facets: true,
 })
+export type SynonymGroup = { terms: string[], enabled: boolean, note: string | null }
 export type HistoryRecord = {
   id: number, spec: SearchSpec, projectId: number, name: string | null,
   lastUsed: number, useCount: number, lastTotal: number | null
@@ -141,7 +142,7 @@ export type PageMark = { ordinal: number, x: number, y: number, w: number, h: nu
 export type PreviewRequest = { around?: number, direction?: 'before' | 'after', hitIndex?: number }
 
 export type SearchEvent =
-  | { event: 'started', data: { candidates: number } }
+  | { event: 'started', data: { candidates: number, limited?: boolean } }
   | { event: 'batch', data: { hits: Hit[], verified: number } }
   | { event: 'done', data: { total: number, elapsedMs: number, order: number[], scores: number[] } }
   | { event: 'failed', data: { code: string, message: string } }
@@ -215,6 +216,10 @@ export const backend = {
     core().invoke<{ missing: number, restart: boolean }>('import_settings', { includeProjects }),
   cancelBackup: () => core().invoke<void>('cancel_backup'),
   systemLanguage: (language: Locale) => core().invoke<void>('set_system_language', { language }),
+  synonymsList: () => core().invoke<SynonymGroup[]>('synonyms_list'),
+  synonymsSave: (groups: SynonymGroup[]) => core().invoke<SynonymGroup[]>('synonyms_save', { groups }),
+  synonymsImport: () => core().invoke<number | null>('synonyms_import'),
+  synonymsExport: () => core().invoke<number | null>('synonyms_export'),
   historyList: (limit = 10, filter = '') => core().invoke<HistoryRecord[]>('history_list', { limit, filter }),
   async historyRecord(spec: SearchSpec, total: number, generation: number) {
     await core().invoke<void>('history_record', { spec, total, generation })

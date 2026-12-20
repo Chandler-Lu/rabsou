@@ -233,6 +233,24 @@ impl User {
         Ok(())
     }
 
+    pub fn save_synonyms(&mut self, groups: &[Synonyms]) -> Result<()> {
+        let tx = self.0.transaction()?;
+        tx.execute("DELETE FROM synonyms", [])?;
+        for group in groups {
+            tx.execute(
+                "INSERT INTO synonyms(terms,enabled,note,updated) VALUES(?,?,?,?)",
+                params![
+                    serde_json::to_string(&group.clean_terms()?)?,
+                    group.enabled,
+                    group.note,
+                    now()
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn synonyms(&self) -> Result<Vec<Synonyms>> {
         let mut stmt = self
             .0
@@ -272,8 +290,7 @@ impl User {
             Self::write(&tx, &item.spec, 0, None, Some(&item.name))?;
         }
         for group in &library.synonyms {
-            ensure!((2..=16).contains(&group.terms.len()), "同义词数量无效");
-            let terms = serde_json::to_string(&group.terms)?;
+            let terms = serde_json::to_string(&group.clean_terms()?)?;
             tx.execute("INSERT INTO synonyms(terms,enabled,note,updated) SELECT ?1,?2,?3,?4 WHERE NOT EXISTS (SELECT 1 FROM synonyms WHERE terms=?1)",params![terms,group.enabled,group.note,now()])?;
         }
         tx.commit()?;
@@ -333,4 +350,91 @@ mod tests {
         assert!(future.put(&a, 1, None, None).is_err());
         Ok(())
     }
+}
+
+impl Synonyms {
+    pub fn clean_terms(&self) -> Result<Vec<String>> {
+        ensure!(
+            (2..=16).contains(&self.terms.len()),
+            "每组须有 2 到 16 个词"
+        );
+        let mut terms = vec![];
+        for term in &self.terms {
+            let term = term.trim();
+            ensure!(
+                !term.is_empty()
+                    && !term.starts_with('#')
+                    && !term.contains([',', '，', '\r', '\n']),
+                "词条格式无效"
+            );
+            let mut builder = text::TextBuilder::default();
+            builder.push(text::Loc::Whole, term);
+            let clean = builder.finish().text;
+            ensure!(
+                !clean.is_empty()
+                    && !terms
+                        .iter()
+                        .any(|t: &String| text::index_text(t) == text::index_text(&clean)),
+                "词条重复"
+            );
+            terms.push(clean);
+        }
+        Ok(terms)
+    }
+
+    pub fn decode(source: &str) -> Result<Vec<Self>> {
+        let mut groups = vec![];
+        let mut meta = None;
+        for line in source.trim_start_matches('\u{feff}').lines().map(str::trim) {
+            if let Some(note) = line.strip_prefix("# RabSou ") {
+                meta = serde_json::from_str::<(bool, Option<String>)>(note).ok();
+            }
+            if line.starts_with('#') || line.is_empty() {
+                continue;
+            }
+            let (enabled, note) = meta.take().unwrap_or((true, None));
+            let mut group = Self {
+                terms: line.split([',', '，']).map(str::to_owned).collect(),
+                enabled,
+                note,
+            };
+            group.terms = group.clean_terms()?;
+            groups.push(group);
+        }
+        Ok(groups)
+    }
+
+    pub fn encode(groups: &[Self]) -> Result<String> {
+        let mut text = String::new();
+        for group in groups {
+            if !group.enabled || group.note.is_some() {
+                text.push_str(&format!(
+                    "# RabSou {}\n",
+                    serde_json::to_string(&(group.enabled, &group.note))?
+                ));
+            }
+            text.push_str(&group.clean_terms()?.join(", "));
+            text.push('\n');
+        }
+        Ok(text)
+    }
+}
+
+#[test]
+fn synonyms_round_trip() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = User::open(dir.path())?;
+    let mut groups = Synonyms::decode("\u{feff}# 说明\n电解液， electrolyte\nCafe\u{301}, 咖啡")?;
+    groups[0].enabled = false;
+    groups[0].note = Some("自定义\n注释".into());
+    assert_eq!(groups[1].terms[0], "Café");
+    db.save_synonyms(&groups)?;
+    assert_eq!(
+        Synonyms::decode(&Synonyms::encode(&db.synonyms()?)?)?,
+        groups
+    );
+    assert!(Synonyms::decode("abc，ＡＢＣ").is_err());
+    assert!(Synonyms::decode("只写一个").is_err());
+    assert_eq!(db.synonyms()?, groups);
+    Ok(())
 }

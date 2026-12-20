@@ -55,7 +55,7 @@ fn measure(session: &Session, req: &SearchRequest, expected: usize) -> (Duration
             session.stream(req, |message| {
                 let _ = serde_json::to_vec(&message).unwrap();
                 match message {
-                    SearchEvent::Started { candidates: n } => {
+                    SearchEvent::Started { candidates: n, .. } => {
                         candidates = n;
                         assert_eq!(n, expected);
                     }
@@ -170,7 +170,7 @@ fn main() -> std::process::ExitCode {
     session.stream(&req,|event|{
         let _=serde_json::to_vec(&event).unwrap();
         match event {
-            SearchEvent::Started{candidates}=>assert_eq!(candidates,FILES),
+            SearchEvent::Started {candidates,..}=>assert_eq!(candidates,FILES),
             SearchEvent::Batch{hits,verified:n}=>{
                 assert!(n>=verified && n<=FILES && hits.len()<=50);
                 verified=n;

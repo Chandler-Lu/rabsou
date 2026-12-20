@@ -5,14 +5,14 @@ use std::path::PathBuf;
 const FAILED: &str = "无法打开备份文件选择窗口";
 
 #[cfg(target_os = "macos")]
-pub(super) fn choose(save: bool) -> Result<Option<PathBuf>> {
+pub(crate) fn choose(save: Option<&str>) -> Result<Option<PathBuf>> {
     use objc2::{MainThreadMarker, rc::Retained};
     use objc2_app_kit::{NSModalResponseOK, NSOpenPanel, NSSavePanel};
     use objc2_foundation::NSString;
     let main = MainThreadMarker::new().ok_or(FAILED)?;
-    let panel: Retained<NSSavePanel> = if save {
+    let panel: Retained<NSSavePanel> = if let Some(name) = save {
         let panel = NSSavePanel::savePanel(main);
-        panel.setNameFieldStringValue(&NSString::from_str("RabSou.rabsou"));
+        panel.setNameFieldStringValue(&NSString::from_str(name));
         panel.setCanCreateDirectories(true);
         panel
     } else {
@@ -33,7 +33,7 @@ pub(super) fn choose(save: bool) -> Result<Option<PathBuf>> {
 }
 
 #[cfg(windows)]
-pub(super) fn choose(save: bool) -> Result<Option<PathBuf>> {
+pub(crate) fn choose(save: Option<&str>) -> Result<Option<PathBuf>> {
     use windows::{
         Win32::{
             Foundation::ERROR_CANCELLED,
@@ -43,16 +43,18 @@ pub(super) fn choose(save: bool) -> Result<Option<PathBuf>> {
                 IFileDialog, IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
             },
         },
-        core::{Interface, w},
+        core::{HSTRING, Interface},
     };
-    fn show(save: bool) -> windows::core::Result<Option<PathBuf>> {
+    fn show(save: Option<&str>) -> windows::core::Result<Option<PathBuf>> {
         // 界面线程已初始化 COM，复制路径后释放系统缓冲区。
         unsafe {
-            let dialog: IFileDialog = if save {
+            let dialog: IFileDialog = if let Some(name) = save {
                 let d: IFileSaveDialog =
                     CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
-                d.SetFileName(w!("RabSou.rabsou"))?;
-                d.SetDefaultExtension(w!("rabsou"))?;
+                d.SetFileName(&HSTRING::from(name))?;
+                d.SetDefaultExtension(&HSTRING::from(
+                    name.rsplit_once('.').map_or("", |(_, ext)| ext),
+                ))?;
                 d.SetOptions(d.GetOptions()? | FOS_OVERWRITEPROMPT)?;
                 d.cast()?
             } else {
@@ -76,6 +78,6 @@ pub(super) fn choose(save: bool) -> Result<Option<PathBuf>> {
     show(save).map_err(|_| FAILED)
 }
 #[cfg(not(any(windows, target_os = "macos")))]
-pub(super) fn choose(_: bool) -> Result<Option<PathBuf>> {
+pub(crate) fn choose(_: Option<&str>) -> Result<Option<PathBuf>> {
     Err(FAILED)
 }

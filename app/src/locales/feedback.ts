@@ -4,6 +4,9 @@ import { locale } from '../messages'
 // 旧版 IPC 直接返回简体中文提示。仅在显示时按完整消息查找，业务判断仍使用原值。
 type Translation = [traditional: string, english: string, japanese: string]
 const messages: Record<string, Translation> = {
+  '同义词展开超过 64 个词，本次只搜索原词': ['展開後超過 64 個詞，本次僅搜尋原關鍵字。', 'Expanding synonyms would exceed 64 terms. Only the original terms were used.', '同義語を含めると 64 語を超えるため、元のキーワードだけで検索しました。'],
+  '每组请输入 2 到 16 个不同的同义词': ['每組請輸入 2 到 16 個不同的同義詞。', 'Enter 2 to 16 distinct terms per group.', '各グループに異なる同義語を 2～16 個入力してください。'],
+  '无法读写同义词表，请检查文件和访问权限': ['無法讀寫同義詞表，請檢查檔案和存取權限。', 'Can’t read or write synonyms. Check the file and its permissions.', '同義語辞書を読み書きできません。ファイルとアクセス権を確認してください。'],
   '无法访问搜索历史和保存的搜索': ['無法存取搜尋紀錄和已儲存的搜尋。', 'Can’t access your search history and saved searches.', '検索履歴と保存した検索条件にアクセスできません。'],
   '项目已删除，搜索历史清理失败': ['專案已刪除，無法清除搜尋紀錄。', 'Project deleted. Search history couldn’t be cleared.', 'プロジェクトは削除されましたが、検索履歴を消去できませんでした。'],
   '设置已导入，保存的搜索和同义词导入失败': ['設定已匯入，無法匯入已儲存的搜尋和同義詞。', 'Settings imported. Saved searches and synonyms couldn’t be imported.', '設定を読み込みました。保存した検索条件と同義語は読み込めませんでした。'],

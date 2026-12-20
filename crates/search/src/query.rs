@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 查询编译：每个查询项同时产出“圈候选的计划”和“核对原文的正则”。
-use crate::{Counts, NameTerms};
+use crate::{Counts, Dictionary, NameTerms};
 use index::Plan;
 use regex::{Regex, RegexBuilder};
 use regex_syntax::hir::{Class, Hir, HirKind};
@@ -67,6 +67,8 @@ pub struct Query {
     not: Vec<Term>,
     // 全部词都只查文件名时，跳过正文读取。
     only_names: bool,
+    expanded: usize,
+    limited: bool,
 }
 
 const HS: &str = r"[\s--\n]";
@@ -87,15 +89,28 @@ const NEG_NEAR: &str = "排除词不能用 NEAR";
 const DISTANCE: &str = "NEAR 距离须为 1 到 100 的整数";
 
 pub fn parse_with_distance(input: &str, f: Flags, default: usize) -> Result<Query, String> {
+    parse_expanded(input, f, default, &Dictionary::default())
+}
+
+pub fn parse_expanded(
+    input: &str,
+    f: Flags,
+    default: usize,
+    dictionary: &Dictionary,
+) -> Result<Query, String> {
+    let mut expanded = 0;
     if f.regex {
         return Ok(Query {
             must: vec![vec![regex_term(input, f)?]],
             not: vec![],
             only_names: f.name_only,
+            expanded,
+            limited: false,
         });
     }
     let (mut must, mut not): (Vec<Vec<Term>>, Vec<Term>) = (vec![], vec![]);
     let mut join = false;
+    let source = input;
     let mut input = tokens(input).into_iter().peekable();
     while let Some(token) = input.next() {
         if operator(&token) {
@@ -106,8 +121,7 @@ pub fn parse_with_distance(input: &str, f: Flags, default: usize) -> Result<Quer
             join = !must.is_empty();
             continue;
         }
-        let mut t = literal_term(&tok, f)?;
-        if input.peek().is_some_and(operator) {
+        let near = if input.peek().is_some_and(operator) {
             let (op, _, negative) = input.next().unwrap();
             let next = input.next().ok_or(BAD_NEAR)?;
             if neg || negative || next.2 {
@@ -126,26 +140,53 @@ pub fn parse_with_distance(input: &str, f: Flags, default: usize) -> Result<Quer
             if !(1..=100).contains(&max) {
                 return Err(DISTANCE.into());
             }
-            let right = literal_term(&next.0, f)?;
-            let (Matcher::Re { re: left, .. }, Matcher::Re { re: right_re, .. }) =
-                (t.matcher, right.matcher)
-            else {
-                unreachable!()
-            };
-            t.matcher = Matcher::Near {
-                left,
-                right: right_re,
-                max,
-                word: f.word,
-            };
-            t.plan = simplify(Plan::And(vec![t.plan, right.plan]));
-        }
-        if neg {
-            not.push(t)
-        } else if join {
-            must.last_mut().unwrap().push(t)
+            Some((next.0, max))
         } else {
-            must.push(vec![t])
+            None
+        };
+        if neg {
+            not.push(literal_term(&tok, f)?);
+        } else {
+            let left = dictionary.words(&tok);
+            let right = near
+                .as_ref()
+                .map(|(word, max)| (dictionary.words(word), *max));
+            let n = left.len() * right.as_ref().map_or(1, |(words, _)| words.len());
+            if n > 1 {
+                expanded += n;
+            }
+            if expanded > 64 {
+                let mut plain = parse_with_distance(source, f, default)?;
+                plain.limited = true;
+                return Ok(plain);
+            }
+            if !join {
+                must.push(vec![]);
+            }
+            let group = must.last_mut().unwrap();
+            for word in left {
+                if let Some((others, max)) = &right {
+                    for other in others {
+                        let mut t = literal_term(word, f)?;
+                        let r = literal_term(other, f)?;
+                        let (Matcher::Re { re: left, .. }, Matcher::Re { re: right, .. }) =
+                            (t.matcher, r.matcher)
+                        else {
+                            unreachable!()
+                        };
+                        t.matcher = Matcher::Near {
+                            left,
+                            right,
+                            max: *max,
+                            word: f.word,
+                        };
+                        t.plan = simplify(Plan::And(vec![t.plan, r.plan]));
+                        group.push(t);
+                    }
+                } else {
+                    group.push(literal_term(word, f)?);
+                }
+            }
         }
         join = false;
     }
@@ -156,6 +197,8 @@ pub fn parse_with_distance(input: &str, f: Flags, default: usize) -> Result<Quer
         must,
         not,
         only_names: f.name_only,
+        expanded,
+        limited: false,
     })
 }
 
@@ -499,6 +542,8 @@ pub struct Snippet {
 impl Query {
     /// 保留组的顺序与每个词独立编译的选项，统一核对和计分。
     pub fn and(mut self, other: Self) -> Self {
+        self.expanded += other.expanded;
+        self.limited |= other.limited || self.expanded > 64;
         self.only_names &= other.only_names;
         self.must.extend(other.must);
         self.not.extend(other.not);
@@ -507,6 +552,10 @@ impl Query {
 
     pub(crate) fn group_searches_body(&self, i: usize) -> bool {
         self.must[i].iter().any(Term::body)
+    }
+
+    pub fn expansion_limit(&self) -> bool {
+        self.limited
     }
 
     pub fn name_only(&self) -> bool {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 备份只在主进程内解密，界面只能拿到导入摘要。
 mod crypto;
-mod picker;
+pub(crate) mod picker;
 use crate::{
     background::{self, Settings},
     data_dir, models,
@@ -69,7 +69,7 @@ fn home(app: &AppHandle) -> Option<PathBuf> {
     app.path().home_dir().ok()?.canonicalize().ok()
 }
 
-fn on_main<T: Send + 'static>(
+pub(crate) fn on_main<T: Send + 'static>(
     app: &AppHandle,
     run: impl FnOnce(AppHandle) -> Result<T> + Send + 'static,
 ) -> Result<T> {
@@ -112,7 +112,7 @@ impl Backup {
             if library
                 .synonyms
                 .iter()
-                .any(|group| !(2..=16).contains(&group.terms.len()))
+                .any(|group| group.clean_terms().is_err())
             {
                 return Err(INVALID);
             }
@@ -229,7 +229,7 @@ pub(super) async fn export_settings(
         return Err("备份密码至少需要 8 个字符");
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(mut path) = on_main(&app, |_| picker::choose(true))? else {
+        let Some(mut path) = on_main(&app, |_| picker::choose(Some("RabSou.rabsou")))? else {
             return Ok(None);
         };
         if path.extension().is_none() {
@@ -271,7 +271,7 @@ pub(super) async fn export_settings(
 pub(super) async fn select_backup(app: AppHandle) -> Result<bool> {
     tauri::async_runtime::spawn_blocking(move || {
         cancel_backup(app.state());
-        let Some(path) = on_main(&app, |_| picker::choose(false))? else {
+        let Some(path) = on_main(&app, |_| picker::choose(None))? else {
             return Ok(false);
         };
         if !path.is_file() {

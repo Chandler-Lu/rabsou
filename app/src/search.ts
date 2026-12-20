@@ -121,6 +121,7 @@ export function useSearch() {
   const bestScore = ref(0)
   const elapsed = ref<number>()
   const problem = ref('')
+  const limited = ref(false)
   const pending = ref(false)
   const candidates = ref<number>()
   const verified = ref(0)
@@ -236,6 +237,7 @@ export function useSearch() {
     loading = false
     snippets.clear()
     candidates.value = undefined
+    limited.value = false
     verified.value = 0
     sorting.value = false
     pending.value = false
@@ -266,6 +268,7 @@ export function useSearch() {
         await backend.search({ ...spec, ...order.value, queryId }, message => {
           if (sequence !== queryId || !pending.value) return
           if (message.event === 'started') {
+            limited.value = !!message.data.limited
             candidates.value = message.data.candidates
           } else if (message.event === 'batch') {
             verified.value = message.data.verified
@@ -301,6 +304,6 @@ export function useSearch() {
   return {
     interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-    remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+    limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }
 }
