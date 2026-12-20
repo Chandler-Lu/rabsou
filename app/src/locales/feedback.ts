@@ -4,6 +4,9 @@ import { locale } from '../messages'
 // 旧版 IPC 直接返回简体中文提示。仅在显示时按完整消息查找，业务判断仍使用原值。
 type Translation = [traditional: string, english: string, japanese: string]
 const messages: Record<string, Translation> = {
+  'NEAR 两侧各需要一个词或短语': ['NEAR 兩側各需一個關鍵字或片語。', 'Enter one word or phrase on each side of NEAR.', 'NEAR の前後に単語またはフレーズを 1 つずつ入力してください。'],
+  '排除词不能用 NEAR': ['排除的關鍵字無法搭配 NEAR 使用。', 'Excluded terms can’t be used with NEAR.', '除外キーワードには NEAR を使えません。'],
+  'NEAR 距离须为 1 到 100 的整数': ['NEAR 的距離請輸入 1 到 100 的整數。', 'Enter a whole number from 1 to 100 for the NEAR distance.', 'NEAR の距離は 1～100 の整数で指定してください。'],
   '最多保留四层外部搜索条件': ['最多可保留 4 層先前的搜尋條件。', 'You can keep up to four previous searches.', '前の検索条件は 4 件まで保持できます。'],
   '正则表达式有误，请检查括号和转义符': ['正規表示式有誤，請檢查括號和跳脫字元。', 'Invalid regular expression. Check parentheses and escape sequences.', '正規表現に誤りがあります。括弧とエスケープ文字を確認してください。'],
   '表达式可以匹配空内容，请写得更具体': ['此表示式會符合空字串，請縮小比對範圍。', 'This expression matches an empty string. Make it more specific.', '空文字列に一致する正規表現です。条件を絞ってください。'],

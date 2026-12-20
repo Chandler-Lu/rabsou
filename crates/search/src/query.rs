@@ -23,7 +23,16 @@ enum Scope {
 }
 
 enum Matcher {
-    Re { re: Regex, word: bool },
+    Re {
+        re: Regex,
+        word: bool,
+    },
+    Near {
+        left: Regex,
+        right: Regex,
+        word: bool,
+        max: usize,
+    },
 }
 
 struct Term {
@@ -64,6 +73,20 @@ const HS: &str = r"[\s--\n]";
 const MAX_EXACT: usize = 100;
 
 pub fn parse(input: &str, f: Flags) -> Result<Query, String> {
+    parse_with_distance(input, f, 10)
+}
+
+type Token = (String, bool, bool);
+
+fn operator(token: &Token) -> bool {
+    !token.1 && (token.0 == "NEAR" || token.0.starts_with("NEAR/"))
+}
+
+const BAD_NEAR: &str = "NEAR 两侧各需要一个词或短语";
+const NEG_NEAR: &str = "排除词不能用 NEAR";
+const DISTANCE: &str = "NEAR 距离须为 1 到 100 的整数";
+
+pub fn parse_with_distance(input: &str, f: Flags, default: usize) -> Result<Query, String> {
     if f.regex {
         return Ok(Query {
             must: vec![vec![regex_term(input, f)?]],
@@ -73,12 +96,50 @@ pub fn parse(input: &str, f: Flags) -> Result<Query, String> {
     }
     let (mut must, mut not): (Vec<Vec<Term>>, Vec<Term>) = (vec![], vec![]);
     let mut join = false;
-    for (tok, quoted, neg) in tokens(input) {
+    let mut input = tokens(input).into_iter().peekable();
+    while let Some(token) = input.next() {
+        if operator(&token) {
+            return Err(if token.2 { NEG_NEAR } else { BAD_NEAR }.into());
+        }
+        let (tok, quoted, neg) = token;
         if !quoted && !neg && tok == "OR" {
             join = !must.is_empty();
             continue;
         }
-        let t = literal_term(&tok, f)?;
+        let mut t = literal_term(&tok, f)?;
+        if input.peek().is_some_and(operator) {
+            let (op, _, negative) = input.next().unwrap();
+            let next = input.next().ok_or(BAD_NEAR)?;
+            if neg || negative || next.2 {
+                return Err(NEG_NEAR.into());
+            }
+            if operator(&next) || (!next.1 && next.0 == "OR") {
+                return Err(BAD_NEAR.into());
+            }
+            let max = match op.strip_prefix("NEAR/") {
+                None => default,
+                Some(n) if n.bytes().all(|c| c.is_ascii_digit()) => {
+                    n.parse().map_err(|_| DISTANCE)?
+                }
+                _ => return Err(DISTANCE.into()),
+            };
+            if !(1..=100).contains(&max) {
+                return Err(DISTANCE.into());
+            }
+            let right = literal_term(&next.0, f)?;
+            let (Matcher::Re { re: left, .. }, Matcher::Re { re: right_re, .. }) =
+                (t.matcher, right.matcher)
+            else {
+                unreachable!()
+            };
+            t.matcher = Matcher::Near {
+                left,
+                right: right_re,
+                max,
+                word: f.word,
+            };
+            t.plan = simplify(Plan::And(vec![t.plan, right.plan]));
+        }
         if neg {
             not.push(t)
         } else if join {
@@ -348,7 +409,7 @@ impl Matcher {
         if let Self::Re { re, word: false } = self {
             return re.find_iter(t).count();
         }
-        self.ranges(t).count()
+        self.count_until(t, None)
     }
 
     fn ranges<'a>(&'a self, t: &'a str) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
@@ -360,12 +421,51 @@ impl Matcher {
         t: &'a str,
         stop: Option<&'a AtomicBool>,
     ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
-        let Self::Re { re, word } = self;
+        self.iter(t, stop, true)
+    }
+    fn count_until(&self, t: &str, stop: Option<&AtomicBool>) -> usize {
+        self.iter(t, stop, false).count()
+    }
+
+    fn iter<'a>(
+        &'a self,
+        t: &'a str,
+        stop: Option<&'a AtomicBool>,
+        highlight: bool,
+    ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
+        let (re, near) = match self {
+            Self::Re { re, word } => (Some(Self::regular(re, *word, t, stop)), None),
+            Self::Near {
+                left,
+                right,
+                max,
+                word,
+            } => (
+                None,
+                Some(crate::near::find(
+                    t,
+                    Self::regular(left, *word, t, stop),
+                    Self::regular(right, *word, t, stop),
+                    *max,
+                    highlight,
+                    stop,
+                )),
+            ),
+        };
+        re.into_iter().flatten().chain(near.into_iter().flatten())
+    }
+
+    fn regular<'a>(
+        re: &'a Regex,
+        word: bool,
+        t: &'a str,
+        stop: Option<&'a AtomicBool>,
+    ) -> impl Iterator<Item = std::ops::Range<usize>> + 'a {
         let mut at = 0;
         std::iter::from_fn(move || {
             while at < t.len() && !stop.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
                 let m = re.find_at(t, at)?;
-                if !word || self.on_boundary(t, m.start(), m.end()) {
+                if !word || Self::on_boundary(t, m.start(), m.end()) {
                     // 编译时已经拒绝所有可匹配空串的表达式。
                     at = m.end();
                     return Some(m.range());
@@ -375,7 +475,7 @@ impl Matcher {
             None
         })
     }
-    fn on_boundary(&self, t: &str, s: usize, e: usize) -> bool {
+    fn on_boundary(t: &str, s: usize, e: usize) -> bool {
         let w = |c: char| halfwidth(c).is_ascii_alphanumeric() || halfwidth(c) == '_';
         let (a, b) = (t[..s].chars().next_back(), t[e..].chars().next());
         let (f, l) = (t[s..e].chars().next(), t[s..e].chars().next_back());
@@ -565,7 +665,7 @@ impl Query {
         for (group, terms) in self.must.iter().enumerate() {
             for term in terms.iter().filter(|term| term.body()) {
                 let mut index = 0;
-                for hit in term.matcher.ranges(text) {
+                for hit in term.matcher.iter(text, None, false) {
                     while index < chunks.len() && chunks[index].end as usize <= hit.start {
                         index += 1;
                     }
@@ -649,7 +749,7 @@ impl Query {
             .flatten()
             .map(|term| {
                 if term.body() {
-                    term.matcher.matches_until(body, stop).count()
+                    term.matcher.count_until(body, stop)
                 } else {
                     0
                 }

@@ -95,6 +95,12 @@ impl super::SearchSpec {
                 "表达式可以匹配空内容，请写得更具体"
             } else if flags.regex {
                 "正则表达式有误，请检查括号和转义符"
+            } else if reason.contains("NEAR") {
+                match reason.as_str() {
+                    "排除词不能用 NEAR" => "排除词不能用 NEAR",
+                    "NEAR 距离须为 1 到 100 的整数" => "NEAR 距离须为 1 到 100 的整数",
+                    _ => "NEAR 两侧各需要一个词或短语",
+                }
             } else {
                 "请至少输入一个不带排除符的关键词"
             }

@@ -158,6 +158,14 @@ fn stdio_search_read_and_resume_offline() {
             .iter()
             .all(|t| t["annotations"]["readOnlyHint"] == true)
     );
+    assert_eq!(
+        c.data("rabsou_search", json!({"query":"电解液 NEAR/1 复测"}))["total"],
+        1
+    );
+    assert_eq!(
+        c.data("rabsou_search", json!({"query":"电解液 NEAR 条件"}))["total"],
+        0
+    );
     let page = c.data("rabsou_search", json!({"query":"电解液","limit":1}));
     assert_eq!(page["total"], 2);
     assert_eq!(page["nextOffset"], 1);

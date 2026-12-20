@@ -292,6 +292,8 @@ fn search_combines_files_with_shared_bodies_and_filters() {
     };
     assert_eq!(run(&["root", "add", root.to_str().unwrap()])["id"], 1);
     assert_eq!(run(&["index"])["indexed"], 3);
+    assert_eq!(run(&["search", "上海 NEAR/2 set"])["total"], 3);
+    assert_eq!(run(&["search", "上海 NEAR/1 set"])["total"], 0);
     let q = run(&["search", "项目 上海 -草案", "--limit", "1"]);
     assert_eq!(q["total"], 2);
     assert_eq!(q["hits"].as_array().unwrap().len(), 1);

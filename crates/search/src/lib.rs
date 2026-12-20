@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 按文件合并名称与正文命中。相同原文只核对一次，不同副本分别判定。
 mod initials;
+mod near;
 mod pdf;
 pub use pdf::PdfRun;
 mod preview;
@@ -14,7 +15,7 @@ pub use rank::{Rank, SortKey, SortOrder};
 use std::sync::atomic::{AtomicBool, Ordering};
 pub use stream::Progress;
 
-pub use query::{Flags, Query, parse};
+pub use query::{Flags, Query, parse, parse_with_distance};
 pub use store::Input;
 
 use anyhow::{Result, ensure};
