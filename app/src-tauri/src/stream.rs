@@ -481,6 +481,9 @@ impl Session {
         let Some(text_id) = file.text_id else {
             return Ok(None);
         };
+        if !self.engine.has_document(text_id) {
+            return Ok(None);
+        }
         let result = self
             .engine
             .preview(query, text_id, has_hits, request, &active.stop)

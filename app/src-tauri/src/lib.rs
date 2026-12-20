@@ -2,6 +2,8 @@
 //! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
 use search::{Engine, SortOrder};
+mod temporary;
+pub use temporary::{ParseProgress, Temporary};
 mod diagnose;
 pub use diagnose::Diagnosis;
 mod duplicates;
@@ -65,6 +67,8 @@ pub struct SearchSpec {
 #[serde(rename_all = "camelCase")]
 pub struct SearchRequest {
     pub query_id: u64,
+    #[serde(default)]
+    pub adhoc: Option<u64>,
     #[serde(flatten)]
     pub spec: SearchSpec,
     #[serde(flatten)]
@@ -112,6 +116,9 @@ pub struct Session {
 }
 
 impl Session {
+    pub fn temporary_id(&self) -> Option<u64> {
+        self.engine.temporary().then_some(self.status.generation)
+    }
     pub fn build(root: &Path, data: &Path, generation: u64) -> Result<Self, &'static str> {
         indexer::add_root(data, root).map_err(|_| "无法注册文件夹")?;
         let report = indexer::index(data).map_err(|_| "索引未完成")?;

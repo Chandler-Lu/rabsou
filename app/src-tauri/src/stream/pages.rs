@@ -141,6 +141,7 @@ impl Session {
         }
         let hash = file
             .text_id
+            .filter(|_| !self.engine.temporary())
             .map(|id| self.engine.content_hash(id))
             .transpose()
             .map_err(|_| UPDATED)?;

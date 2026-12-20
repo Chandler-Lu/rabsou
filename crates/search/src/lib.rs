@@ -3,6 +3,8 @@
 mod approx;
 pub use approx::Lattice;
 mod initials;
+mod memory;
+pub use memory::Memory;
 mod near;
 mod synonyms;
 pub use synonyms::Dictionary;
@@ -41,7 +43,8 @@ pub struct Hit {
 
 pub struct Engine {
     path: PathBuf,
-    index: Candidates,
+    index: Option<Candidates>,
+    memory: Option<std::sync::Arc<Memory>>,
     lengths: BTreeMap<i64, u32>,
     chars: u64,
     snapshot: Option<std::sync::Mutex<Reader>>,
@@ -67,6 +70,12 @@ pub fn synchronize(dir: &Path) -> Result<usize> {
 }
 
 impl Engine {
+    fn disk_index(&self) -> Result<&Candidates> {
+        self.index
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("临时搜索没有索引"))
+    }
+
     pub fn build<'a>(dir: &Path, inputs: impl IntoIterator<Item = Input<'a>>) -> Result<Self> {
         store::create(dir, inputs)?;
         synchronize(dir)?;
@@ -86,7 +95,8 @@ impl Engine {
         let chars = lengths.values().map(|&len| u64::from(len)).sum();
         Ok(Self {
             path: dir.into(),
-            index,
+            index: Some(index),
+            memory: None,
             lengths,
             chars,
             snapshot: Some(std::sync::Mutex::new(db)),
@@ -113,7 +123,8 @@ impl Engine {
         let groups = query
             .groups()
             .map(|plan| {
-                Ok(plan == index::Plan::All || self.index.ids(&plan)?.binary_search(&id).is_ok())
+                Ok(plan == index::Plan::All
+                    || self.disk_index()?.ids(&plan)?.binary_search(&id).is_ok())
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(query.satisfied(&query.name_hits(name), |i, _| {
@@ -122,7 +133,7 @@ impl Engine {
     }
 
     pub fn candidates(&self, query: &Query) -> Result<Vec<i64>> {
-        self.index.ids(&query.candidates())
+        self.disk_index()?.ids(&query.candidates())
     }
 
     /// 保留仅有原文、没有文件清单的检索入口，编号指向 texts。
@@ -207,7 +218,7 @@ impl Engine {
                 // 全量候选只需确认文件有正文，避免从倒排索引复制全部编号。
                 .map(|plan| match plan {
                     index::Plan::All => Ok(None),
-                    _ => self.index.ids(&plan).map(Some),
+                    _ => self.disk_index()?.ids(&plan).map(Some),
                 })
                 .collect::<Result<Vec<_>>>()?
         };
@@ -293,6 +304,12 @@ impl Engine {
     }
 
     fn read_body(&self, id: i64, local: &mut Option<Reader>) -> Result<String> {
+        if let Some(cache) = &self.memory {
+            return cache
+                .get(id)
+                .ok_or_else(|| anyhow::anyhow!("正文尚未就绪"))?
+                .body_text();
+        }
         ensure!(self.lengths.contains_key(&id), "候选编号不在原文库内");
         // 同一快照只在读库时持锁，解压和正则核对可以并行。
         if let Some(snapshot) = &self.snapshot {

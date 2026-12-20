@@ -251,6 +251,33 @@ impl User {
         Ok(())
     }
 
+    pub fn read_synonyms(dir: &Path) -> Result<Vec<Synonyms>> {
+        let path = dir.join("user.db");
+        if !path.exists() {
+            return Ok(vec![]);
+        }
+        // 无活跃日志时按只读快照打开，禁止 SQLite 为临时搜索建立 WAL 文件。
+        if !dir.join("user.db-wal").exists() {
+            let uri = path
+                .to_string_lossy()
+                .replace('\\', "/")
+                .replace('%', "%25")
+                .replace('?', "%3F")
+                .replace('#', "%23");
+            let sep = if uri.starts_with('/') { "" } else { "/" };
+            return Self(Connection::open_with_flags(
+                format!("file:{sep}{uri}?immutable=1"),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI,
+            )?)
+            .synonyms();
+        }
+        Self(Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )?)
+        .synonyms()
+    }
+
     pub fn synonyms(&self) -> Result<Vec<Synonyms>> {
         let mut stmt = self
             .0

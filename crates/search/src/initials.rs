@@ -54,7 +54,7 @@ impl Engine {
         let candidates = if query.name_only() {
             Vec::new()
         } else {
-            self.index.initial_ids(letters)?
+            self.disk_index()?.initial_ids(letters)?
         };
         let mut local = None;
         let mut scores = BTreeMap::<String, u32>::new();

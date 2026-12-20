@@ -68,6 +68,12 @@ impl Engine {
     }
 
     pub(super) fn preview_document(&self, id: i64) -> Result<CanonicalText> {
+        if let Some(cache) = &self.memory {
+            return cache
+                .get(id)
+                .ok_or_else(|| anyhow::anyhow!("正文尚未就绪"))?
+                .unpack();
+        }
         self.read_preview(id, store::Reader::encoded_document)?
             .decode()
     }

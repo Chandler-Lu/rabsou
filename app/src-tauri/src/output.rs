@@ -126,7 +126,7 @@ pub async fn export_results(
     format: Format,
     on_progress: Channel<Progress>,
 ) -> Result<Option<Output>, &'static str> {
-    let session = app.state::<Desktop>().session()?;
+    let session = app.state::<Desktop>().display_session()?;
     let title = session.export_title(query_id, format)?;
     let (prefix, labels) = labels(background::get_settings(app.state()).locale());
     let ext = if format == Format::Csv { "csv" } else { "xlsx" };

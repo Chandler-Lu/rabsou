@@ -157,11 +157,24 @@ pub struct EncodedDocument {
 }
 
 impl EncodedDocument {
+    pub fn encode(doc: CanonicalText) -> Result<Self> {
+        Ok(Self {
+            body: EncodedBody(zstd::bulk::compress(doc.text.as_bytes(), 1)?),
+            spans: zstd::bulk::compress(&rmp_serde::to_vec(&(doc.spans, doc.sheet_names))?, 1)?,
+            flags: doc.partial.into(),
+        })
+    }
+    pub fn body_text(&self) -> Result<String> {
+        decode(&self.body.0)
+    }
     pub fn decode(self) -> Result<CanonicalText> {
+        self.unpack()
+    }
+    pub fn unpack(&self) -> Result<CanonicalText> {
         let (spans, sheet_names) =
             rmp_serde::from_read(zstd::Decoder::new(self.spans.as_slice())?)?;
         Ok(CanonicalText {
-            text: self.body.decode()?,
+            text: self.body_text()?,
             spans,
             sheet_names,
             partial: self.flags & 1 != 0,

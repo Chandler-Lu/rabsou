@@ -28,6 +28,9 @@ impl Engine {
         cancelled: &AtomicBool,
         mut emit: impl FnMut(Progress) -> bool,
     ) -> Result<Vec<Hit>> {
+        if let Some(memory) = &self.memory {
+            return memory.stream(query, files, cancelled, emit);
+        }
         let jobs = self.jobs(query, files, cancelled)?;
         let candidates = jobs.iter().map(|j| j.files.len()).sum();
         let stopped = || cancelled.load(Ordering::Relaxed);

@@ -400,7 +400,7 @@ pub(super) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
             .background;
         if background && window.hide().is_ok() {
             api.prevent_close();
-            if let Ok(session) = window.state::<super::Desktop>().session() {
+            if let Ok(session) = window.state::<super::Desktop>().display_session() {
                 std::thread::spawn(move || session.release_pages());
             }
         }

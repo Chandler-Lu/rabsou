@@ -51,7 +51,10 @@ fn store(
     name: Option<&str>,
     generation: Option<u64>,
 ) -> Result<Record> {
-    let current = app.state::<Desktop>().session()?;
+    let current = app.state::<Desktop>().display_session()?;
+    if current.status.project_id.is_none() {
+        return Err("请先选择项目");
+    }
     if generation.is_some_and(|g| current.status.generation != g) {
         return Err("查询已更新，请重新搜索");
     }

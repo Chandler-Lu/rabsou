@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adhoc;
 mod answers;
 mod background;
 mod backup;
@@ -20,6 +21,8 @@ use std::{
 use tauri::{Manager, State, ipc::Channel};
 
 struct Desktop {
+    temporary: Mutex<Option<rabsou::Temporary>>,
+    paused: Mutex<(bool, bool)>,
     start: Instant,
     ready: OnceLock<u64>,
     wake: Mutex<Option<Instant>>,
@@ -193,6 +196,7 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
             };
             let state = app.state::<Desktop>();
             *state.controller.lock().unwrap() = monitor.take_sender();
+            let _ = state.pause(None, None);
             if let Some(channel) = state.updates.lock().unwrap().as_ref() {
                 let _ = channel.send(Update::Paused(false));
             }
@@ -367,12 +371,12 @@ fn control(state: &Desktop, command: indexer::Control) -> Result<(), &'static st
 
 #[tauri::command]
 fn pause_index(state: State<'_, Desktop>) -> Result<(), &'static str> {
-    control(&state, indexer::Control::Pause(true))
+    state.pause(Some(true), None)
 }
 
 #[tauri::command]
 fn resume_index(state: State<'_, Desktop>) -> Result<(), &'static str> {
-    control(&state, indexer::Control::Pause(false))
+    state.pause(Some(false), None)
 }
 
 #[tauri::command]
@@ -472,7 +476,10 @@ async fn search(
     req: SearchRequest,
     on_event: Channel<SearchEvent>,
 ) -> Result<(), &'static str> {
-    let session = state.session()?;
+    let session = state.display_session()?;
+    if req.adhoc != session.temporary_id() {
+        return Err("查询已更新，请重新搜索");
+    }
     let distance = background::get_settings(app.state()).search.near_default;
     tauri::async_runtime::spawn_blocking(move || {
         let mut dictionary = search::Dictionary::default();
@@ -483,7 +490,12 @@ async fn search(
             .chain(std::iter::once(&req.spec))
             .any(|layer| layer.synonyms && !layer.regex)
         {
-            let groups = history::db(&app)?.synonyms().map_err(|_| history::FAILED)?;
+            let groups = if req.adhoc.is_some() {
+                store::user::User::read_synonyms(&data_dir(&app)?)
+            } else {
+                history::db(&app)?.synonyms()
+            }
+            .map_err(|_| history::FAILED)?;
             dictionary = search::Dictionary::new(
                 groups
                     .iter()
@@ -518,7 +530,7 @@ async fn duplicate_groups(
 
 #[tauri::command]
 fn cancel_search(state: State<'_, Desktop>, query_id: u64) {
-    if let Ok(session) = state.session() {
+    if let Ok(session) = state.display_session() {
         session.cancel(query_id);
     }
 }
@@ -529,7 +541,7 @@ async fn snippets(
     query_id: u64,
     file_ids: Vec<i64>,
 ) -> Result<Vec<Snippet>, &'static str> {
-    let session = state.session()?;
+    let session = state.display_session()?;
     tauri::async_runtime::spawn_blocking(move || session.snippets(query_id, &file_ids))
         .await
         .map_err(|_| "读取摘要失败")?
@@ -544,7 +556,7 @@ async fn preview(
     hit_index: Option<usize>,
     direction: Option<search::Direction>,
 ) -> Result<Option<search::Preview>, &'static str> {
-    let session = state.session()?;
+    let session = state.display_session()?;
     tauri::async_runtime::spawn_blocking(move || {
         session.preview(
             query_id,
@@ -570,7 +582,7 @@ async fn page_image(
     webview: tauri::Webview,
     on_count: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<tauri::ipc::Response, &'static str> {
-    let session = state.session()?;
+    let session = state.display_session()?;
     tauri::async_runtime::spawn_blocking(move || {
         let data = session.page_image(query_id, file_id, page, scale)?;
         if let Some(channel) = on_count {
@@ -590,7 +602,7 @@ async fn page_marks(
     page: u32,
     scale: Option<f32>,
 ) -> Result<Vec<rabsou::PageMark>, &'static str> {
-    let session = state.session()?;
+    let session = state.display_session()?;
     tauri::async_runtime::spawn_blocking(move || {
         session.page_marks(query_id, file_id, page, scale.unwrap_or(2.0))
     })
@@ -605,7 +617,7 @@ async fn sort_results(
     query_id: u64,
     order: search::SortOrder,
 ) -> Result<Vec<i64>, &'static str> {
-    let session = state.session()?;
+    let session = state.display_session()?;
     if generation != session.status.generation {
         return Err("文件夹已更新，请重新搜索");
     }
@@ -620,7 +632,7 @@ fn reveal_file(
     generation: u64,
     file_id: i64,
 ) -> Result<(), &'static str> {
-    let session = state.session()?;
+    let session = state.display_session()?;
     if generation != session.status.generation {
         return Err("文件夹已切换，请重新搜索");
     }
@@ -652,7 +664,7 @@ fn reveal_file(
 
 #[tauri::command]
 fn open_file(state: State<'_, Desktop>, generation: u64, file_id: i64) -> Result<(), &'static str> {
-    let session = state.session()?;
+    let session = state.display_session()?;
     if generation != session.status.generation {
         return Err("文件夹已切换，请重新搜索");
     }
@@ -698,6 +710,8 @@ fn main() -> std::process::ExitCode {
         .manage(output::Transfer::default())
         .manage(diagnosis::Reports::default())
         .manage(Desktop {
+            temporary: Default::default(),
+            paused: Default::default(),
             start,
             ready: OnceLock::new(),
             wake: Mutex::default(),
@@ -710,6 +724,8 @@ fn main() -> std::process::ExitCode {
         .setup(background::setup)
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            adhoc::adhoc_open,
+            adhoc::adhoc_close,
             output::export_results,
             output::cancel_export,
             duplicate_groups,

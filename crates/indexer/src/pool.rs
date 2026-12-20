@@ -4,7 +4,7 @@ use std::{
     io,
     path::PathBuf,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -56,13 +56,22 @@ impl Pool {
         paths: &[PathBuf],
         accept: impl Fn(Outcome) -> io::Result<()> + Sync,
     ) -> io::Result<()> {
+        self.run_cancellable(paths, &AtomicBool::new(false), accept)
+    }
+
+    pub fn run_cancellable(
+        &self,
+        paths: &[PathBuf],
+        stop: &AtomicBool,
+        accept: impl Fn(Outcome) -> io::Result<()> + Sync,
+    ) -> io::Result<()> {
         let next = AtomicUsize::new(0);
         thread::scope(|scope| {
             let mut handles = Vec::new();
             for _ in 0..self.slots.clamp(1, 4).min(paths.len()) {
                 handles.push(scope.spawn(|| {
                     let mut child = None;
-                    loop {
+                    while !stop.load(Ordering::Relaxed) {
                         let id = next.fetch_add(1, Ordering::Relaxed);
                         let Some(path) = paths.get(id) else {
                             break;
@@ -73,7 +82,10 @@ impl Pool {
                             if child.is_none() {
                                 child = Some(Process::start("--parser")?);
                             }
-                            let result = self.exchange(child.as_mut().unwrap(), path);
+                            let result = self.exchange(child.as_mut().unwrap(), path, stop);
+                            if stop.load(Ordering::Relaxed) {
+                                return Ok(());
+                            }
                             if matches!(result, Err(Failure::Timeout | Failure::Crashed)) {
                                 child = None;
                                 if attempts < 2 {
@@ -102,6 +114,7 @@ impl Pool {
         &self,
         child: &mut Process,
         request: &I,
+        stop: &AtomicBool,
     ) -> Result<O, Failure> {
         let mut input = child.0.stdin.take().unwrap();
         let mut output = child.0.stdout.take().unwrap();
@@ -115,7 +128,7 @@ impl Pool {
             });
             loop {
                 let remaining = self.timeout.saturating_sub(start.elapsed());
-                if remaining.is_zero() {
+                if stop.load(Ordering::Relaxed) || remaining.is_zero() {
                     let _ = child.0.kill();
                     return Err(Failure::Timeout);
                 }
@@ -151,7 +164,7 @@ impl PageRenderer {
             if self.0.is_none() {
                 self.0 = Some(Process::start("--parser").map_err(|_| Failure::Io)?);
             }
-            let result = pool.exchange(self.0.as_mut().unwrap(), request);
+            let result = pool.exchange(self.0.as_mut().unwrap(), request, &AtomicBool::new(false));
             if matches!(result, Err(Failure::Crashed | Failure::Timeout)) {
                 self.0 = None;
                 if attempt == 0 {

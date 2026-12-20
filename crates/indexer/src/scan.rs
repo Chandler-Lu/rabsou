@@ -134,7 +134,7 @@ fn inventory(
     root: &Root,
     boundaries: &BTreeSet<PathBuf>,
     data: &Path,
-    files: &mut Vec<(Kind, FileMeta)>,
+    mut visit: impl FnMut(Kind, FileMeta),
 ) -> Result<()> {
     ensure!(online(root), "目录暂时不可读");
     let base = root.path().unwrap();
@@ -145,7 +145,6 @@ fn inventory(
         .map(|s| Pattern::new(&s.nfc().collect::<String>()))
         .collect::<Result<Vec<_>, _>>()?;
     let mut stack = vec![base.clone()];
-    files.clear();
     while let Some(dir) = stack.pop() {
         for entry in fs::read_dir(dir)? {
             let entry = entry?;
@@ -189,12 +188,85 @@ fn inventory(
             } else if kind.is_file()
                 && let Some(parser) = Kind::for_path(&path)
             {
-                files.push((parser, metadata(root, &path)?));
+                visit(parser, metadata(root, &path)?);
             }
         }
     }
     ensure!(online(root), "目录已离线");
     Ok(())
+}
+
+/// 临时会话只保留最新两万条，编号按解析顺序递增，便于命中后按编号查找。
+pub fn temporary_files(path: &Path, data: &Path) -> Result<(Vec<crate::FileRecord>, usize)> {
+    let location = crate::roots::location(data, path)?;
+    let root = Root {
+        id: 1,
+        volume_id: 1,
+        uid: location.uid,
+        kind: location.kind,
+        label: String::new(),
+        mount: Some(location.mount.into()),
+        relative: location.relative,
+        excludes: vec![],
+    };
+    let mut recent = BTreeMap::new();
+    let mut skipped = 0;
+    inventory(
+        &root,
+        &BTreeSet::new(),
+        &data.canonicalize()?,
+        |kind, meta| {
+            recent.insert((meta.mtime, meta.relative), (kind, meta.size));
+            if recent.len() > 20_000 {
+                recent.pop_first();
+                skipped += 1;
+            }
+        },
+    )?;
+    let mut items: Vec<_> = recent.into_iter().collect();
+    items.sort_by_key(|(_, (kind, size))| {
+        (
+            match kind {
+                Kind::Plain => 0,
+                Kind::Pdf => 2,
+                Kind::Image => 3,
+                _ => 1,
+            },
+            *size,
+        )
+    });
+    let base = root.path().unwrap();
+    let external =
+        (root.kind != store::catalog::VolumeKind::Internal).then(|| std::sync::Arc::new(root));
+    let files = items
+        .into_iter()
+        .enumerate()
+        .map(|(i, ((mtime, relative), (_, size)))| {
+            let id = i as i64 + 1;
+            let path = base.join(&relative);
+            let name = path.file_name().unwrap().to_string_lossy().nfc().collect();
+            let ext = path
+                .extension()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase();
+            crate::FileRecord {
+                id,
+                root: 1,
+                relative,
+                name,
+                ext,
+                path,
+                external: external.clone(),
+                size: size as u64,
+                mtime: mtime as u64,
+                text_id: Some(id),
+                failure: None,
+                partial: false,
+            }
+        })
+        .collect();
+    Ok((files, skipped))
 }
 
 fn fingerprint(path: &Path) -> Result<Hash> {
@@ -371,7 +443,10 @@ impl Scanner {
             if external {
                 self.checked.insert(root.id, now);
             }
-            let Ok(()) = inventory(root, &boundaries[&root.id], data, &mut files) else {
+            files.clear();
+            let Ok(()) = inventory(root, &boundaries[&root.id], data, |parser, meta| {
+                files.push((parser, meta))
+            }) else {
                 offline.insert(root.id);
                 continue;
             };

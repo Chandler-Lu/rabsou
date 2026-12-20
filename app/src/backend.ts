@@ -134,7 +134,9 @@ export type SearchSpec = {
   nameOnly: boolean
 }
 
-export type SearchRequest = SortOrder & SearchSpec & { queryId: number }
+export type SearchRequest = SortOrder & SearchSpec & { queryId: number, adhoc?: number }
+export type Temporary = { session: number, files: number, skipped: number, status: Status }
+export type ParseProgress = { processed: number, failed: number, unrecognized: number, limited: boolean, finished: boolean }
 
 export type Snippet = { fileId: number, text: string, marks: [number, number][] }
 
@@ -179,6 +181,12 @@ function core() {
 }
 
 export const backend = {
+  adhocOpen(path: string, receive: (data: ParseProgress) => void) {
+    const onEvent = new (core().Channel)<ParseProgress>()
+    onEvent.onmessage = receive
+    return core().invoke<Temporary>('adhoc_open', { path, onEvent })
+  },
+  adhocClose: (session: number) => core().invoke<void>('adhoc_close', { session }),
   openProjectPage: (url: string) => core().invoke<void>('open_project_page', { url }),
   checkUpdate: () => core().invoke<ReleaseCheck>('check_update'),
   openModelPage: () => core().invoke<void>('open_model_page'),
