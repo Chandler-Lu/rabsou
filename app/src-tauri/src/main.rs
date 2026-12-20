@@ -6,6 +6,7 @@ mod background;
 mod backup;
 mod history;
 mod models;
+mod output;
 mod pages;
 mod privacy;
 use rabsou::{SearchEvent, SearchRequest, Session, Snippet, Status};
@@ -678,6 +679,7 @@ fn main() -> std::process::ExitCode {
         .manage(egress::Confirmations::default())
         .manage(models::Transfer::default())
         .manage(backup::Pending::default())
+        .manage(output::Transfer::default())
         .manage(Desktop {
             start,
             ready: OnceLock::new(),
@@ -691,6 +693,8 @@ fn main() -> std::process::ExitCode {
         .setup(background::setup)
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            output::export_results,
+            output::cancel_export,
             history::synonyms_list,
             history::synonyms_save,
             history::synonyms_import,

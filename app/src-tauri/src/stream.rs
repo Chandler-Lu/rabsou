@@ -61,11 +61,13 @@ pub(super) struct Active {
     pub(super) abbreviation: OnceLock<(String, indexer::FileFilter)>,
     // 只能读取该查询已经返回的文件，值表示正文是否命中。
     sent: Mutex<HashMap<i64, bool>>,
+    pub(super) spec: OnceLock<super::SearchSpec>,
+    pub(super) order: Mutex<search::SortOrder>,
     pub(super) hits: OnceLock<Vec<search::Hit>>,
 }
 
 impl Active {
-    fn cancelled(&self) -> bool {
+    pub(super) fn cancelled(&self) -> bool {
         self.stop.load(Ordering::Relaxed)
     }
 }
@@ -311,6 +313,8 @@ impl Session {
             self.cancel(req.query_id);
             return;
         }
+        current.spec.get_or_init(|| req.spec.clone());
+        *current.order.lock().unwrap() = req.order;
         let hits = current
             .hits
             .get_or_init(|| rows.into_iter().map(|(_, hit)| hit).collect());

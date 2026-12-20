@@ -221,6 +221,12 @@ export const backend = {
     core().invoke<{ missing: number, restart: boolean }>('import_settings', { includeProjects }),
   cancelBackup: () => core().invoke<void>('cancel_backup'),
   systemLanguage: (language: Locale) => core().invoke<void>('set_system_language', { language }),
+  exportResults(queryId: number, format: 'csv' | 'xlsx', progress: (p: { done: number, total: number }) => void) {
+    const onProgress = new (core().Channel)<{ done: number, total: number }>()
+    onProgress.onmessage = progress
+    return core().invoke<{ path: string, rows: number } | null>('export_results', { queryId, format, onProgress })
+  },
+  cancelExport: () => core().invoke<void>('cancel_export'),
   synonymsList: () => core().invoke<SynonymGroup[]>('synonyms_list'),
   synonymsSave: (groups: SynonymGroup[]) => core().invoke<SynonymGroup[]>('synonyms_save', { groups }),
   synonymsImport: () => core().invoke<number | null>('synonyms_import'),

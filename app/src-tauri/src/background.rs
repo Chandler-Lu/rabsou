@@ -170,7 +170,7 @@ fn read(dir: &Path) -> Settings {
 }
 
 impl Settings {
-    fn locale(&self) -> Language {
+    pub(super) fn locale(&self) -> Language {
         match self.language {
             Language::System => self.system_language,
             other => other,

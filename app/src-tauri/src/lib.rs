@@ -2,6 +2,7 @@
 //! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
 use search::{Engine, SortOrder};
+mod export;
 mod retrieval;
 mod stream;
 pub use retrieval::{Retrieval, RetrievalQuery};
@@ -283,6 +284,7 @@ impl Session {
         let current = self.current(query_id)?;
         let hits = current.hits.get().ok_or("搜索尚未完成")?;
         let rows = indexer::sort_hits(&self.files, hits, order).map_err(|_| "文件清单已更新")?;
+        *current.order.lock().unwrap() = order;
         Ok(rows.into_iter().map(|(_, hit)| hit.id).collect())
     }
 }
@@ -540,6 +542,39 @@ mod tests {
         req.query_id = 3;
         session.search(&req).unwrap();
         assert!(preview(&session, 3, 1).unwrap().is_none());
+    }
+
+    #[test]
+    fn export_observes_current_order_and_cancellation() {
+        use indexer::export::{Format, ZH};
+        let session = fixture();
+        session.search(&request(1)).unwrap();
+        session
+            .reorder(
+                1,
+                SortOrder {
+                    sort: search::SortKey::Mtime,
+                    desc: false,
+                },
+            )
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.csv");
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        let export = || {
+            session.export(1, &path, Format::Csv, &ZH, &stop, |done, total| {
+                assert_eq!((done, total), (2, 2))
+            })
+        };
+        assert_eq!(export().unwrap(), 2);
+        let data = std::fs::read_to_string(&path).unwrap();
+        assert!(data.lines().nth(1).unwrap().contains("0.pdf"));
+        assert!(data.lines().nth(2).unwrap().contains("1.pdf"));
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(export().is_err());
+        assert_eq!(data, std::fs::read_to_string(&path).unwrap());
+        session.cancel(1);
+        assert!(session.export_title(1, Format::Csv).is_err());
     }
 
     #[test]

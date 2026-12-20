@@ -2469,6 +2469,8 @@ dependencies = [
  "notify",
  "ocr",
  "percent-encoding",
+ "rayon",
+ "rust_xlsxwriter",
  "search",
  "semantic",
  "serde",
@@ -4556,6 +4558,16 @@ dependencies = [
  "hashlink",
  "libsqlite3-sys",
  "smallvec",
+]
+
+[[package]]
+name = "rust_xlsxwriter"
+version = "0.106.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aaa3476bc9f6fa85789163b4f7ee65b25c984aa1d5f5db19a48371c8fa72174f"
+dependencies = [
+ "tempfile",
+ "zip",
 ]
 
 [[package]]

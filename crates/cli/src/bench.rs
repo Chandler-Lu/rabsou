@@ -67,9 +67,49 @@ fn measure(root: &Path, parent: Option<&Path>) -> Result<Value> {
             "分布计数不一致"
         );
         let facets_us = start.elapsed().as_micros();
+        let mut exports = serde_json::Map::new();
+        if label == "regex" {
+            use indexer::export::{Export, Format, Row, ZH};
+            let rows: Vec<_> = sorted
+                .iter()
+                .map(|(file, hit)| Row {
+                    file,
+                    hit: *hit,
+                    offline: file.offline(),
+                    approx: false,
+                })
+                .collect();
+            let job = Export {
+                rows: &rows,
+                project: "测试",
+                text,
+                spec: "{}",
+                labels: &ZH,
+            };
+            for (ext, format) in [("csv", Format::Csv), ("xlsx", Format::Xlsx)] {
+                if format == Format::Xlsx && rows.len() > 1_048_575 {
+                    continue;
+                }
+                let start = Instant::now();
+                job.write(
+                    &data.join(format!("bench.{ext}")),
+                    format,
+                    |row| {
+                        Ok(if row.hit.count > 0 {
+                            engine.snippet(&query, row.file.text_id.unwrap())?.text
+                        } else {
+                            query.name_snippet(&row.file.name).text
+                        })
+                    },
+                    || false,
+                    |_| {},
+                )?;
+                exports.insert(ext.into(), json!(start.elapsed().as_millis()));
+            }
+        }
         queries.push(
             json!({"case":label,"candidates":candidates,"matches":sorted.len(),
-            "first_us":first,"total_us":total_us,"facets_us":facets_us}),
+            "first_us":first,"total_us":total_us,"facets_us":facets_us,"export_ms":exports}),
         );
     }
     let bytes: u64 = files.iter().map(|f| f.size).sum();
@@ -98,6 +138,9 @@ pub fn run(root: &Path, data: Option<&Path>, json: bool) -> ExitCode {
             report["open_us"]
         );
         for row in report["queries"].as_array().unwrap() {
+            if let Some(csv) = row["export_ms"]["csv"].as_u64() {
+                println!("导出毫秒 CSV={csv} XLSX={}", row["export_ms"]["xlsx"]);
+            }
             let first = row["first_us"]
                 .as_u64()
                 .map_or_else(|| "无命中".to_owned(), |n| n.to_string());

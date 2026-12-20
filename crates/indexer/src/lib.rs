@@ -11,6 +11,7 @@ pub mod migration;
 mod roots;
 mod volumes;
 pub use roots::{add_root, document_path, list_roots, remove_root, save_project, update_excludes};
+pub mod export;
 pub mod facets;
 mod folder;
 pub use folder::{
