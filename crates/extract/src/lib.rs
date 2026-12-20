@@ -231,10 +231,9 @@ impl Kind {
     }
 
     pub fn version(self) -> u32 {
-        if matches!(
-            self,
-            Self::Pdf | Self::Office | Self::Legacy | Self::Archive
-        ) {
+        if self == Self::Archive {
+            3
+        } else if matches!(self, Self::Pdf | Self::Office | Self::Legacy) {
             2
         } else {
             1

@@ -149,6 +149,8 @@ struct Stamp {
 
 #[derive(Default, Serialize, Deserialize)]
 struct Snapshot {
+    #[serde(default)]
+    hashes: BTreeMap<i64, [u8; 32]>,
     excludes: Vec<String>,
     formats: Formats,
     versions: Vec<u32>,
@@ -321,6 +323,9 @@ impl Walk<'_, '_> {
                 && self.old.entries.get(&child) == Some(&stamp)
             {
                 self.batch.keep_member(child, file.ctime)?;
+                if let Some(hash) = self.old.hashes.get(&child) {
+                    self.next.hashes.insert(child, *hash);
+                }
                 self.report.reused += 1;
                 self.next.entries.insert(child, stamp);
                 continue;
@@ -374,7 +379,17 @@ impl Walk<'_, '_> {
                 self.chain.pop();
                 child
             } else {
-                self.document(&file, id, reply, kind, &stamp.parser)?
+                let digest = match &reply {
+                    Ok(Reply::Document(hash, doc)) if doc.document.text.trim().is_empty() => {
+                        Some(*hash)
+                    }
+                    _ => None,
+                };
+                let child = self.document(&file, id, reply, kind, &stamp.parser)?;
+                if let Some(hash) = digest {
+                    self.next.hashes.insert(child, hash);
+                }
+                child
             };
             self.next.entries.insert(child, stamp);
         }

@@ -9,6 +9,7 @@ use std::{
 use store::Reader;
 
 pub struct FileRecord {
+    pub member: Option<Box<crate::Member>>,
     pub id: i64,
     pub root: i64,
     pub relative: String,
@@ -24,11 +25,17 @@ pub struct FileRecord {
 }
 
 impl FileRecord {
+    pub fn disk_path(&self) -> &Path {
+        self.member
+            .as_ref()
+            .map_or(self.path.as_path(), |m| &m.outer_path)
+    }
+
     /// 显示大量命中时使用卷快照，打开原文件和渲染页面时另行核对当前卷。
     pub fn offline(&self) -> bool {
         self.external
             .as_ref()
-            .map_or_else(|| !self.path.is_file(), |root| root.mount.is_none())
+            .map_or_else(|| !self.disk_path().is_file(), |root| root.mount.is_none())
     }
     pub fn available(&self) -> bool {
         self.external
@@ -43,7 +50,9 @@ pub fn files(db: &Reader) -> Result<Vec<FileRecord>> {
         .into_iter()
         .map(|r| (r.id, std::sync::Arc::new(r)))
         .collect();
-    db.files()?
+    let stored = db.files()?;
+    let mut members = crate::member::resolve(db, &stored, &roots)?;
+    stored
         .into_iter()
         .map(|file| {
             let root = roots
@@ -66,6 +75,7 @@ pub fn files(db: &Reader) -> Result<Vec<FileRecord>> {
                 None
             };
             Ok(FileRecord {
+                member: members.remove(&file.id),
                 id: file.id,
                 root: file.meta.root,
                 relative: file.meta.relative,

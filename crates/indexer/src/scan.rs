@@ -223,6 +223,7 @@ pub fn temporary_with_formats(
 ) -> Result<(Vec<crate::FileRecord>, usize)> {
     let location = crate::roots::location(data, path)?;
     let root = Root {
+        archives: false,
         id: 1,
         volume_id: 1,
         uid: location.uid,
@@ -276,6 +277,7 @@ pub fn temporary_with_formats(
                 .to_string_lossy()
                 .to_ascii_lowercase();
             crate::FileRecord {
+                member: None,
                 id,
                 root: 1,
                 relative,
@@ -443,7 +445,6 @@ impl Scanner {
         let mut stats_changed = false;
         self.unknown.retain(|id, _| boundaries.contains_key(id));
         let mut offline = BTreeSet::new();
-        let archive_roots = db.archive_roots()?;
         let mut archives = Vec::new();
         let mut reclassified = Vec::new();
         let ocr_disabled = db.ocr_disabled()?;
@@ -551,7 +552,7 @@ impl Scanner {
                 let previous_id = previous.as_ref().map(|r| r.id);
                 let was_archive = previous.as_ref().and_then(|row| row.archive);
                 if kind == Kind::Archive {
-                    let enabled = archive_roots.contains(&root.id);
+                    let enabled = root.archives;
                     if unchanged
                         && was_archive == Some(enabled)
                         && !retry

@@ -21,6 +21,7 @@ fn main() -> Result<()> {
         .map(|id| {
             let name = format!("=合成{id},\"样本\".txt");
             FileRecord {
+                member: None,
                 id,
                 root: 1,
                 path: PathBuf::from("synthetic").join(&name),

@@ -239,7 +239,34 @@ impl Session {
         if let Some(counts) = distribution {
             counts.add(file);
         }
+        let container = file.member.as_ref().map(|m| crate::Container {
+            file_id: m.outer_id,
+            name: m
+                .outer_path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            dir: m
+                .outer_path
+                .parent()
+                .unwrap_or(Path::new(""))
+                .to_string_lossy()
+                .into_owned(),
+        });
+        let member_dir = file
+            .member
+            .as_ref()
+            .and_then(|m| {
+                m.chain
+                    .join("/")
+                    .rsplit_once('/')
+                    .map(|(dir, _)| dir.to_owned())
+            })
+            .unwrap_or_default();
         Some(Hit {
+            container,
+            member_dir,
             approx,
             pinyin: false,
             file_id: file.id,

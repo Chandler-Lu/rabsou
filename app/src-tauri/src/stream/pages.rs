@@ -70,7 +70,7 @@ fn check_file(file: &FileRecord) -> Result<(), &'static str> {
     if !file.available() {
         return Err(OFFLINE);
     }
-    let meta = file.path.symlink_metadata().map_err(|_| OFFLINE)?;
+    let meta = file.disk_path().symlink_metadata().map_err(|_| OFFLINE)?;
     if !meta.is_file() {
         return Err(OFFLINE);
     }
@@ -80,7 +80,11 @@ fn check_file(file: &FileRecord) -> Result<(), &'static str> {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64;
-    if file.size != meta.len() || file.mtime != modified {
+    let (size, mtime) = file
+        .member
+        .as_ref()
+        .map_or((file.size, file.mtime), |m| (m.size, m.mtime));
+    if size != meta.len() || mtime != modified {
         return Err(UPDATED);
     }
     Ok(())
@@ -151,8 +155,15 @@ impl Session {
             .map(|id| self.engine.content_hash(id))
             .transpose()
             .map_err(|_| UPDATED)?;
-        let page = renderer
-            .render_as(
+        let page = if let Some(member) = &file.member {
+            member.render(
+                hash.or(member.hash).ok_or(UPDATED)?,
+                kind == indexer::Kind::Image,
+                key.page,
+                key.scale,
+            )
+        } else {
+            renderer.render_as(
                 &PageRequest {
                     picture: matches!(kind, indexer::Kind::Office | indexer::Kind::Legacy)
                         .then_some(key.page),
@@ -164,11 +175,12 @@ impl Session {
                 },
                 kind,
             )
-            .map_err(|e| match e {
-                indexer::Failure::Io => UPDATED,
-                indexer::Failure::Password => "文件已加密，无法显示页面",
-                _ => "无法渲染页面",
-            })?;
+        }
+        .map_err(|e| match e {
+            indexer::Failure::Io => UPDATED,
+            indexer::Failure::Password => "文件已加密，无法显示页面",
+            _ => "无法渲染页面",
+        })?;
         check_file(file)?;
         let page = Arc::new(page);
         if valid() {

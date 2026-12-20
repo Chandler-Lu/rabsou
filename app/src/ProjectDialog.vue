@@ -18,6 +18,7 @@ const name = ref('')
 const paths = ref('')
 const folder = ref<Folder>()
 const rules = ref('')
+const archives = ref(false)
 const busy = ref(false)
 const message = ref('')
 const titles = computed<Record<Page, string>>(() => ({
@@ -59,6 +60,7 @@ function go(next: Page, root?: Folder) {
   }
   if (root) {
     folder.value = root
+    archives.value = root.archives ?? false
     rules.value = root.excludes.join('\n')
   }
   page.value = next
@@ -134,7 +136,7 @@ async function save() {
   if (page.value === 'folder' && folder.value) {
     busy.value = true
     try {
-      await backend.exclude(folder.value.id, rules.value.split('\n').map(line => line.trim()).filter(Boolean))
+      await backend.exclude(folder.value.id, rules.value.split('\n').map(line => line.trim()).filter(Boolean), archives.value)
       go('list')
     } catch (error) {
       message.value = typeof error === 'string' ? error : t.saveFailed
@@ -266,6 +268,8 @@ defineExpose({ show })
           </div>
           <textarea id="rules" v-model="rules" rows="4" :placeholder="t.rulesExample" spellcheck="false" />
           <p>{{ t.rulesHint }}</p>
+          <label class="archive-toggle"><input type="checkbox" v-model="archives" aria-describedby="archive-hint" />{{ t.archives }}</label>
+          <p id="archive-hint">{{ t.archiveHint }}</p>
         </template>
       </div>
       <p v-if="validation || message" role="alert">{{ validation || feedback(message) }}</p>

@@ -6,6 +6,28 @@ use rusqlite::{OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Reader {
+    pub fn member_hashes(&self, outer: i64) -> Result<BTreeMap<i64, [u8; 32]>> {
+        #[derive(serde::Deserialize)]
+        struct State {
+            #[serde(default)]
+            hashes: BTreeMap<i64, [u8; 32]>,
+        }
+        let state: Option<String> = self
+            .0
+            .query_row(
+                "SELECT value FROM meta WHERE key='archive:'||?1",
+                [outer],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(state
+            .filter(|s| !s.is_empty())
+            .map(|s| serde_json::from_str::<State>(&s))
+            .transpose()?
+            .map(|v| v.hashes)
+            .unwrap_or_default())
+    }
+
     pub fn archive_roots(&self) -> Result<BTreeSet<i64>> {
         if crate::schema_version(&self.0)? == 1 {
             return Ok(BTreeSet::new());

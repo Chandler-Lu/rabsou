@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import { folderText, searchText as t, type Language, type Locale } from './messages'
 
 export type Folder = {
+  archives?: boolean
   images?: number, scans?: number
   kind?: 'internal' | 'removable' | 'network'
   id: number, label: string, path: string, excludes: string[], shared: boolean, offline: boolean
@@ -85,7 +86,11 @@ export type Status = {
   failed: [number, string][]
 }
 
+export type Container = { fileId: number, name: string, dir: string }
+
 export type Hit = {
+  container: Container | null
+  memberDir: string
   previewExt?: string
   approx?: boolean
   pinyin?: boolean
@@ -279,13 +284,13 @@ export const backend = {
   ready: () => core().invoke<number>('input_ready'),
   choose: (prompt = folderText.add) => core().invoke<string[]>('choose_folders', { prompt }),
   changeProject: (edit: ProjectEdit) => core().invoke<void>('change_project', { edit }),
-  exclude: (id: number, excludes: string[]) => core().invoke<void>('update_root', { id, excludes }),
+  exclude: (id: number, excludes: string[], archives: boolean) => core().invoke<void>('update_root', { id, excludes, archives }),
   monitor(receive: Channel<Update>['onmessage']) {
     const onEvent = new (core().Channel)<Update>()
     onEvent.onmessage = receive
     return core().invoke<void>('index_status', { onEvent })
   },
-  open: (fileId: number, generation: number) => core().invoke<void>('open_file', { fileId, generation }),
+  open: (fileId: number, generation: number) => core().invoke<boolean>('open_file', { fileId, generation }),
   reveal: (fileId: number, generation: number) => core().invoke<void>('reveal_file', { fileId, generation }),
   preview: (queryId: number, fileId: number, request: PreviewRequest) =>
     core().invoke<Preview | null>('preview', { queryId, fileId, ...request }),

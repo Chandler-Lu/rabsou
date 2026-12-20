@@ -38,6 +38,7 @@ impl VolumeKind {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Root {
+    pub archives: bool,
     pub id: i64,
     pub uid: String,
     pub volume_id: i64,
@@ -105,14 +106,27 @@ pub(crate) fn register_in(
 }
 
 pub fn set_excludes(dir: &Path, id: i64, patterns: &[String]) -> Result<()> {
-    let db = connect(&dir.join("main.db"), false)?;
+    set_options(dir, id, patterns, None)
+}
+
+pub fn set_options(dir: &Path, id: i64, patterns: &[String], archives: Option<bool>) -> Result<()> {
+    let mut db = connect(&dir.join("main.db"), false)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     ensure!(
-        db.execute(
-            "UPDATE roots SET excludes=?1 WHERE id=?2",
-            params![serde_json::to_string(patterns)?, id]
+        tx.execute(
+            "UPDATE roots SET excludes=?1,archives=coalesce(?3,archives) WHERE id=?2",
+            params![serde_json::to_string(patterns)?, id, archives]
         )? == 1,
         "找不到文件夹"
     );
+    if archives == Some(false) {
+        tx.execute(
+            "DELETE FROM files WHERE root_id=?1 AND container_id IS NOT NULL",
+            [id],
+        )?;
+        tx.execute("UPDATE meta SET value='' WHERE key IN (SELECT 'archive:'||id FROM files WHERE root_id=?1)",[id])?;
+    }
+    tx.commit()?;
     Ok(())
 }
 
@@ -138,6 +152,7 @@ pub struct FileMeta {
 }
 
 pub struct StoredFile {
+    pub container_id: Option<i64>,
     pub name: String,
     pub ext: String,
     pub id: i64,
@@ -262,6 +277,7 @@ impl Reader {
     }
 
     pub fn roots(&self) -> Result<Vec<Root>> {
+        let archives = self.archive_roots()?;
         let mut stmt = self.0.prepare(
             "SELECT r.id,v.uid,v.mount_path,r.rel_path,r.excludes,v.kind,v.label,v.id FROM roots r
              JOIN volumes v ON r.volume_id=v.id ORDER BY r.id",
@@ -270,6 +286,7 @@ impl Reader {
         let mut result = Vec::new();
         while let Some(row) = rows.next()? {
             result.push(Root {
+                archives: archives.contains(&row.get(0)?),
                 id: row.get(0)?,
                 uid: row.get(1)?,
                 volume_id: row.get(7)?,
@@ -289,13 +306,19 @@ impl Reader {
     }
 
     pub fn files(&self) -> Result<Vec<StoredFile>> {
-        let mut stmt = self.0.prepare(
+        let parent = if crate::schema_version(&self.0)? == 1 {
+            "NULL"
+        } else {
+            "f.container_id"
+        };
+        let mut stmt = self.0.prepare(&format!(
             "SELECT f.id,f.root_id,f.rel_path,f.size,f.mtime,f.ctime,f.text_id,
-                    t.parser_version,f.status,f.reason,f.attempts,f.name,f.ext
-             FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.id",
-        )?;
+                    t.parser_version,f.status,f.reason,f.attempts,f.name,f.ext,{parent}
+             FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.id"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok(StoredFile {
+                container_id: r.get(13)?,
                 id: r.get(0)?,
                 meta: FileMeta {
                     root: r.get(1)?,
@@ -348,12 +371,13 @@ impl Batch<'_> {
         };
         Ok(self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM roots r JOIN volumes v ON v.id=r.volume_id
-            WHERE r.id=?1 AND v.uid=?2 AND r.rel_path=?3 AND r.excludes=?4)",
+            WHERE r.id=?1 AND v.uid=?2 AND r.rel_path=?3 AND r.excludes=?4 AND r.archives=?5)",
             params![
                 id,
                 root.uid,
                 root.relative,
-                serde_json::to_string(&root.excludes)?
+                serde_json::to_string(&root.excludes)?,
+                root.archives
             ],
             |r| r.get(0),
         )?)

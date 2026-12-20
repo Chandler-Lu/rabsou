@@ -150,6 +150,7 @@ defineExpose({ jump })
         <svg viewBox="0 0 24 24"><path v-if="copied" d="m4 12 5 5L20 6"/><path v-else d="M8 8h12v13H8ZM4 16H3V3h12v1"/></svg>
       </button>
     </div>
+    <div v-if="hit.container" class="member-notice">{{ t.memberNotice }}</div>
     <div class="preview-tools">
       <div v-if="picture != null || location?.kind === 'embedded' || ['pdf','png','jpg','jpeg','bmp','webp','tif','tiff'].includes(previewExt)" class="view-mode">
         <button :aria-pressed="!original" @click="original = false; picture = undefined; nextTick(center)">{{ t.text }}</button>

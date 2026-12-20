@@ -118,6 +118,7 @@ export const folderText = {
   add: 'Add folders', cancel: 'Cancel', title: 'Folders to index', edit: 'Manage folder', done: 'Done',
   confirmHint: 'Remove this folder from the current project only. Your files and indexes used by other projects will be kept.',
   rules: 'Exclusions, one per line', rulesExample: 'Drafts/**\n*.tmp.pdf',
+  archives: 'Search inside ZIP and 7z archives', archiveHint: 'Indexing takes longer. Turning this off removes archive entries from search results for this folder.',
   rulesHint: 'Enter file names or relative paths. Use * within one level and ** across levels.',
   remove: 'Remove folder', confirm: 'Remove', save: 'Save', unindexed: 'Files not indexed', parseFailed: 'Processing failed', close: 'Close',
   offline: (n: number) => 'Can’t access ' + count(n, 'folder') + '. You can still search the last saved index.',
@@ -126,6 +127,7 @@ export const folderText = {
 }
 
 export const previewText = {
+  memberNotice: 'This file is in an archive. Opening it extracts a read-only copy.', copyOpened: 'Read-only copy opened. Changes will not be saved to the archive.',
   embedded: (n: number) => 'Text in image ' + n,
   text: 'Text', pdf: 'Page', picture: 'Image', pageView: 'Page preview', uncertain: 'OCR may contain errors',
   uncertainPages: (p: number[]) => 'Possible OCR errors · ' + pages(p), previousPage: 'Previous page', nextPage: 'Next page',

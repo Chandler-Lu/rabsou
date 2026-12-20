@@ -209,7 +209,7 @@ async function open(index: number) {
   selected.value = index
   notice.value = ''
   try {
-    await backend.open(hit.fileId, status.value.generation)
+    if (await backend.open(hit.fileId, status.value.generation)) notice.value = pt.copyOpened
   } catch (error) {
     notice.value = typeof error === 'string' ? error : t.openFailed
   }
@@ -408,7 +408,9 @@ onUnmounted(() => {
                 <span v-else-if="hit.nameHit">{{ t.nameHit }}</span>
               </div>
               <span class="snippet" v-if="hit.count && snippets.has(hit.fileId)"><SnippetText :item="snippets.get(hit.fileId)!" /></span>
-              <div class="location"><span :title="hit.dir">{{ hit.dir }}</span>
+              <div class="location">
+                <svg v-if="hit.container" class="archive-icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M2 3h16v4H2zM3.5 7v10h13V7M8 10h4"/></svg>
+                <span :title="hit.dir">{{ hit.container ? [hit.container.name, ...hit.memberDir.split('/')].filter(Boolean).join(' › ') : hit.dir }}</span>
                 <span class="compact-meta">{{ sizeLabel(hit.size) }} · {{ date.format(hit.mtime) }}</span>
               </div>
             </div>

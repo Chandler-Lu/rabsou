@@ -160,6 +160,7 @@ export const folderText = {
   confirmHint: '仅从当前项目中移除。其他项目使用的索引和原文件都会保留。',
   rules: '排除规则，每行一条',
   rulesExample: '草稿/**\n*.tmp.pdf',
+  archives: '搜索压缩包内的文件（ZIP、7z）', archiveHint: '开启后索引时间会增加。关闭后会移除此文件夹的包内搜索结果。',
   rulesHint: '可填写文件名或相对路径。* 匹配一层，** 匹配多层。',
   remove: '移除文件夹',
   confirm: '确认移除',
@@ -175,6 +176,7 @@ export const folderText = {
 }
 
 export const previewText = {
+  memberNotice: '此文件位于压缩包内，打开时会解压一份只读副本。', copyOpened: '已打开只读副本，修改不会写回压缩包。',
   embedded: (n: number) => '图片中的文字 ' + n,
   text: '文本', pdf: '原页', picture: '原图', pageView: '原页预览', uncertain: '识别结果可能不准',
   uncertainPages: (pages: number[]) => '第 ' + pages.map(i => i + 1).join('、') + ' 页识别结果可能不准', previousPage: '上一页', nextPage: '下一页',

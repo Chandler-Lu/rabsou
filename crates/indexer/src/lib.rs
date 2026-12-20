@@ -14,9 +14,13 @@ pub type Pages = Vec<Vec<text::OcrLine>>;
 pub mod migration;
 mod roots;
 mod volumes;
-pub use roots::{add_root, document_path, list_roots, remove_root, save_project, update_excludes};
+pub use roots::{
+    add_root, document_path, list_roots, remove_root, save_project, update_excludes, update_root,
+};
 pub mod export;
 pub mod facets;
+mod member;
+pub use member::Member;
 mod folder;
 pub use folder::{
     FileFilter, FileRecord, FolderScope, build_folder, files, find_file, search_files, sort_hits,
@@ -182,6 +186,7 @@ enum ParseRequest {
     Render(PageRequest, bool),
     Inspect(PageRequest),
     Archive(archive::Job),
+    Member(member::Request),
 }
 
 fn checked_file(request: &PageRequest) -> Result<std::fs::File, Failure> {
@@ -246,6 +251,10 @@ fn parser() -> io::Result<()> {
         let (path, target) = match ipc::receive(&mut input)? {
             ParseRequest::Inspect(request) => {
                 ipc::send(&mut output, &inspect(&request))?;
+                continue;
+            }
+            ParseRequest::Member(job) => {
+                job.respond(&mut output)?;
                 continue;
             }
             ParseRequest::Archive(job) => {

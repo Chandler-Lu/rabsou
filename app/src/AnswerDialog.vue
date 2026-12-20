@@ -6,7 +6,7 @@ import { backend, type Answer, type NaturalPlan, type Status } from './backend'
 import { applyPlan, citations, localDay, questionPlan } from './answers'
 import { compileFilters, type Filters } from './filters'
 import { sourceLabel } from './preview'
-import { answerText as t } from './messages'
+import { answerText as t, previewText } from './messages'
 
 const props = defineProps<{ status: Status, queryId?: number, pending: boolean, matched: boolean }>()
 const emit = defineEmits<{ settings: [] }>()
@@ -140,7 +140,7 @@ function show(value: string, filters: Filters) {
   void run()
 }
 async function openFile() {
-  try { await backend.open(reference.value!.fileId, generation) }
+  try { if (await backend.open(reference.value!.fileId, generation)) message.value = previewText.copyOpened }
   catch (e) { message.value = typeof e === 'string' ? e : t.failed }
 }
 defineExpose({ show, forget })

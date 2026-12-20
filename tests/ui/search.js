@@ -1889,3 +1889,40 @@ window.checkTemporary = async () => {
     return { isolated: correct, writes: saved, closed: true }
   } finally { core.invoke = original }
 }
+
+// 使用独立页面，检查包内路径、只读提示和文件夹开关。
+window.checkArchiveMembers = async () => {
+  const core = window.__TAURI__.core
+  const invoke = core.invoke
+  const first = rows[0]
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  let saved
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'open_file') return true
+    if (cmd === 'update_root') { saved = args; return }
+    return invoke(cmd, args)
+  }
+  try {
+    rows[0] = { ...first, container: { fileId: 202, name: '合同.zip', dir: '资料' }, memberDir: '附件/交付' }
+    const input = el('.searchbox input')
+    input.value = '预算'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    for (let n = 0; n < 200 && !el('.archive-icon'); n++) await pause(25)
+    if (!el('.location').textContent.includes('合同.zip › 附件 › 交付')) throw Error('包内路径显示错误')
+    if (!el('.member-notice')?.textContent.includes('只读副本')) throw Error('缺少只读说明')
+    await click('.preview-head button')
+    if (!document.body.innerText.includes('修改不会写回压缩包')) throw Error('缺少打开提示')
+    await click('.folder')
+    await click('.project-menu .manage')
+    await click('.project-entry')
+    if (el('.archive-toggle input').checked) throw Error('压缩包默认开启')
+    await click('.archive-toggle input')
+    await click('.project-actions .primary')
+    if (!saved?.archives || saved.id !== 1 || saved.excludes.length) throw Error('开关保存错误')
+    return { path: true, readonly: true, defaultOff: true, saved: true }
+  } finally {
+    rows[0] = first
+    core.invoke = invoke
+  }
+}

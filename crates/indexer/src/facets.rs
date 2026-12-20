@@ -273,6 +273,7 @@ mod tests {
     fn buckets_match_filters_and_folder_boundaries() {
         let files: Vec<_> = (0..10000)
             .map(|i| FileRecord {
+                member: None,
                 id: i,
                 root: i % 3 + 1,
                 name: "x".into(),

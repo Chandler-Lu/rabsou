@@ -461,10 +461,11 @@ async fn update_root(
     app: tauri::AppHandle,
     id: i64,
     excludes: Vec<String>,
+    archives: Option<bool>,
 ) -> Result<(), &'static str> {
     let data = data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        indexer::update_excludes(&data, id, &excludes)
+        indexer::update_root(&data, id, &excludes, archives)
             .map_err(|_| "排除规则无效，请填写相对路径或通配符")
     })
     .await
@@ -665,12 +666,21 @@ fn reveal_file(
 }
 
 #[tauri::command]
-fn open_file(state: State<'_, Desktop>, generation: u64, file_id: i64) -> Result<(), &'static str> {
+async fn open_file(
+    state: State<'_, Desktop>,
+    generation: u64,
+    file_id: i64,
+) -> Result<bool, &'static str> {
     let session = state.display_session()?;
     if generation != session.status.generation {
         return Err("文件夹已切换，请重新搜索");
     }
-    let path = session.file(file_id).ok_or("原文件已离线或已移动")?;
+    let worker = session.clone();
+    let (path, temporary) = tauri::async_runtime::spawn_blocking(move || {
+        worker.open_path(file_id, &std::env::temp_dir())
+    })
+    .await
+    .map_err(|_| "无法打开原文件")??;
     #[cfg(target_os = "macos")]
     {
         use objc2_app_kit::NSWorkspace;
@@ -689,7 +699,7 @@ fn open_file(state: State<'_, Desktop>, generation: u64, file_id: i64) -> Result
                 .status()
                 .ok()
                 .filter(|s| s.success())
-                .map(|_| ())
+                .map(|_| temporary)
                 .ok_or("无法在文本编辑器中打开原文件");
         }
         if original.is_none() {
@@ -697,11 +707,31 @@ fn open_file(state: State<'_, Desktop>, generation: u64, file_id: i64) -> Result
         }
         let url = NSURL::from_file_path(path).ok_or("文件路径无效")?;
         if NSWorkspace::sharedWorkspace().openURL(&url) {
-            return Ok(());
+            return Ok(temporary);
         }
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = path;
+    #[cfg(target_os = "windows")]
+    {
+        let original = indexer::Kind::for_path(&path);
+        let program = if original == Some(indexer::Kind::Plain)
+            || session.formats.for_path(&path) == Some(indexer::Kind::Plain)
+        {
+            "notepad.exe"
+        } else if original.is_some() {
+            "explorer.exe"
+        } else {
+            return Err("自定义扩展名请在文件夹中选择打开方式");
+        };
+        if std::process::Command::new(program)
+            .arg(path)
+            .spawn()
+            .is_ok()
+        {
+            return Ok(temporary);
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let _ = (path, temporary);
     Err("无法打开原文件，请检查默认打开方式")
 }
 
@@ -710,6 +740,7 @@ fn main() -> std::process::ExitCode {
     if let Some(code) = indexer::run_child() {
         return code;
     }
+    rabsou::cleanup_copies(&std::env::temp_dir());
     tauri::Builder::default()
         .manage(answers::Active::default())
         .manage(egress::Confirmations::default())
@@ -818,6 +849,7 @@ fn main() -> std::process::ExitCode {
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 background::shutdown(app);
+                rabsou::cleanup_copies(&std::env::temp_dir());
                 app.state::<Desktop>().current.lock().unwrap().take();
             }
         });

@@ -183,7 +183,7 @@ test('普通搜索、仅文件名、已有匹配或复杂表达式不提供跨�
   await vi.advanceTimersByTimeAsync(150)
   expect(state.crossLine.value).toEqual({ ordered: '(?s)项目.*项目', either: '' })
   state.hits.value = [{
-    fileId: 1, name: '项目.txt', dir: '', ext: 'txt', offline: false,
+    fileId: 1, name: '项目.txt', dir: '', container: null, memberDir: '', ext: 'txt', offline: false,
     score: 1, nameHit: false, size: 40, mtime: 0, count: 1,
   }]
   expect(state.crossLine.value).toBeUndefined()
@@ -198,7 +198,7 @@ test('到达的批次只追加，完成和切换排序时按文件编号保持�
   const [req, send] = request.mock.calls[0]
   expect(req).toMatchObject({ sort: 'score', desc: true })
   const row = (fileId: number) => ({
-    fileId, name: '报告.txt', ext: 'txt', dir: '', size: 100, mtime: 0, count: 0,
+    fileId, name: '报告.txt', ext: 'txt', dir: '', container: null, memberDir: '', size: 100, mtime: 0, count: 0,
     nameHit: true, score: 0, offline: false,
   })
   send({ event: 'batch', data: { hits: [row(7), row(9)], verified: 2 } })
@@ -229,7 +229,7 @@ test('排序失败保留原结果，过期排序不会覆盖新查询', async ()
   state.query.value = '测试'
   await vi.advanceTimersByTimeAsync(150)
   const send = request.mock.calls[0][1]
-  const hit = { fileId: 5, name: '测试.md', ext: 'md', dir: '', size: 4, mtime: 0, count: 1, nameHit: true, offline: false, score: 0 }
+  const hit = { fileId: 5, name: '测试.md', ext: 'md', dir: '', container: null, memberDir: '', size: 4, mtime: 0, count: 1, nameHit: true, offline: false, score: 0 }
   send({ event: 'batch', data: { hits: [hit], verified: 1 } })
   send({ event: 'done', data: { total: 1, order: [5], scores: [3], elapsedMs: 2 } })
   await state.reorder({ sort: 'type', desc: true })
@@ -432,7 +432,7 @@ test('同项目刷新不清除回退提示，主动修改筛选条件仍让旧�
 function abbreviationSearch(text = 'dsth', count = 1) {
   const state = setup()
   const local = vi.spyOn(backend, 'search').mockImplementation(async (_, send) => {
-    const hit = { fileId: 1, name: '示例.txt', dir: '', ext: 'txt', size: 10, mtime: 0, count, nameHit: true, offline: false, score: 0 }
+    const hit = { fileId: 1, name: '示例.txt', dir: '', container: null, memberDir: '', ext: 'txt', size: 10, mtime: 0, count, nameHit: true, offline: false, score: 0 }
     send({ event: 'batch', data: { hits: [hit], verified: 1 } })
     send({ event: 'done', data: { total: 1, order: [1], scores: [1], elapsedMs: 2 } })
   })
@@ -577,7 +577,7 @@ test('近似结果追加在精确结果之后，保留精确分数和历史条�
     state.query.value = 'battery'
     await vi.advanceTimersByTimeAsync(150)
     const send = request.mock.calls[0][1]
-    const row = { fileId: 3, name: 'battery.txt', ext: 'txt', dir: '', size: 9, mtime: 0, count: 1, nameHit: true, offline: false, score: 0 }
+    const row = { fileId: 3, name: 'battery.txt', ext: 'txt', dir: '', container: null, memberDir: '', size: 9, mtime: 0, count: 1, nameHit: true, offline: false, score: 0 }
     send({ event: 'batch', data: { hits: [row], verified: 1 } })
     send({ event: 'done', data: { total: 1, order: [3], scores: [2], elapsedMs: 1 } })
     send({ event: 'approx', data: { hits: [{ ...row, approx: true, fileId: 1 }] } })

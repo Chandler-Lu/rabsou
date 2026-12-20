@@ -100,6 +100,16 @@ pub(super) fn validate_excludes(patterns: &[String]) -> Result<()> {
     Ok(())
 }
 
+pub fn update_root(
+    data: &Path,
+    id: i64,
+    patterns: &[String],
+    archives: Option<bool>,
+) -> Result<()> {
+    validate_excludes(patterns)?;
+    catalog::set_options(data, id, patterns, archives)
+}
+
 pub fn update_excludes(data: &Path, id: i64, patterns: &[String]) -> Result<()> {
     validate_excludes(patterns)?;
     catalog::set_excludes(data, id, patterns)

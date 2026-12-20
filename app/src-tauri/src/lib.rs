@@ -2,6 +2,8 @@
 //! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
 use search::{Engine, SortOrder};
+mod members;
+pub use members::cleanup_copies;
 mod temporary;
 pub use temporary::{ParseProgress, Temporary};
 mod diagnose;
@@ -34,6 +36,7 @@ pub struct Status {
 
 #[derive(Clone, Serialize)]
 pub struct Folder {
+    pub archives: bool,
     pub images: usize,
     pub scans: usize,
     pub id: i64,
@@ -77,7 +80,17 @@ pub struct SearchRequest {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct Container {
+    pub file_id: i64,
+    pub name: String,
+    pub dir: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Hit {
+    pub container: Option<Container>,
+    pub member_dir: String,
     pub approx: bool,
     pub pinyin: bool,
     pub file_id: i64,
@@ -154,6 +167,7 @@ impl Session {
                 .to_owned();
             let (images, scans) = deferred.get(&root.id).copied().unwrap_or_default();
             roots.push(Folder {
+                archives: root.archives,
                 images,
                 scans,
                 id: root.id,
@@ -185,6 +199,9 @@ impl Session {
         for file in &files {
             match (file.text_id, file.failure) {
                 (Some(_), None) => {}
+                (None, None)
+                    if file.member.is_some()
+                        || formats.for_path(&file.path) == Some(indexer::Kind::Archive) => {}
                 (None, Some(reason)) => failed.push((file.id, reason)),
                 _ => return Err("索引记录不完整，请重试"),
             }
@@ -294,9 +311,9 @@ impl Session {
         if self.offline(record) || !record.available() {
             return None;
         }
-        let path = &record.path;
+        let path = record.disk_path();
         if path.symlink_metadata().ok()?.is_file() && self.formats.for_path(path).is_some() {
-            Some(path.clone())
+            Some(path.to_owned())
         } else {
             None
         }
@@ -332,6 +349,7 @@ mod tests {
                 std::fs::write(&path, b"").unwrap();
             }
             files.push(FileRecord {
+                member: None,
                 external: None,
                 id: i as i64 + 1,
                 root: 1,

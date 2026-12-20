@@ -47,6 +47,7 @@ impl Temporary {
         let cache = Arc::new(search::Memory::default());
         let stop = Arc::new(AtomicBool::new(false));
         let folder = Folder {
+            archives: false,
             id: 1,
             images,
             scans: 0,

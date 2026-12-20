@@ -115,6 +115,7 @@ export const folderText = {
   add: 'フォルダーを追加', cancel: 'キャンセル', title: '登録フォルダー', edit: 'フォルダーを管理', done: '完了',
   confirmHint: '現在のプロジェクトからのみ取り除きます。元のファイルと他のプロジェクトが使っているインデックスは残ります。',
   rules: '除外ルール（1 行に 1 つ）', rulesExample: '下書き/**\n*.tmp.pdf',
+  archives: '圧縮ファイル内を検索（ZIP、7z）', archiveHint: 'インデックス作成に時間がかかります。オフにするとこのフォルダの圧縮ファイル内の検索結果が削除されます。',
   rulesHint: 'ファイル名または相対パスを入力してください。* は 1 階層、** は複数の階層に一致します。',
   remove: 'フォルダーを取り除く', confirm: '取り除く', save: '保存', unindexed: 'インデックス未登録のファイル', parseFailed: '解析失敗', close: '閉じる',
   offline: (n: number) => n + ' 件のフォルダーにアクセスできません。前回保存した内容は引き続き検索できます。',
@@ -123,6 +124,7 @@ export const folderText = {
 }
 
 export const previewText = {
+  memberNotice: '圧縮ファイル内の項目です。開くと読み取り専用のコピーが展開されます。', copyOpened: '読み取り専用のコピーを開きました。変更は圧縮ファイルに反映されません。',
   embedded: (n: number) => '画像内の文字 ' + n,
   text: 'テキスト', pdf: 'ページ', picture: '元の画像', pageView: 'ページプレビュー', uncertain: '文字認識に誤りがある可能性があります',
   uncertainPages: (p: number[]) => pages(p) + 'の文字認識に誤りがある可能性があります', previousPage: '前のページ', nextPage: '次のページ',

@@ -40,6 +40,7 @@
 .preview button:hover:enabled { background: var(--soft); }
 .preview button:disabled { opacity: .4; }
 .preview button svg { width: 17px; }
+.member-notice { margin: 5px 16px 8px; padding: 7px 10px; border-radius: 5px; background: var(--soft); color: var(--green); font-size: 12px; line-height: 1.5; }
 .preview-tools { flex-wrap: wrap; font-size: 12px; color: var(--muted); gap: 4px 7px; padding: 0 16px 9px 17px; border-bottom: 1px solid var(--line); min-height: 37px; }
 .preview-tools > span { flex-basis: 42px; }
 .preview-tools > span:empty { display: none; }
