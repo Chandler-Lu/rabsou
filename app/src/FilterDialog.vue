@@ -88,10 +88,6 @@ defineExpose({ show })
         </button>
       </div>
       <div class="filter-fields">
-        <label class="hide-similar">
-          <input v-model="draft.hideSimilar" type="checkbox" />
-          <span>{{ t.hideSimilar }}<small>{{ t.similarHint }}</small></span>
-        </label>
         <fieldset>
           <legend>{{ t.folders }} <small>{{ t.all }}</small></legend>
           <div class="root-choices">
@@ -134,7 +130,7 @@ defineExpose({ show })
       </div>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="filter-actions">
-        <button type="button" @click="draft = emptyFilters()">{{ t.reset }}</button>
+        <button type="button" @click="draft = { ...emptyFilters(), hideSimilar: draft.hideSimilar }">{{ t.reset }}</button>
         <button type="button" @click="dialog?.close()">{{ t.cancel }}</button>
         <button class="primary" :disabled="!!error">{{ t.apply }}</button>
       </div>

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch, type Ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, shallowRef, watch, type Ref } from 'vue'
 import { backend, searchPreferences, type HistoryRecord, type ParseProgress, type Status, type Temporary } from './backend'
 import { emptyFilters } from './filters'
 import { toolsText as t, folderText } from './messages'
@@ -13,9 +13,7 @@ export function useWorkspace(search: ReturnType<typeof useSearch>, input: Ref<HT
   const { query, options, status, within, layerCounts, filters, adhoc, restore, hits, pending, approximating } = search
   const library = ref<InstanceType<typeof SearchLibrary>>()
   const tools = ref<InstanceType<typeof SearchDialog>>()
-  const wide = ref(typeof window !== 'undefined' && window.innerWidth > 1100)
-  const manual = ref<boolean>()
-  const expanded = computed(() => manual.value ?? (wide.value && searchPreferences.facets))
+  const expanded = ref(searchPreferences.facets)
   const temporary = shallowRef<Temporary>()
   const parsing = shallowRef<ParseProgress>()
   const reading = ref(false)
@@ -104,11 +102,9 @@ export function useWorkspace(search: ReturnType<typeof useSearch>, input: Ref<HT
     if (!data.folder) tools.value?.check(data.path)
     else if (!document.querySelector('dialog[open]')) void enter(data.path)
   }
-  function resize() { wide.value = window.innerWidth > 1100 }
-  watch(() => searchPreferences.facets, () => { manual.value = undefined })
-  onMounted(() => { window.addEventListener('resize', resize); window.addEventListener('rabsou-drop',drop) })
+  watch(() => searchPreferences.facets, value => { expanded.value = value })
+  onMounted(() => window.addEventListener('rabsou-drop', drop))
   onUnmounted(() => {
-    window.removeEventListener('resize',resize)
     window.removeEventListener('rabsou-drop',drop)
     if (temporary.value) void backend.adhocClose(temporary.value.session)
   })
@@ -125,7 +121,7 @@ export function useWorkspace(search: ReturnType<typeof useSearch>, input: Ref<HT
   }
   function refine() { if (!approximating.value) search.narrow(); focus() }
   function pop(index?: number) { search.back(index); focus() }
-  function toggle() { manual.value = !expanded.value }
+  function toggleFacets() { expanded.value = !expanded.value }
   function output() {
     if (!pending.value && !approximating.value && hits.value.length) tools.value?.show('export')
   }
@@ -138,10 +134,10 @@ export function useWorkspace(search: ReturnType<typeof useSearch>, input: Ref<HT
     else if (key === 'f') refine()
     else if (key === 'backspace') pop()
     else if (key === 'e') output()
-    else if (key === 'd') toggle()
+    else if (key === 'd') toggleFacets()
     else return false
     return true
   }
   return { library, tools, expanded, temporary, parsing, reading, dragging, enter, exit, replay, publish,
-    changeOption, layerLabel, refine, pop, toggle, output, handleShortcut: shortcut }
+    changeOption, layerLabel, refine, pop, toggleFacets, output, handleShortcut: shortcut }
 }

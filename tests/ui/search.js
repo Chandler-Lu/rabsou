@@ -180,17 +180,48 @@ window.checkFilters = async () => {
     clipped: [...chips].filter(chip => chip.scrollWidth > chip.clientWidth).length }
 }
 
-window.checkHideSimilar = async () => {
-  const dialog = document.querySelector('.filters')
-  document.querySelector('.filter-toggle').click()
+window.checkColumns = async () => {
+  const before = requests
+  const el = selector => document.querySelector(selector)
+  if (el('.summary .breakdown, .summary .toggle-preview')) throw Error('旧的分栏入口仍存在')
+  const trigger = el('.column-toggle')
+  trigger.click()
   await nextFrame()
-  const checkbox = dialog.querySelector('.hide-similar input')
+  const [left, right] = document.querySelectorAll('#column-options input')
+  const check = (facets, preview) => {
+    if (left.checked !== facets || !!el('.facets') !== facets ||
+        right.checked !== preview || !!el('.preview') !== preview) throw Error('分栏状态不一致')
+    const list = el('.workspace > .scroll').getBoundingClientRect()
+    if (facets && el('.facets').getBoundingClientRect().right > list.left + 1) throw Error('分布栏遮挡列表')
+    if (preview && el('.preview').getBoundingClientRect().right > innerWidth + 1) throw Error('预览栏超出窗口')
+  }
+  check(true, true)
+  left.click()
+  await nextFrame()
+  check(false, true)
+  right.click()
+  await nextFrame()
+  check(false, false)
+  left.click()
+  await nextFrame()
+  check(true, false)
+  right.click()
+  await nextFrame()
+  check(true, true)
+  right.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await nextFrame()
+  if (trigger.getAttribute('aria-expanded') !== 'false' || document.activeElement !== trigger || requests !== before) throw Error('分栏交互错误')
+  return { combinations: 4, searches: requests - before }
+}
+
+window.checkHideSimilar = async () => {
+  if (document.querySelector('.filters .hide-similar, .facets .dupes')) throw Error('残留旧的去重入口')
+  const checkbox = document.querySelector('.facets .hide-similar input')
   if (checkbox.checked) throw Error('默认应显示全部结果')
   checkbox.click()
-  dialog.querySelector('.filter-actions .primary').click()
   await pause(350)
   const chip = document.querySelector('[aria-label="移除筛选 隐藏重复"]')
-  if (!chip || !hideSimilar) throw Error('未应用隐藏重复')
+  if (!chip || !hideSimilar || !document.querySelector('.facets .hide-similar input').checked) throw Error('未应用隐藏重复')
   chip.click()
   await pause(350)
   if (hideSimilar || document.querySelectorAll('.applied span').length !== 4) throw Error('移除隐藏重复时影响其他条件')
@@ -401,10 +432,13 @@ window.checkPreview = async () => {
     el('.preview-head button:nth-of-type(2)').click()
     await frames()
     if (opened !== 1 || revealed !== 1) throw Error('文件操作未发送')
-    el('.toggle-preview').click()
+    el('.column-toggle').click()
+    await frames()
+    el('#column-options label:last-child input').click()
     await frames()
     if (el('.reader')) throw Error('预览未收起')
-    el('.toggle-preview').click()
+    el('#column-options label:last-child input').click()
+    el('.column-toggle').click()
     await frames()
     assertFocus(1)
     const bar = el('.splitter')
@@ -1884,7 +1918,7 @@ window.checkSearchTools = async () => {
     await click('.applied button')
     await pause(280)
     if (last.within.length || names() !== first || field.value !== '预算') throw Error('退回外层条件失败')
-    if (!el('.facets')) await click('.summary .breakdown')
+    if (!el('.facets')) throw Error('默认未显示分布栏')
     await click('.facets summary')
     await click('.facets details button')
     await pause(270)

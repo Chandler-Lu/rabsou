@@ -254,7 +254,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
-  searchSettings: '搜尋', history: '保留搜尋紀錄', clearHistory: '清除搜尋紀錄', clearConfirm: '要清除搜尋紀錄嗎？已儲存的搜尋會保留。', distance: 'NEAR 預設距離', facets: '顯示搜尋結果分布',
+  searchSettings: '搜尋', history: '保留搜尋紀錄', clearHistory: '清除搜尋紀錄', clearConfirm: '要清除搜尋紀錄嗎？已儲存的搜尋會保留。', distance: 'NEAR 預設距離', facets: '預設顯示分布欄',
   language: '介面語言', system: '依系統設定',
   allowUpdates: '允許手動檢查更新',
   backup: '設定備份', import: '匯入設定', export: '匯出設定',
@@ -366,6 +366,7 @@ export const duplicatesText = {
 }
 
 export const toolsText = {
+  columns: '分欄', facetColumn: '分布欄', previewColumn: '預覽欄',
   ignored: '已略過 {n} 個不存在的資料夾',
   saved: '已儲存的搜尋',
   recent: '最近的搜尋',

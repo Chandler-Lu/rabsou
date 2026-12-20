@@ -10,6 +10,7 @@ import DuplicatesDialog from './DuplicatesDialog.vue'
 import SearchLibrary from './SearchLibrary.vue'
 import SearchDialog from './SearchDialog.vue'
 import FacetPanel from './FacetPanel.vue'
+import ColumnMenu from './ColumnMenu.vue'
 import { useWorkspace } from './workspace'
 import { searchPreferences } from './backend'
 import { duplicatesText, toolsText as u } from './messages'
@@ -155,7 +156,7 @@ const stopped = ref(false)
 const props = defineProps<{ warning?: string }>()
 const notice = ref(props.warning ?? '')
 const { library, tools, expanded, temporary, parsing, reading, dragging, enter, exit, replay, publish,
-  changeOption, layerLabel, refine, pop, toggle, output, handleShortcut } = useWorkspace(search, input, projects, notice)
+  changeOption, layerLabel, refine, pop, toggleFacets, output, handleShortcut } = useWorkspace(search, input, projects, notice)
 const vectorProgress = ref<Record<number, VectorProgress>>({})
 const building = computed(() => temporary.value ? undefined : status.value?.roots.map(r => vectorProgress.value[r.id])
   .find(item => item && !item.stopped && item.done < item.total))
@@ -407,7 +408,6 @@ onUnmounted(() => {
         <span v-if="problem" role="alert">{{ feedback(problem) }}</span>
         <button class="tool narrow" :disabled="pending || approximating || within.length >= 4" @click="refine">{{ u.within }}</button>
         <button class="tool export" :disabled="pending || approximating" @click="output">{{ u.export }}</button>
-        <button class="tool breakdown" :aria-pressed="expanded" @click="toggle">{{ u.facets }}</button>
         <span v-if="approximating">{{ u.searching }}</span>
         <div class="ordering">
           <select :value="order.sort" :aria-label="t.sort" :disabled="pending || approximating || sorting || composing" @change="selectSort">
@@ -423,16 +423,12 @@ onUnmounted(() => {
             </svg>
             {{ order.desc ? t.desc : t.asc }}
           </button>
-          <button class="toggle-preview" :aria-pressed="previewShown" :aria-label="pt.toggle"
-            :title="pt.title" @click="previewShown = !previewShown; if (previewShown && hits.length) remember()">
-            <svg viewBox="0 0 22 20"><rect x="2" y="3" width="18" height="14" rx="2"/><path d="M11 3v14"/></svg>
-            {{ pt.toggle }}
-          </button>
+          <ColumnMenu :facets="expanded" :preview="previewShown" @toggle-facets="toggleFacets"
+            @toggle-preview="previewShown = !previewShown; if (previewShown) remember()" />
         </div>
       </div>
       <div class="with-facets">
-      <FacetPanel v-if="expanded && facets" :data="facets" :filters="filters" :temporary="!!temporary"
-        @apply="applyFilters" @duplicates="duplicates?.show()" />
+      <FacetPanel v-if="expanded" :data="facets" :filters="filters" @apply="applyFilters" />
       <div ref="workspace" class="workspace" :class="{ split: previewShown && issued }"
         :style="{ '--results': share + 'fr', '--preview': (100 - share) + 'fr', '--divider': dividerWidth + 'px' }">
         <div ref="viewport" class="scroll" :style="{ '--row-height': rowHeight + 'px' }">

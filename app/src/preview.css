@@ -9,8 +9,6 @@
 .splitter::after { content: ''; background: var(--edge); width: 3px; height: 38px; border-radius: 3px; }
 .splitter:hover::after, .splitter:focus-visible::after { background: var(--green); }
 .splitter:focus-visible { outline: 1px solid var(--green); outline-offset: -1px; }
-.ordering .toggle-preview[aria-pressed=false] { color: var(--muted); }
-.ordering .toggle-preview[aria-pressed=true] svg { fill: var(--soft); }
 @container (max-width: 680px) {
   .result { grid-template-columns: 25px minmax(0,1fr) max-content; gap: 12px; padding-inline: 18px 14px; }
   .file-icon { width: 25px; }
