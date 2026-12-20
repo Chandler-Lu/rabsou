@@ -2,32 +2,9 @@
 
 兔搜是一款面向 macOS 和 Windows 的本地全文搜索工具。把分散在不同文件夹、移动硬盘和网络盘里的资料放进同一个项目，就能同时搜索文件名和正文。
 
-**[v0.4 更新说明](CHANGELOG.md)**　现在可以在结果中再搜、按类型和年份查看分布、导出 CSV 或 Excel，也可以拖入文件夹直接搜索。
-
-界面支持简体中文、繁體中文、English 和日本語。默认跟随系统。点击右下角齿轮，在设置顶部选择界面语言，保存后立即生效。
-
-点击首页的项目名即可切换项目。也可以让 [Codex 等 AI 客户端通过 MCP 查资料](#让-agent-查资料并引用原文)，一次检索多个获准项目，按页码、段落或单元格核对出处。MCP 默认关闭。
-
 比如，你记得某份报告讨论过“高温下的电解液”，却想不起文件名。输入 `高温 电解液`，把文件类型限定为 PDF，选中结果后点击「原页」，就能看到命中位置。
 
 ![搜索“高温 电解液”并筛选 PDF，左侧列出 6 份文件，右侧在报告原页高亮两个关键词](assets/screenshots/search-pdf.png)
-
-*本文截图来自隔离环境。项目、文件和路径均为虚构，搜索结果、OCR 识别结果和模型回复均为模拟数据。*
-
-## 安装与升级
-
-在 [GitHub Releases](https://github.com/Chandler-Lu/rabsou/releases) 查看已发布的版本。选择对应系统的应用压缩包，完整解压后再启动。
-
-| 系统 | 应用包名称示例 | 启动方式 |
-| --- | --- | --- |
-| macOS 27，Apple 芯片 | `RabSou-0.4.0-macOS.zip` | 将 `RabSou.app` 拖到「应用程序」，双击打开 |
-| Windows 11 x64 | `RabSou-0.4.0-Windows.zip` | 将整个 `RabSou` 文件夹放到固定位置，运行其中的 `rabsou.exe`，保留同目录的 DLL 和 `rabsou-mcp.exe` |
-
-在「设置」底部点击「检查更新」，兔搜会向 GitHub 查询最新正式版，在本机比较版本号。发现新版后，当前版本号变为橙色，点击旁边的「查看发布页」即可在默认浏览器中选择安装包。下载和安装由你手动完成。可在设置里关闭「允许手动检查更新」。
-
-升级前先从菜单栏或系统托盘退出兔搜，再用新版替换原位置的应用或整个文件夹。若已接入 MCP，先断开客户端，升级后再重新连接。应用位置变更时，请从设置中重新复制接入配置。
-
-macOS 版使用开发签名，尚未公证。若首次打开时系统提示无法验证开发者，请先确认下载来源，再到「系统设置 → 隐私与安全性」选择「仍要打开」。若某个文件夹无法索引，请检查「隐私与安全性 → 文件与文件夹」中兔搜的访问权限。Windows 版未签名，界面需要 WebView2，本地 OCR 需要 Visual C++ v14 x64 运行库。
 
 ## 第一次搜索
 
@@ -140,7 +117,7 @@ macOS 版使用开发签名，尚未公证。若首次打开时系统提示无�
 - **持续更新**。文件变化时增量更新索引。启用「关闭窗口后在后台运行」，可用自定义全局快捷键、菜单栏或托盘唤出。
 - **离线查找**。移动硬盘或网络盘断开后，仍可搜索上次保存的文字。
 - **处理漏搜**。点击底栏「未索引」查看原因，单独重试或「一键重试」所有在线文件。需要重新建立整个项目的索引时，在项目菜单选择「清理缓存并重建」。
-- **换电脑**。在设置中导出用密码加密的 `.rabsou` 备份，可选择包含接口密钥、项目路径、保存的搜索和同义词表。搜索历史不进入备份。v0.4 能导入 v0.3 备份，v0.3 无法导入新版备份。跨平台导入保留本机快捷键和 Dock 设置。找不到的文件夹可在项目中「修正路径」。备份不含原文件、索引和模型文件。请保管好备份密码，遗忘后无法恢复。
+- **换电脑**。在设置中导出用密码加密的 `.rabsou` 备份，可选择包含接口密钥、项目路径、保存的搜索和同义词表。搜索历史不进入备份。备份不含原文件、索引和模型文件。请保管好备份密码，遗忘后无法恢复。
 
 ## 开源致谢
 
@@ -148,13 +125,19 @@ macOS 版使用开发签名，尚未公证。若首次打开时系统提示无�
 
 | 功能 | 项目与贡献 |
 | --- | --- |
-| 桌面界面 | [Tauri](https://github.com/tauri-apps/tauri) 连接 Rust 和前端，[Vue](https://github.com/vuejs/core) 与 [Pinia](https://github.com/vuejs/pinia) 构建界面和管理状态，[TanStack Virtual（@tanstack/vue-virtual）](https://github.com/TanStack/virtual) 让长列表只渲染可见区域附近的结果 |
+| 桌面界面 | [Tauri](https://github.com/tauri-apps/tauri) 连接 Rust 和前端，[Vue](https://github.com/vuejs/core) 与 [Pinia](https://github.com/vuejs/pinia) 构建界面和管理状态，[TanStack Virtual](https://github.com/TanStack/virtual) 按需渲染长列表，[global-hotkey](https://github.com/tauri-apps/global-hotkey) 支持全局快捷键 |
 | 全文检索 | [Tantivy](https://github.com/quickwit-oss/tantivy) 建立全文索引，[regex 与 regex-syntax](https://github.com/rust-lang/regex) 解析查询、核对原文，[Rayon](https://github.com/rayon-rs/rayon) 并行处理候选文件 |
-| 中文与拼音 | [Unicode 字符数据库](https://www.unicode.org/ucd/) 和 [unicode-normalization](https://github.com/unicode-rs/unicode-normalization) 用于统一字符，[rust-pinyin（pinyin）](https://github.com/mozillazg/rust-pinyin)、[pinyin-data](https://github.com/mozillazg/pinyin-data) 和 [tantivy-fst](https://github.com/quickwit-oss/fst) 支持按拼音首字母查找 |
-| 本地存储与更新 | [SQLite](https://sqlite.org/) 和 [rusqlite](https://github.com/rusqlite/rusqlite) 保存文件信息、正文和位置，[Zstandard](https://github.com/facebook/zstd) 与 [zstd-rs（zstd）](https://github.com/gyscos/zstd-rs) 压缩数据，[notify](https://github.com/notify-rs/notify) 监听文件变化，[BLAKE3](https://github.com/BLAKE3-team/BLAKE3) 计算内容摘要 |
+| 中文与拼音 | [Unicode 字符数据库](https://www.unicode.org/ucd/) 和 [unicode-normalization](https://github.com/unicode-rs/unicode-normalization) 用于字符规范化。[rust-pinyin](https://github.com/mozillazg/rust-pinyin) 和 [pinyin-data](https://github.com/mozillazg/pinyin-data) 支持按全拼或首字母查找文件名。[tantivy-fst](https://docs.rs/tantivy-fst/latest/tantivy_fst/) 帮助「智能找文件」按拼音首字母筛选可能命中的文档 |
+| 文件扫描与更新 | [glob](https://github.com/rust-lang/glob) 匹配排除规则，[notify](https://github.com/notify-rs/notify) 监听文件变化，[BLAKE3](https://github.com/BLAKE3-team/BLAKE3) 计算文件内容摘要 |
+| 本地存储 | [SQLite](https://sqlite.org/) 和 [rusqlite](https://github.com/rusqlite/rusqlite) 保存文件信息、正文和原文位置，[Zstandard](https://github.com/meta/zstd) 与 [zstd-rs](https://github.com/gyscos/zstd-rs) 压缩正文和位置数据 |
 | PDF 提取与预览 | [PDFium](https://pdfium.googlesource.com/pdfium/) 与 [pdfium-render](https://github.com/ajrcarey/pdfium-render) 读取文字坐标、渲染原页。感谢 [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) 与 [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) 提供预编译库和测试工具 |
-| 文档与邮件 | [office_oxide](https://github.com/yfedoseev/office_oxide) 解析 Office 文档，[html5ever](https://github.com/servo/html5ever)、[quick-xml](https://github.com/tafia/quick-xml)、[mail-parser](https://github.com/stalwartlabs/mail-parser) 和 [encoding_rs](https://github.com/hsivonen/encoding_rs) 处理网页、结构化文档、邮件和字符编码 |
-| 图片与本地 OCR | [image](https://github.com/image-rs/image) 与 [image-webp](https://github.com/image-rs/image-webp) 处理图像。[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 提供 PP-OCRv6 检测和识别模型，兔搜通过 [oar-ocr](https://github.com/GreatV/oar-ocr)、[ort](https://github.com/pykeio/ort) 和 [ONNX Runtime](https://github.com/microsoft/onnxruntime) 在本机运行。模型和字典取自 [oar-ocr 发布资源](https://github.com/GreatV/oar-ocr/releases/tag/v0.7.0) |
+| 文档与邮件 | [office_oxide](https://github.com/yfedoseev/office_oxide) 解析 Office 文档，[zip](https://github.com/zip-rs/zip2) 和 [quick-xml](https://github.com/tafia/quick-xml) 读取 EPUB 和 OFD，[html5ever](https://github.com/servo/html5ever)、[mail-parser](https://github.com/stalwartlabs/mail-parser) 和 [encoding_rs](https://github.com/hsivonen/encoding_rs) 分别处理网页、邮件和字符编码 |
+| 图片与本地 OCR | [image](https://github.com/image-rs/image) 与 [image-webp](https://github.com/image-rs/image-webp) 处理图像。兔搜通过 [oar-ocr](https://github.com/GreatV/oar-ocr)、[ort](https://github.com/pykeio/ort) 和 [ONNX Runtime](https://github.com/microsoft/onnxruntime) 在本机运行 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv6 模型。ONNX 模型和字典来自 [oar-ocr 发布资源](https://github.com/GreatV/oar-ocr/releases/tag/v0.7.0)，兔搜用 [sha2](https://github.com/RustCrypto/hashes/tree/master/sha2) 校验文件摘要 |
+| Excel 导出 | [rust_xlsxwriter](https://github.com/jmcnamara/rust_xlsxwriter) 将搜索结果和检索条件分别写入同一工作簿的两张表 |
+| 进程通信与 MCP | [Serde](https://github.com/serde-rs/serde) 和 [rmp-serde](https://github.com/3Hren/msgpack-rust) 编解码进程间的 MessagePack 消息，[serde_json](https://github.com/serde-rs/json) 读写 MCP 请求和响应 |
+| 外部接口与更新检查 | [reqwest](https://github.com/seanmonstar/reqwest) 处理接口请求、模型下载和更新检查，[semver](https://github.com/dtolnay/semver) 在本机比较版本号 |
+| 密钥与备份 | 兔搜通过 [security-framework](https://github.com/kornelski/rust-security-framework) 访问 macOS 钥匙串，通过 [keyring](https://github.com/open-source-cooperative/keyring-rs) 访问 Windows 凭据管理器。[ring](https://github.com/briansmith/ring) 加密和解密设置备份，[zeroize](https://github.com/RustCrypto/utils/tree/master/zeroize) 在使用后清除临时密钥 |
 
+兔搜采用 [AGPL-3.0-only](LICENSE)。[Unicode 数据许可](crates/text/UNICODE-LICENSE.txt)和[拼音数据许可](crates/index/PINYIN-LICENSE.txt)随源码和发布包提供。
 
-兔搜采用 [AGPL-3.0-only](LICENSE)。[Unicode 数据许可](crates/text/UNICODE-LICENSE.txt)和[拼音数据许可](crates/index/PINYIN-LICENSE.txt)随源码提供。发布包另附 [PDFium 相关许可](https://github.com/pypdfium2-team/pypdfium2/tree/main/LICENSES)和 [ONNX Runtime 第三方声明](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt)。
+发布包另附 [PDFium 相关许可](https://github.com/pypdfium2-team/pypdfium2/tree/main/LICENSES)、[ONNX Runtime 许可](https://github.com/microsoft/onnxruntime/blob/main/LICENSE)及其[第三方声明](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt)。Windows 版静态链接了 [LLVM 的 libunwind](https://github.com/llvm/llvm-project/tree/main/libunwind)，随包附带 `LLVM-LICENSE.txt`。
