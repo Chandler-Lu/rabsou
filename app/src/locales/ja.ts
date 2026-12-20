@@ -50,6 +50,7 @@ export const filterText = {
 
 export const failureText = {
   deferred: '文字認識待ち', password: 'パスワードが必要です', corrupt: 'ファイルが破損しています', timeout: '解析がタイムアウトしました', crashed: '解析処理が異常終了しました',
+  limit: 'ファイルサイズ、圧縮率、または展開後の合計サイズが上限を超えました。',
   imagelimit: '画像の解像度が高すぎるか、展開に必要なメモリが上限を超えました。画像を縮小して再試行してください。', ocr: '文字認識に失敗しました。再試行してください。',
   unsupported: '未対応の形式か、解析ライブラリを読み込めません', empty: '検索できるテキストがありません', io: '読み込めません',
 }

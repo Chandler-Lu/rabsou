@@ -150,6 +150,7 @@ pub struct StoredFile {
 }
 
 pub struct ScanFile {
+    pub archive: Option<bool>,
     pub id: i64,
     pub size: i64,
     pub mtime: i64,
@@ -176,11 +177,18 @@ impl Reader {
 
     /// 周期扫描只需文件时间和解析状态，避免加载全部显示名称、扩展名与失败原因。
     pub fn scan_files(&self) -> Result<std::collections::BTreeMap<(i64, String), ScanFile>> {
-        let mut stmt = self.0.prepare(
+        let disk_only = if crate::schema_version(&self.0)? == 1 {
+            ""
+        } else {
+            "WHERE f.container_id IS NULL"
+        };
+        let mut stmt = self.0.prepare(&format!(
             "SELECT f.root_id,f.rel_path,f.id,f.size,f.mtime,f.ctime,t.parser_version,f.status IN ('failed','skipped'),
              COALESCE(t.flags & 2 != 0,f.reason='unsupported' AND f.attempts=0,0),
-             t.parser, f.status='partial'
-             FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.root_id,f.rel_path")?;
+             t.parser, f.status='partial', m.value <> ''
+             FROM files f LEFT JOIN texts t ON t.id=f.text_id
+             LEFT JOIN meta m ON m.key='archive:'||f.id
+             {disk_only} ORDER BY f.root_id,f.rel_path"))?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 (r.get(0)?, r.get(1)?),
@@ -194,6 +202,7 @@ impl Reader {
                     pending_ocr: r.get(8)?,
                     parser: r.get(9)?,
                     partial: r.get(10)?,
+                    archive: r.get(11)?,
                 },
             ))
         })?;
@@ -232,7 +241,8 @@ impl Reader {
 
     pub fn index_counts(&self) -> Result<(usize, usize)> {
         Ok(self.0.query_row(
-            "SELECT count(text_id), count(*)-count(text_id) FROM files",
+            "SELECT count(*) FILTER(WHERE status IN ('ok','partial')),
+             count(*) FILTER(WHERE status NOT IN ('ok','partial')) FROM files",
             [],
             |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize)),
         )?)
@@ -378,7 +388,7 @@ impl Batch<'_> {
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)
              ON CONFLICT(root_id,rel_path) DO UPDATE SET name=excluded.name,ext=excluded.ext,
              size=excluded.size,mtime=excluded.mtime,ctime=excluded.ctime,text_id=excluded.text_id,
-             status=excluded.status,reason=excluded.reason,attempts=excluded.attempts"
+             status=excluded.status,reason=excluded.reason,attempts=excluded.attempts,container_id=NULL"
         )?.execute(params![meta.root,meta.relative,name,ext,meta.size,meta.mtime,meta.ctime,text_id,status,reason,attempts])?;
         Ok(())
     }

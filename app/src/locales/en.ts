@@ -53,6 +53,7 @@ export const filterText = {
 
 export const failureText = {
   deferred: 'Awaiting OCR', password: 'Password required', corrupt: 'Damaged file', timeout: 'Processing timed out', crashed: 'Parser crashed',
+  limit: 'The file size, compression ratio or total uncompressed size exceeds the limit.',
   imagelimit: 'The image is too large to decode. Resize it and try again.', ocr: 'Text recognition failed. Try again.',
   unsupported: 'Unsupported format or parser unavailable', empty: 'No searchable text', io: 'Couldn’t read file',
 }

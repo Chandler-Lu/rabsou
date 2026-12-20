@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 解析子进程内的文件提取入口。每个进程按需加载一个 PDFium 实例。
+pub mod archive;
 mod layout;
 mod pdf;
 mod picture;
@@ -33,6 +34,7 @@ pub enum Failure {
     Password,
     Corrupt,
     ImageLimit,
+    Limit,
     Ocr,
     Timeout,
     Crashed,
@@ -57,6 +59,7 @@ pub enum Kind {
     Epub,
     Ofd,
     Odf,
+    Archive,
     Plain,
 }
 
@@ -67,6 +70,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
         &["png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff"],
     ),
     (Kind::Pdf, &["pdf"]),
+    (Kind::Archive, &["zip"]),
     (Kind::Html, &["html", "htm", "xhtml"]),
     (Kind::Rtf, &["rtf"]),
     (Kind::Eml, &["eml"]),
@@ -164,7 +168,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
 ];
 
 impl Kind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Image,
         Self::Pdf,
         Self::Office,
@@ -176,6 +180,7 @@ impl Kind {
         Self::Epub,
         Self::Ofd,
         Self::Odf,
+        Self::Archive,
     ];
 
     pub fn for_path(path: &std::path::Path) -> Option<Self> {
@@ -214,6 +219,7 @@ impl Kind {
             Self::Epub => "epub",
             Self::Ofd => "ofd",
             Self::Odf => "odf",
+            Self::Archive => "archive",
             Self::Office => "office",
             Self::Legacy => "legacy",
             Self::Plain => "plain",
@@ -255,7 +261,7 @@ fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<E
         Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd | Kind::Odf => {
             rich::read(source, kind)?
         }
-        Kind::Pdf => return Err(Failure::Unsupported),
+        Kind::Pdf | Kind::Archive => return Err(Failure::Unsupported),
     };
     if document.text.trim().is_empty() {
         return Err(Failure::Empty);

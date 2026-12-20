@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程只负责收发消息。索引进程调度解析器，解析器逐文件串行调用 PDFium。
+mod archive;
 mod formats;
 pub use extract::BUILTINS;
 pub use formats::{Formats, Unknown};
@@ -177,6 +178,7 @@ enum ParseRequest {
     Extract(PathBuf),
     Alias(PathBuf, String),
     Render(PageRequest, bool),
+    Archive(archive::Job),
 }
 
 fn render(
@@ -206,6 +208,7 @@ fn parser() -> io::Result<()> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     let mut pdf = None;
+    let mut archive = archive::Session::default();
     loop {
         let load = || {
             library()
@@ -213,6 +216,11 @@ fn parser() -> io::Result<()> {
                 .and_then(|lib| PdfParser::load(&lib))
         };
         let (path, target) = match ipc::receive(&mut input)? {
+            ParseRequest::Archive(job) => {
+                let result = archive.handle(job, || pdf.get_or_insert_with(load).as_ref().ok());
+                ipc::send(&mut output, &result)?;
+                continue;
+            }
             ParseRequest::Extract(path) => (path, None),
             ParseRequest::Alias(path, target) => (path, Some(target)),
             ParseRequest::Render(request, image) => {

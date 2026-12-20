@@ -442,6 +442,9 @@ impl Scanner {
         let mut stats_changed = false;
         self.unknown.retain(|id, _| boundaries.contains_key(id));
         let mut offline = BTreeSet::new();
+        let archive_roots = db.archive_roots()?;
+        let mut archives = Vec::new();
+        let mut reclassified = Vec::new();
         let mut old = db.scan_files()?;
         // 整个目录读完才判定删除。跨轮次复用清单的容量，不保留上次的文件信息。
         let mut files = std::mem::take(&mut self.inventory);
@@ -540,6 +543,33 @@ impl Scanner {
                 let unchanged = previous.as_ref().is_some_and(|row| {
                     (row.size, row.mtime, row.ctime) == (meta.size, meta.mtime, meta.ctime)
                 });
+                let previous_id = previous.as_ref().map(|r| r.id);
+                let was_archive = previous.as_ref().and_then(|row| row.archive);
+                if kind == Kind::Archive {
+                    let enabled = archive_roots.contains(&root.id);
+                    if unchanged
+                        && was_archive == Some(enabled)
+                        && !retry
+                        && !changed_roots
+                        && prior == formats
+                        && retries.is_empty()
+                        && !deep.contains(&root.id)
+                    {
+                        continue;
+                    }
+                    if self.ready(&key, Some(&meta), now, instant || retry) {
+                        archives.push((
+                            root,
+                            meta,
+                            enabled,
+                            retry || deep.contains(&root.id),
+                            previous_id.filter(|_| unchanged),
+                        ));
+                    } else {
+                        pending.insert(key);
+                    }
+                    continue;
+                }
                 let explicit = rescan.contains(&root.id) || requested;
                 let defer = self.defer_new
                     && visual
@@ -566,6 +596,9 @@ impl Scanner {
                     continue;
                 }
                 if self.ready(&key, Some(&meta), now, instant || retry) {
+                    if let Some(id) = previous_id.filter(|_| was_archive.is_some()) {
+                        reclassified.push(id);
+                    }
                     changes.push((
                         kind,
                         Pending {
@@ -624,6 +657,7 @@ impl Scanner {
             && !changed_roots
             && self.offline == offline
             && jobs.is_empty()
+            && archives.is_empty()
             && changes.is_empty()
             && removed.is_empty()
         {
@@ -639,7 +673,10 @@ impl Scanner {
         for (_, file) in &changes {
             counts.entry(file.meta.root).or_default().1 += 1;
         }
-        let total = changes.len();
+        for (root, _, _, _, _) in &archives {
+            counts.entry(root.id).or_default().1 += 1;
+        }
+        let total = changes.len() + archives.len();
         if total > 0 {
             progress(&counts)?;
         }
@@ -712,6 +749,9 @@ impl Scanner {
         drop(db);
         let mut scans = Vec::new();
         writer.transaction(|batch| {
+            for id in reclassified {
+                batch.forget_archive(id)?;
+            }
             for hash in reset {
                 batch.reset_content(&hash, &rebuild)?;
             }
@@ -744,6 +784,36 @@ impl Scanner {
             )?;
             Ok(())
         })?;
+        for (root, meta, enabled, retry, unchanged) in archives {
+            gate.wait();
+            let path = root.path().unwrap().join(&meta.relative);
+            let scan = crate::archive::Scan {
+                root,
+                formats: &formats,
+                gate,
+                enabled,
+                retry,
+                retry_ids: &retries,
+                unchanged,
+            };
+            if metadata(root, &path).ok().as_ref() == Some(&meta) {
+                let outcome = writer.transaction(|batch| {
+                    if !batch.root_matches(&roots, root.id)? {
+                        return Ok(());
+                    }
+                    scan.apply(&path, &meta, batch, &mut report)?;
+                    ensure!(
+                        metadata(root, &path).ok().as_ref() == Some(&meta),
+                        "压缩包已发生变化"
+                    );
+                    Ok(())
+                });
+                if metadata(root, &path).ok().as_ref() == Some(&meta) {
+                    outcome?;
+                }
+            }
+            advance(root.id)?;
+        }
         // 慢速识别不能占用写事务。每页缓存可独立恢复，正文和文件关联同时提交。
         for (index, mut doc, attempts) in scans {
             gate.wait();
@@ -853,10 +923,10 @@ impl Scanner {
             }
             for (root, id) in removed {
                 if !offline.contains(&root) && batch.root_matches(&roots, root)? {
-                    batch.unlink_file(id)?;
-                    report.removed += 1;
+                    report.removed += batch.unlink_disk_file(id)?;
                 }
             }
+            batch.prune_archive_states()?;
             for kind in Kind::ALL {
                 batch.collect_unreferenced(kind.parser())?;
             }

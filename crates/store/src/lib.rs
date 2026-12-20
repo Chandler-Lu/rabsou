@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 原文库。建库和只读查询分别使用独立连接。
+pub mod archives;
 pub mod catalog;
 pub mod egress;
 pub mod ocr;

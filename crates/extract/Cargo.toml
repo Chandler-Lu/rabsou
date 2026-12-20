@@ -13,7 +13,9 @@ encoding_rs = "0.8"
 html5ever = "0.40"
 mail-parser = {version="0.11", features=["full_encoding"]}
 quick-xml = "0.42"
-zip = {version="9",default-features=false,features=["deflate-flate2"]}
+zip = {version="9",default-features=false,features=["deflate-flate2","time"]}
+time = "0.3"
+unicode-normalization = "0.1"
 flate2 = "1"
 percent-encoding = "2"
 image-webp = "=0.2.5"

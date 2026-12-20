@@ -125,7 +125,7 @@ impl Pool {
         })
     }
 
-    fn exchange<I: serde::Serialize + Sync, O: serde::de::DeserializeOwned + Send>(
+    pub(super) fn exchange<I: serde::Serialize + Sync, O: serde::de::DeserializeOwned + Send>(
         &self,
         child: &mut Process,
         request: &I,

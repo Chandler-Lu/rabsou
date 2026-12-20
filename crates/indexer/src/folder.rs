@@ -53,7 +53,7 @@ pub fn files(db: &Reader) -> Result<Vec<FileRecord>> {
             let external = (root.kind != store::catalog::VolumeKind::Internal
                 || root.mount.is_none())
             .then(|| root.clone());
-            let failure = if file.text_id.is_none() {
+            let failure = if matches!(file.status.as_str(), "failed" | "skipped") {
                 Some(
                     file.reason
                         .as_ref()
