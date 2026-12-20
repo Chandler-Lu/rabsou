@@ -66,6 +66,10 @@ pub fn recognize(
 ) -> egress::Result<indexer::Pages> {
     let path = indexer::document_path(dir, job).map_err(|_| "识别文件已变更或离线")?;
     egress::recognition::recognize(dir, prompts, job, &path, || {
+        // 手动确认期间可能关闭文件夹的内嵌图片搜索。
+        if job.embedded && indexer::document_path(dir, job).ok().as_ref() != Some(&path) {
+            return Err("文档图片识别已停用或文件已变更");
+        }
         let image = indexer::PageRenderer::default()
             .render(&indexer::PageRequest {
                 picture: job.page.filter(|_| job.embedded),

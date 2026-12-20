@@ -3,11 +3,12 @@ use super::{
     Extracted, Failure, LOW_CONFIDENCE, Local, PENDING, PageRequest, Report, Writer, confidence,
 };
 use crate::watch::Gate;
-use std::path::Path;
+use std::{ops::ControlFlow, path::Path};
 use store::{egress::Document, ocr::PictureLink};
 use text::{CanonicalText, Loc, OcrLine, TextBuilder};
 
 pub(crate) struct Job<'a> {
+    pub root: i64,
     pub path: &'a Path,
     pub hash: [u8; 32],
     pub external: Option<Document>,
@@ -22,12 +23,15 @@ impl Local<'_> {
         doc: &mut Extracted,
         links: &mut Vec<PictureLink>,
         report: &mut Report,
-    ) -> anyhow::Result<Result<u32, Failure>> {
+    ) -> anyhow::Result<ControlFlow<(), Result<u32, Failure>>> {
         let mut flags = 0;
         let mut insertions = Vec::new();
         let mut external = job.external;
         for pic in &doc.pictures {
             job.gate.wait();
+            if !writer.embedded_enabled(job.root)? {
+                return Ok(ControlFlow::Break(()));
+            }
             let request = PageRequest {
                 path: job.path.to_owned(),
                 hash: Some(job.hash),
@@ -98,13 +102,13 @@ impl Local<'_> {
         }
         insert(&mut doc.document, insertions);
         if doc.document.text.trim().is_empty() {
-            return Ok(Err(if flags & PENDING != 0 {
+            return Ok(ControlFlow::Continue(Err(if flags & PENDING != 0 {
                 Failure::Unsupported
             } else {
                 Failure::Empty
-            }));
+            })));
         }
-        Ok(Ok(flags))
+        Ok(ControlFlow::Continue(Ok(flags)))
     }
 }
 

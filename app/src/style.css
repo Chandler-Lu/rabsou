@@ -337,5 +337,5 @@ nav label:has(:disabled) { opacity: .55; }
   .tool { padding-inline: 4px; }
 }
 
-.project-fields .archive-toggle { display: flex; gap: 7px; align-items: center; margin-top: 8px; cursor: pointer; }
-.project-fields .archive-toggle input { width: 15px; height: 15px; margin: 0; accent-color: var(--green); }
+.project-fields .folder-toggle { display: flex; gap: 7px; align-items: center; margin-top: 8px; cursor: pointer; }
+.project-fields .folder-toggle input { width: 15px; height: 15px; margin: 0; accent-color: var(--green); }

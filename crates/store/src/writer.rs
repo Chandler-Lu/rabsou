@@ -101,6 +101,14 @@ impl Writer {
         )?)
     }
 
+    /// 每张图开始前读取当前开关，长文档识别期间用户仍可关闭。
+    pub fn embedded_enabled(&self, root: i64) -> Result<bool> {
+        Ok(self
+            .db
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM meta WHERE key='embedded:'||?1)")?
+            .query_row([root], |r| r.get(0))?)
+    }
+
     pub fn transaction<T>(&mut self, apply: impl FnOnce(&mut Batch<'_>) -> Result<T>) -> Result<T> {
         let tx = self
             .db

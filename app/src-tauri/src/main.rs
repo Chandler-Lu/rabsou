@@ -489,14 +489,16 @@ async fn update_root(
     id: i64,
     excludes: Vec<String>,
     archives: Option<bool>,
+    embedded: Option<bool>,
 ) -> Result<(), &'static str> {
     let data = data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
-        indexer::update_root(&data, id, &excludes, archives)
-            .map_err(|_| "排除规则无效，请填写相对路径或通配符")
+        indexer::update_root(&data, id, &excludes, archives, embedded)
+            .map_err(|_| "无法保存文件夹设置，请检查排除规则和文件夹状态")?;
+        publish(&app, &data, None).map_err(|_| "文件夹设置已保存，正在等待索引更新")
     })
     .await
-    .map_err(|_| "无法更新排除规则")?
+    .map_err(|_| "无法更新文件夹设置")?
 }
 
 #[tauri::command]

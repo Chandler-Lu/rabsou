@@ -44,6 +44,11 @@ def generate(base, font_path):
     return words
 
 
+def enable_embedded(db):
+    with sqlite3.connect(db / 'main.db') as con:
+        con.execute("INSERT INTO meta SELECT 'embedded:'||id, 'pending' FROM roots")
+
+
 def verify(cli, models, font_path, preview, base):
     from compression import zstd
     from difflib import SequenceMatcher
@@ -68,6 +73,10 @@ def verify(cli, models, font_path, preview, base):
         db = base / ('data-' + kind)
         run(db, 'root', 'add', base / kind)
         if kind == 'docs':
+            default = run(db, 'index')
+            assert not default['needs_model'] and default['ocr_pages'] == 0
+            assert len(rows(db)) == 10 and all('正文定位' in text for text in rows(db).values())
+            enable_embedded(db)
             pending = run(db, 'index')
             assert pending['needs_model'] and len(rows(db)) == 10
         (db / 'models').mkdir(exist_ok=True)
@@ -113,10 +122,46 @@ def verify(cli, models, font_path, preview, base):
     with sqlite3.connect(db / 'main.db') as con:
         assert con.execute('SELECT count(*) FROM ocr_pages').fetchone() == (50,)
         assert con.execute('SELECT count(*) FROM egress_log').fetchone() == (0,)
+        con.execute("DELETE FROM meta WHERE key LIKE 'embedded:%'")
+    run(db, 'index')
+    assert all('测试资料' not in text for name, text in rows(db).items() if name != 'same.png')
+    assert '测试资料' in rows(db)['same.png']
+    assert run(db, 'search', '正文定位')['total'] == 10
+    assert run(db, 'search', '测试资料')['total'] == 1
+    assert run(db, 'index')['parsed'] == 0
+    enable_embedded(db)
+    report = run(db, 'index')
+    assert report['ocr_pages'] == 0 and run(db, 'search', '测试资料')['total'] == 12
+    with sqlite3.connect(db / 'main.db') as con:
         con.execute('UPDATE roots SET local_ocr=0')
     run(db, 'index')
     assert all('测试资料' not in text for name, text in rows(db).items() if name != 'same.png')
-    print('同图复用=1 关闭后内嵌文字=0 外发=0')
+    print('默认关闭=通过 同图复用=1 关闭后内嵌文字=0 正文命中=10 独立图片命中=1 重新开启命中=12 外发=0')
+
+    # 两个目录共享相同内容时，只有已开启的副本可命中图片文字。
+    db = base / 'data-isolation'
+    for folder in ('first', 'second'):
+        root = base / folder
+        root.mkdir()
+        shutil.copyfile(base / 'docs/5.pptx', root / 'copy.pptx')
+        if folder == 'first':
+            deck = Presentation()
+            slide = deck.slides.add_slide(deck.slide_layouts[6])
+            slide.shapes.add_picture(str(base / 'images/00.png'), 0, Inches(1))
+            deck.save(root / 'only.pptx')
+        run(db, 'root', 'add', root)
+    (db / 'models').mkdir(exist_ok=True)
+    (db / 'models/pp-ocrv6').symlink_to(models, target_is_directory=True)
+    assert run(db, 'index')['ocr_pages'] == 0
+    assert run(db, 'search', '正文定位')['total'] == 2
+    with sqlite3.connect(db / 'main.db') as con:
+        con.execute("INSERT INTO meta SELECT 'embedded:'||min(id), 'pending' FROM roots")
+    assert run(db, 'index')['ocr_pages'] == 6
+    hits = run(db, 'search', '测试资料')['hits']
+    assert sorted(h['relative'] for h in hits) == ['copy.pptx', 'only.pptx']
+    assert len({h['rootId'] for h in hits}) == 1
+    assert run(db, 'index')['parsed'] == 0
+    print('跨目录同文档图片命中=1 纯图片文档重新索引=1 重扫解析=0')
 
 
 if __name__ == '__main__':

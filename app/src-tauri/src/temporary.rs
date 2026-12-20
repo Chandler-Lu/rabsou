@@ -48,6 +48,7 @@ impl Temporary {
         let stop = Arc::new(AtomicBool::new(false));
         let folder = Folder {
             archives: false,
+            embedded: false,
             id: 1,
             images,
             scans: 0,

@@ -196,6 +196,7 @@ export const folderText = {
   confirmHint: '仅从当前项目中移除。其他项目使用的索引和原文件都会保留。',
   rules: '排除规则，每行一条',
   rulesExample: '草稿/**\n*.tmp.pdf',
+  embedded: '搜索文档内嵌图片中的文字', embeddedHint: '开启后会识别 Office 文档中的图片，建索引更慢。关闭后，索引更新时会移除图片文字，保留正文。',
   archives: '搜索压缩包内的文件（ZIP、7z）', archiveHint: '开启后索引时间会增加。关闭后会移除此文件夹的包内搜索结果。',
   rulesHint: '可填写文件名或相对路径。* 匹配一层，** 匹配多层。',
   remove: '移除文件夹',

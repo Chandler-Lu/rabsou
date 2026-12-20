@@ -37,6 +37,7 @@ pub struct Status {
 #[derive(Clone, Serialize)]
 pub struct Folder {
     pub archives: bool,
+    pub embedded: bool,
     pub images: usize,
     pub scans: usize,
     pub id: i64,
@@ -171,6 +172,7 @@ impl Session {
             let (images, scans) = deferred.get(&root.id).copied().unwrap_or_default();
             roots.push(Folder {
                 archives: root.archives,
+                embedded: root.embedded,
                 images,
                 scans,
                 id: root.id,

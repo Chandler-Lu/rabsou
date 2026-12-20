@@ -4,6 +4,7 @@ import { folderText, searchText as t, type Language, type Locale } from './messa
 
 export type Folder = {
   archives?: boolean
+  embedded?: boolean
   images?: number, scans?: number
   kind?: 'internal' | 'removable' | 'network'
   id: number, label: string, path: string, excludes: string[], shared: boolean, offline: boolean
@@ -295,7 +296,7 @@ export const backend = {
   ready: () => core().invoke<number>('input_ready'),
   choose: (prompt = folderText.add) => core().invoke<string[]>('choose_folders', { prompt }),
   changeProject: (edit: ProjectEdit) => core().invoke<void>('change_project', { edit }),
-  exclude: (id: number, excludes: string[], archives: boolean) => core().invoke<void>('update_root', { id, excludes, archives }),
+  exclude: (id: number, excludes: string[], archives: boolean, embedded: boolean) => core().invoke<void>('update_root', { id, excludes, archives, embedded }),
   monitor(receive: Channel<Update>['onmessage']) {
     const onEvent = new (core().Channel)<Update>()
     onEvent.onmessage = receive

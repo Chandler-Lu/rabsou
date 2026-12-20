@@ -16,7 +16,7 @@ fn verify() -> Result<(), &'static str> {
         let id = indexer::add_root(db, root.path()).unwrap();
         indexer::index(db).unwrap();
         assert!(!Session::open(db, 1, 0)?.status.roots[0].archives);
-        indexer::update_root(db, id, &[], Some(true)).unwrap();
+        indexer::update_root(db, id, &[], Some(true), None).unwrap();
         indexer::index(db).unwrap();
         let session = Arc::new(Session::open(db, 2, 0)?);
         assert!(session.status.roots[0].archives);
@@ -65,7 +65,7 @@ fn verify() -> Result<(), &'static str> {
         assert!(!session.page_marks(3, pdf, 0, 1.)?.is_empty());
         fs::copy(source.join(format!("改写.{ext}")), &path).unwrap();
         assert!(session.open_path(file, temp.path()).is_err());
-        indexer::update_root(db, id, &[], Some(false)).unwrap();
+        indexer::update_root(db, id, &[], Some(false), None).unwrap();
         assert_eq!(
             indexer::files(&store::Reader::open(db).unwrap())
                 .unwrap()

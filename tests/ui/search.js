@@ -1995,10 +1995,16 @@ window.checkArchiveMembers = async () => {
     await click('.folder')
     await click('.project-menu .manage')
     await click('.project-entry')
-    if (el('.archive-toggle input').checked) throw Error('压缩包默认开启')
-    await click('.archive-toggle input')
+    const archives = 'input[aria-describedby="archive-hint"]'
+    const embedded = 'input[aria-describedby="embedded-hint"]'
+    if (el(archives).checked || el(embedded).checked) throw Error('文件夹开关应默认关闭')
+    await click(embedded)
     await click('.project-actions .primary')
-    if (!saved?.archives || saved.id !== 1 || saved.excludes.length) throw Error('开关保存错误')
+    if (!saved?.embedded || saved.archives !== false || saved.id !== 1 || saved.excludes.length) throw Error('内嵌图片开关保存错误')
+    await click('.project-entry')
+    await click(archives)
+    await click('.project-actions .primary')
+    if (!saved?.archives || saved.embedded !== false || saved.id !== 1 || saved.excludes.length) throw Error('压缩包开关保存错误')
     return { path: true, readonly: true, defaultOff: true, saved: true }
   } finally {
     rows[0] = first

@@ -182,7 +182,7 @@ pub struct PageRequest {
 #[serde(untagged)]
 enum ParseRequest {
     Extract(PathBuf),
-    Alias(PathBuf, String),
+    WithOptions(PathBuf, Option<String>, bool),
     Render(PageRequest, bool),
     Inspect(PageRequest),
     Archive(archive::Job),
@@ -270,7 +270,7 @@ fn parser() -> io::Result<()> {
                 .map_err(|_| Failure::Unsupported)
                 .and_then(|lib| PdfParser::load(&lib))
         };
-        let (path, target) = match ipc::receive(&mut input)? {
+        let (path, target, collect_pictures) = match ipc::receive(&mut input)? {
             ParseRequest::Inspect(request) => {
                 ipc::send(&mut output, &inspect(&request))?;
                 continue;
@@ -285,8 +285,8 @@ fn parser() -> io::Result<()> {
                 })?;
                 continue;
             }
-            ParseRequest::Extract(path) => (path, None),
-            ParseRequest::Alias(path, target) => (path, Some(target)),
+            ParseRequest::Extract(path) => (path, None, true),
+            ParseRequest::WithOptions(path, target, pictures) => (path, target, pictures),
             ParseRequest::Render(request, image) => {
                 let parser = if image {
                     None
@@ -305,7 +305,7 @@ fn parser() -> io::Result<()> {
         } else {
             None
         };
-        let result = source.extract(target, parser);
+        let result = source.extract_with_pictures(target, parser, collect_pictures);
         ipc::send(&mut output, &result)?;
     }
 }

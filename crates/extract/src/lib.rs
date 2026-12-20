@@ -275,10 +275,15 @@ pub fn read_as(
     kind: Kind,
     target: Option<&str>,
 ) -> Result<Extracted, Failure> {
-    read_source(Source::Path(path), kind, target)
+    read_source(Source::Path(path), kind, target, true)
 }
 
-fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<Extracted, Failure> {
+fn read_source(
+    source: Source<'_>,
+    kind: Kind,
+    target: Option<&str>,
+    collect_pictures: bool,
+) -> Result<Extracted, Failure> {
     let mut pictures = Vec::new();
     let mut skipped_pictures = 0;
     let document = match kind {
@@ -301,9 +306,13 @@ fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<E
                 skipped_pictures,
             });
         }
-        Kind::Office | Kind::Legacy => {
-            office::read(source, target, &mut pictures, &mut skipped_pictures)?
-        }
+        Kind::Office | Kind::Legacy => office::read(
+            source,
+            target,
+            collect_pictures,
+            &mut pictures,
+            &mut skipped_pictures,
+        )?,
         Kind::Plain => plain::read(source)?,
         Kind::Ipynb
         | Kind::Xmind

@@ -75,7 +75,7 @@ impl Pool {
         stop: &AtomicBool,
         accept: impl Fn(Outcome) -> io::Result<()> + Sync,
     ) -> io::Result<()> {
-        self.run_tracked(paths, formats, stop, |_| (), accept)
+        self.run_tracked(paths, formats, stop, |_| true, |_| (), accept)
     }
 
     pub(crate) fn run_tracked<G>(
@@ -83,6 +83,7 @@ impl Pool {
         paths: &[PathBuf],
         formats: &Formats,
         stop: &AtomicBool,
+        collect_pictures: impl Fn(usize) -> bool + Sync,
         start: impl Fn(usize) -> G + Sync,
         accept: impl Fn(Outcome) -> io::Result<()> + Sync,
     ) -> io::Result<()> {
@@ -107,8 +108,12 @@ impl Pool {
                             let process = child.as_mut().unwrap();
                             let result = match formats.target(path) {
                                 Some("ignore") => Err(Failure::Unsupported),
-                                Some(target) => self.exchange(process, &(path, target), stop),
-                                None => self.exchange(process, path, stop),
+                                None if collect_pictures(id) => self.exchange(process, path, stop),
+                                target => self.exchange(
+                                    process,
+                                    &(path, target, collect_pictures(id)),
+                                    stop,
+                                ),
                             };
                             if stop.load(Ordering::Relaxed) {
                                 return Ok(());

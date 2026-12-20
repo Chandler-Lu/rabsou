@@ -105,9 +105,10 @@ pub fn update_root(
     id: i64,
     patterns: &[String],
     archives: Option<bool>,
+    embedded: Option<bool>,
 ) -> Result<()> {
     validate_excludes(patterns)?;
-    catalog::set_options(data, id, patterns, archives)
+    catalog::set_options(data, id, patterns, archives, embedded)
 }
 
 pub fn update_excludes(data: &Path, id: i64, patterns: &[String]) -> Result<()> {
@@ -153,6 +154,7 @@ pub fn document_path(data: &Path, job: &store::egress::Document) -> Result<PathB
     if job.embedded {
         ensure!(
             matches!(kind, Some(crate::Kind::Office | crate::Kind::Legacy))
+                && root.embedded
                 && job.page.is_some_and(|ordinal| ordinal < 200)
                 && !store::Reader::open(data)?
                     .ocr_disabled()?

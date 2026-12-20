@@ -360,7 +360,7 @@ pub fn change(dir: &Path, change: Change) -> Result<()> {
     }
     for root in removed {
         if !data.items.iter().any(|p| p.roots.contains(&root)) {
-            tx.execute("DELETE FROM roots WHERE id=?1", [root])?;
+            crate::catalog::delete_root(&tx, root)?;
         }
     }
     data.persist(&tx)?;

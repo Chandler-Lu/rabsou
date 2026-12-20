@@ -36,6 +36,7 @@ pub(super) fn open(
 pub(super) fn read(
     source: Source<'_>,
     target: Option<&str>,
+    collect_pictures: bool,
     pictures: &mut Vec<crate::Picture>,
     skipped: &mut usize,
 ) -> Result<CanonicalText, Failure> {
@@ -44,13 +45,14 @@ pub(super) fn read(
         .unwrap_or_default()
         .to_ascii_lowercase();
     let mut input = source.reader()?;
-    let anchors = if DocumentFormat::from_extension(&ext) == Some(DocumentFormat::Xlsx) {
-        let anchors = crate::embedded::anchors(&mut input);
-        std::io::Seek::rewind(&mut input).map_err(|_| Failure::Io)?;
-        anchors
-    } else {
-        Vec::new()
-    };
+    let anchors =
+        if collect_pictures && DocumentFormat::from_extension(&ext) == Some(DocumentFormat::Xlsx) {
+            let anchors = crate::embedded::anchors(&mut input);
+            std::io::Seek::rewind(&mut input).map_err(|_| Failure::Io)?;
+            anchors
+        } else {
+            Vec::new()
+        };
     let file = open(input, &ext)?;
     let mut doc = match file.format() {
         DocumentFormat::Xlsx => workbook(file.as_xlsx().ok_or(Failure::Corrupt)?)?,
@@ -74,7 +76,9 @@ pub(super) fn read(
         }
     };
     doc.partial |= file.damage().iter().any(|item| item.is_loss());
-    crate::embedded::collect(&file, &anchors, pictures, skipped);
+    if collect_pictures {
+        crate::embedded::collect(&file, &anchors, pictures, skipped);
+    }
     if pictures.len() > 200 {
         pictures.truncate(200);
         doc.partial = true;

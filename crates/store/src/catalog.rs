@@ -39,6 +39,7 @@ impl VolumeKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Root {
     pub archives: bool,
+    pub embedded: bool,
     pub id: i64,
     pub uid: String,
     pub volume_id: i64,
@@ -106,10 +107,16 @@ pub(crate) fn register_in(
 }
 
 pub fn set_excludes(dir: &Path, id: i64, patterns: &[String]) -> Result<()> {
-    set_options(dir, id, patterns, None)
+    set_options(dir, id, patterns, None, None)
 }
 
-pub fn set_options(dir: &Path, id: i64, patterns: &[String], archives: Option<bool>) -> Result<()> {
+pub fn set_options(
+    dir: &Path,
+    id: i64,
+    patterns: &[String],
+    archives: Option<bool>,
+    embedded: Option<bool>,
+) -> Result<()> {
     let mut db = connect(&dir.join("main.db"), false)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     ensure!(
@@ -119,6 +126,17 @@ pub fn set_options(dir: &Path, id: i64, patterns: &[String], archives: Option<bo
         )? == 1,
         "找不到文件夹"
     );
+    // 图片开关和排除规则一起提交。首次开启时也需要重试此前只有插图、没有正文的文件。
+    if let Some(enabled) = embedded {
+        if enabled {
+            tx.execute(
+                "INSERT OR IGNORE INTO meta(key,value) VALUES('embedded:'||?1,'pending')",
+                [id],
+            )?;
+        } else {
+            tx.execute("DELETE FROM meta WHERE key='embedded:'||?1", [id])?;
+        }
+    }
     if archives == Some(false) {
         tx.execute(
             "DELETE FROM files WHERE root_id=?1 AND container_id IS NOT NULL",
@@ -130,14 +148,16 @@ pub fn set_options(dir: &Path, id: i64, patterns: &[String], archives: Option<bo
     Ok(())
 }
 
+pub(crate) fn delete_root(tx: &rusqlite::Transaction<'_>, id: i64) -> Result<usize> {
+    tx.execute("DELETE FROM meta WHERE key='embedded:'||?1", [id])?;
+    Ok(tx.execute("DELETE FROM roots WHERE id=?1", [id])?)
+}
+
 pub fn remove(dir: &Path, id: i64) -> Result<()> {
     let mut db = connect(&dir.join("main.db"), false)?;
     let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     crate::projects::forget_root(&tx, id)?;
-    ensure!(
-        tx.execute("DELETE FROM roots WHERE id=?1", [id])? == 1,
-        "找不到文件夹"
-    );
+    ensure!(delete_root(&tx, id)? == 1, "找不到文件夹");
     tx.commit()?;
     Ok(())
 }
@@ -276,10 +296,16 @@ impl Reader {
             .optional()?)
     }
 
+    pub fn pending_embedded(&self) -> Result<std::collections::BTreeSet<i64>> {
+        Ok(self.0.prepare("SELECT r.id FROM roots r JOIN meta m ON m.key='embedded:'||r.id WHERE m.value='pending'")?
+            .query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn roots(&self) -> Result<Vec<Root>> {
         let archives = self.archive_roots()?;
         let mut stmt = self.0.prepare(
-            "SELECT r.id,v.uid,v.mount_path,r.rel_path,r.excludes,v.kind,v.label,v.id FROM roots r
+            "SELECT r.id,v.uid,v.mount_path,r.rel_path,r.excludes,v.kind,v.label,v.id,
+             EXISTS(SELECT 1 FROM meta WHERE key='embedded:'||r.id) FROM roots r
              JOIN volumes v ON r.volume_id=v.id ORDER BY r.id",
         )?;
         let mut rows = stmt.query([])?;
@@ -287,6 +313,7 @@ impl Reader {
         while let Some(row) = rows.next()? {
             result.push(Root {
                 archives: archives.contains(&row.get(0)?),
+                embedded: row.get(8)?,
                 id: row.get(0)?,
                 uid: row.get(1)?,
                 volume_id: row.get(7)?,
@@ -371,16 +398,26 @@ impl Batch<'_> {
         };
         Ok(self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM roots r JOIN volumes v ON v.id=r.volume_id
-            WHERE r.id=?1 AND v.uid=?2 AND r.rel_path=?3 AND r.excludes=?4 AND r.archives=?5)",
+            WHERE r.id=?1 AND v.uid=?2 AND r.rel_path=?3 AND r.excludes=?4 AND r.archives=?5
+            AND EXISTS(SELECT 1 FROM meta WHERE key='embedded:'||r.id)=?6)",
             params![
                 id,
                 root.uid,
                 root.relative,
                 serde_json::to_string(&root.excludes)?,
-                root.archives
+                root.archives,
+                root.embedded
             ],
             |r| r.get(0),
         )?)
+    }
+
+    pub fn finish_embedded(&self, id: i64) -> Result<()> {
+        self.db.execute(
+            "UPDATE meta SET value='1' WHERE key='embedded:'||?1 AND value='pending'",
+            [id],
+        )?;
+        Ok(())
     }
 
     pub fn save_scanned_formats(&self, value: &str) -> Result<()> {
@@ -466,4 +503,38 @@ impl Reader {
             )
             .optional()?)
     }
+}
+
+#[test]
+fn embedded_images_are_opt_in_and_scoped_to_the_folder() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let data = temp.path();
+    let mut writer = crate::Writer::create(data)?;
+    let id = register(data, "test", "/sample", "one", 1)?;
+    let other = register(data, "test", "/sample", "two", 1)?;
+    let initial = Reader::open(data)?.roots()?;
+    assert!(initial.iter().all(|r| !r.embedded));
+    set_options(data, id, &[], Some(false), Some(true))?;
+    let roots = Reader::open(data)?.roots()?;
+    assert!(roots[0].embedded && !roots[0].archives);
+    assert!(!roots[1].embedded);
+    assert!(writer.embedded_enabled(id)? && !writer.embedded_enabled(other)?);
+    assert!(Reader::open(data)?.pending_embedded()?.contains(&id));
+    writer.transaction(|batch| {
+        assert!(!batch.root_matches(&initial, id)?);
+        assert!(batch.root_matches(&roots, id)?);
+        batch.finish_embedded(id)
+    })?;
+    set_excludes(data, id, &["tmp/*".into()])?;
+    assert!(Reader::open(data)?.pending_embedded()?.is_empty());
+    assert!(writer.embedded_enabled(id)?);
+    set_options(data, id, &[], Some(true), Some(false))?;
+    let roots = Reader::open(data)?.roots()?;
+    assert!(roots[0].archives && !roots[0].embedded);
+    assert!(!writer.embedded_enabled(id)?);
+    set_options(data, other, &[], None, Some(true))?;
+    remove(data, other)?;
+    let new = register(data, "test", "/sample", "three", 2)?;
+    assert!(!writer.embedded_enabled(new)?);
+    Ok(())
 }

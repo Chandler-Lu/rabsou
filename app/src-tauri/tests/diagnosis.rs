@@ -157,7 +157,7 @@ fn format_rules_and_archive_states_use_the_outer_file() {
     assert_eq!(diagnose(&s, "test.zip").code, "archives_off");
     assert_eq!(diagnose(&s, "test.zip/entry.txt").code, "archives_off");
     drop(s);
-    store::catalog::set_options(&data, id, &[], Some(true)).unwrap();
+    store::catalog::set_options(&data, id, &[], Some(true), None).unwrap();
     store::Writer::open(&data)
         .unwrap()
         .transaction(|tx| {

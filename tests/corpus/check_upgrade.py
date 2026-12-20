@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from check_embedded import generate
+from check_embedded import enable_embedded, generate
 
 
 def check(old, new, office, pdfs, model, font, work):
@@ -62,6 +62,8 @@ def check(old, new, office, pdfs, model, font, work):
     assert len(before) == 350 and len(hits['正文定位']) == 10 and len(hits['迁移核对内容']) == 40
     assert results(new) == hits
     snapshot(1)
+    # 此用例覆盖选择识别内嵌图片时的迁移和全文命中。
+    enable_embedded(db)
     report = run(new,'index')
     after = snapshot(2)
     now = results(new)

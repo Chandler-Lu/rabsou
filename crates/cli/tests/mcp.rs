@@ -474,7 +474,7 @@ fn archive_paths_survive_search_and_read() {
     let dir = fixture();
     let path = dir.path();
     projects::set_mcp_projects(path, &[1]).unwrap();
-    store::catalog::set_options(path, 1, &[], Some(true)).unwrap();
+    store::catalog::set_options(path, 1, &[], Some(true), None).unwrap();
     let relative = "合同.zip/附件/报价.docx";
     Writer::open(path)
         .unwrap()

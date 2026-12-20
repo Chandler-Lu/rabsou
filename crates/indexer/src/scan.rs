@@ -246,6 +246,7 @@ pub fn temporary_with_formats(
     let location = crate::roots::location(data, path)?;
     let root = Root {
         archives: false,
+        embedded: false,
         id: 1,
         volume_id: 1,
         uid: location.uid,
@@ -491,6 +492,16 @@ impl Scanner {
         let mut archives = Vec::new();
         let mut reclassified = Vec::new();
         let ocr_disabled = db.ocr_disabled()?;
+        let pending_embedded = db.pending_embedded()?;
+        let embedded_roots: BTreeSet<_> = roots
+            .iter()
+            .filter(|r| r.embedded && !ocr_disabled.contains(&r.id))
+            .map(|r| r.id)
+            .collect();
+        let disabled = |id: i64, kind| match kind {
+            Kind::Office | Kind::Legacy => !embedded_roots.contains(&id),
+            _ => ocr_disabled.contains(&id),
+        };
         let mut old = db.scan_files()?;
         // 整个目录读完才判定删除。跨轮次复用清单的容量，不保留上次的文件信息。
         let mut files = std::mem::take(&mut self.inventory);
@@ -562,7 +573,7 @@ impl Scanner {
                 let visual = matches!(kind, Kind::Image | Kind::Pdf)
                     || (kind == Kind::Iwork && !ocr_disabled.contains(&root.id));
                 let office = matches!(kind, Kind::Office | Kind::Legacy);
-                let images = office && !ocr_disabled.contains(&root.id);
+                let images = office && !disabled(root.id, kind);
                 let pending_model =
                     (visual || images) && previous.as_ref().is_some_and(|r| r.pending_ocr);
 
@@ -631,16 +642,12 @@ impl Scanner {
                     && unchanged
                     && previous.as_ref().is_some_and(|row| {
                         let path = Path::new(&meta.relative);
-                        let parser =
-                            parser_name(&formats, path, kind, ocr_disabled.contains(&root.id));
+                        let parser = parser_name(&formats, path, kind, disabled(root.id, kind));
                         if row.failed {
-                            return prior.for_path(path) == Some(kind)
-                                && parser_name(
-                                    &prior,
-                                    path,
-                                    kind,
-                                    ocr_disabled.contains(&root.id),
-                                ) == parser;
+                            return !(images && pending_embedded.contains(&root.id))
+                                && prior.for_path(path) == Some(kind)
+                                && parser_name(&prior, path, kind, disabled(root.id, kind))
+                                    == parser;
                         }
                         row.version.is_some_and(|v| v >= kind.version())
                             && row.parser.as_deref().is_some_and(|saved| {
@@ -771,12 +778,7 @@ impl Scanner {
                         hash,
                         item.engine.clone(),
                         item.defer,
-                        parser_name(
-                            &formats,
-                            &item.path,
-                            kind,
-                            ocr_disabled.contains(&item.meta.root),
-                        ),
+                        parser_name(&formats, &item.path, kind, disabled(item.meta.root, kind)),
                     ))
                     .or_default()
                     .push(item),
@@ -945,15 +947,22 @@ impl Scanner {
             }
             let (flags, parser) = if !doc.pictures.is_empty() {
                 let job = crate::recognize::embedded::Job {
+                    root: files[0].meta.root,
                     path: &files[0].path,
                     hash: *hash,
                     external: picture_job,
                     gate,
                 };
-                (
-                    local.pictures(writer, job, &mut doc, &mut picture_links, &mut report)?,
-                    base_parser.to_string(),
-                )
+                let std::ops::ControlFlow::Continue(flags) =
+                    local.pictures(writer, job, &mut doc, &mut picture_links, &mut report)?
+                else {
+                    // 中途关闭时，下一轮按新设置解析，不能缓存只识别了部分图片的正文。
+                    for file in files {
+                        advance(file.meta.root)?;
+                    }
+                    continue;
+                };
+                (flags, base_parser.to_string())
             } else if let Some((flags, parser)) = external {
                 (Ok(flags), parser)
             } else {
@@ -1031,6 +1040,14 @@ impl Scanner {
             }
         }
         writer.transaction(|batch| {
+            for id in pending_embedded {
+                if !offline.contains(&id)
+                    && !skipped.contains(&id)
+                    && batch.root_matches(&roots, id)?
+                {
+                    batch.finish_embedded(id)?;
+                }
+            }
             if applied != self.applied {
                 batch.save_scanned_formats(&serde_json::to_string(&applied)?)?;
             }
@@ -1104,6 +1121,10 @@ fn parse_groups(
                 &paths,
                 formats,
                 &std::sync::atomic::AtomicBool::new(false),
+                |id| {
+                    let ((_, _, _, _, parser), _) = &groups[id];
+                    !parser.ends_with("@noocr")
+                },
                 |id| gate.processing(&groups[id].1[0].meta),
                 |row| {
                     tx.send(row)

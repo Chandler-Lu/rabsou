@@ -154,6 +154,7 @@ export const folderText = {
   add: 'Add folders', cancel: 'Cancel', title: 'Folders to index', edit: 'Manage folder', done: 'Done',
   confirmHint: 'Remove this folder from the current project only. Your files and indexes used by other projects will be kept.',
   rules: 'Exclusions, one per line', rulesExample: 'Drafts/**\n*.tmp.pdf',
+  embedded: 'Search text in embedded images', embeddedHint: 'Recognizing images in Office files takes extra time. Turning this off removes image text on the next index update and keeps the document text.',
   archives: 'Search inside ZIP and 7z archives', archiveHint: 'Indexing takes longer. Turning this off removes archive entries from search results for this folder.',
   rulesHint: 'Enter file names or relative paths. Use * within one level and ** across levels.',
   remove: 'Remove folder', confirm: 'Remove', save: 'Save', unindexed: 'Files not indexed', parseFailed: 'Processing failed', close: 'Close',

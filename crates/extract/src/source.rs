@@ -59,6 +59,15 @@ impl Source<'_> {
         target: Option<&str>,
         pdf: Option<&PdfParser>,
     ) -> Result<Extracted, Failure> {
+        self.extract_with_pictures(target, pdf, true)
+    }
+
+    pub fn extract_with_pictures(
+        self,
+        target: Option<&str>,
+        pdf: Option<&PdfParser>,
+        collect_pictures: bool,
+    ) -> Result<Extracted, Failure> {
         let kind = self.kind(target).ok_or(Failure::Unsupported)?;
         if kind == Kind::Iwork {
             return crate::iwork::read(self, target, pdf);
@@ -69,7 +78,7 @@ impl Source<'_> {
         if kind == Kind::Pdf {
             return pdf.ok_or(Failure::Unsupported)?.extract_source(self);
         }
-        crate::read_source(self, kind, target)
+        crate::read_source(self, kind, target, collect_pictures)
     }
 
     pub fn render(
