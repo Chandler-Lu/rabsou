@@ -4,6 +4,7 @@ use anyhow::{Result, ensure};
 use search::{Engine, Flags, Input, parse};
 use std::{
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
     time::Instant,
 };
@@ -101,6 +102,12 @@ fn main() -> Result<()> {
         .map_err(anyhow::Error::msg)?;
         let candidates = engine.candidates(&q)?.len();
         let warm = engine.search(&q)?;
+        // 在计时区间外核对完整结果顺序、文件编号、命中次数和分数。
+        let mut digest = DefaultHasher::new();
+        for hit in &warm {
+            (hit.id, hit.count, hit.name_hit, hit.score.to_bits()).hash(&mut digest);
+        }
+        eprintln!("{i} {}", digest.finish());
         let mut times = Vec::new();
         for _ in 0..5 {
             let start = Instant::now();

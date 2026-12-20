@@ -1306,7 +1306,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
 name = "egress"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.21.7",
  "blake3",
@@ -1556,7 +1556,7 @@ dependencies = [
 
 [[package]]
 name = "extract"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "encoding_rs",
  "flate2",
@@ -2525,7 +2525,7 @@ checksum = "6e44b0a4eaa4c82f441d50a963f2d5f05a787240aeee097597033e72accfd22f"
 
 [[package]]
 name = "index"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "pinyin",
@@ -2538,7 +2538,7 @@ dependencies = [
 
 [[package]]
 name = "indexer"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -2656,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "ipc"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "rmp-serde",
  "serde",
@@ -3794,7 +3794,7 @@ dependencies = [
 
 [[package]]
 name = "ocr"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "image",
  "oar-ocr",
@@ -4353,7 +4353,7 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "rabsou"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "egress",
  "global-hotkey",
@@ -4377,7 +4377,7 @@ dependencies = [
 
 [[package]]
 name = "rabsou-cli"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "indexer",
@@ -4820,7 +4820,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "search"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "index",
@@ -4896,7 +4896,7 @@ dependencies = [
 
 [[package]]
 name = "semantic"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -5249,7 +5249,7 @@ checksum = "ff7589a1859b09232522bb9edf076ca7fcf14ded96685d3fa629db73023ffbb7"
 
 [[package]]
 name = "store"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "blake3",
@@ -5841,7 +5841,7 @@ dependencies = [
 
 [[package]]
 name = "text"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "regex",
  "regex-syntax",
