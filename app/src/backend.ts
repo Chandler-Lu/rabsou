@@ -19,7 +19,12 @@ export type ReleaseCheck = { status: 'available', tag: string } | { status: 'cur
 export const searchPreferences = reactive({
   history: true, approximate: false, synonyms: false, nearDefault: 10, facets: true,
 })
-export type Diagnosis = { id: number, code: string, fileId: number | null, rootId: number | null,
+export type Formats = {
+  rules: Record<string, string>
+  builtins: Record<string, string[]>
+  unknown: { ext: string, count: number }[]
+}
+export type Diagnosis = { limit?: string | null, id: number, code: string, fileId: number | null, rootId: number | null,
   rule: string | null, suggestion: SearchSpec | null, report: { steps: string[], flags: string[] } }
 export type DuplicateGroup = { savings: number, copies: { fileId: number, path: string, size: number, mtime: number }[] }
 export type SynonymGroup = { terms: string[], enabled: boolean, note: string | null }
@@ -69,7 +74,7 @@ export type Log = {
   files: { path: string, pages: number, chars: number }[], chars: number
 }
 export type CatalogItem = {
-  id: number, name: string, relative: string, root: number, failure: string | null, partial: boolean, offline: boolean
+  id: number, name: string, relative: string, root: number, failure: string | null, limit?: string | null, partial: boolean, offline: boolean
 }
 export type Counts = [number, number, number][]
 type Update = { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
@@ -269,6 +274,8 @@ export const backend = {
     core().invoke<HistoryRecord>('saved_save', { spec, name, generation }),
   savedRename: (id: number, name: string) => core().invoke<HistoryRecord>('saved_rename', { id, name }),
   savedDelete: (id: number) => core().invoke<void>('saved_delete', { id }),
+  formatsGet: () => core().invoke<Formats>('formats_get'),
+  formatsSet: (rules: Formats['rules']) => core().invoke<Formats>('formats_set', { rules }),
   settings: () => core().invoke<Settings>('get_settings'),
   mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
   saveSettings: (patch: Partial<Settings> & { mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),

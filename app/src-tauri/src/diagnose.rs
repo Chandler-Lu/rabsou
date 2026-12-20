@@ -13,6 +13,7 @@ pub struct Diagnosis {
     pub root_id: Option<i64>,
     pub file_id: Option<i64>,
     pub rule: Option<String>,
+    pub limit: Option<String>,
     pub suggestion: Option<SearchSpec>,
     pub report: Report,
 }
@@ -238,6 +239,7 @@ impl Session {
             root_id: None,
             file_id: None,
             rule: None,
+            limit: None,
             suggestion: None,
             report: Report {
                 app: env!("CARGO_PKG_VERSION"),
@@ -281,6 +283,19 @@ impl Session {
             return Ok(d.finish(code));
         }
         d.ok();
+        if self.formats.ignored(&path) {
+            return Ok(d.finish("ignored_ext"));
+        }
+        if !root.archives
+            && (kind == Some(Kind::Archive)
+                || path
+                    .ancestors()
+                    .skip(1)
+                    .take_while(|p| p.starts_with(Path::new(&root.path)))
+                    .any(|p| self.formats.for_path(p) == Some(Kind::Archive) && p.is_file()))
+        {
+            return Ok(d.finish("archives_off"));
+        }
         if kind.is_none() {
             return Ok(d.finish("unsupported_format"));
         }
@@ -294,13 +309,22 @@ impl Session {
         };
         d.file_id = Some(file.id);
         d.ok();
+        d.limit = self.limit_detail(file);
+        // 成员路径是虚拟路径。核对磁盘上的最外层包，报告仍使用成员大小。
+        let (meta, size, expected_time) = if let Some(member) = &file.member {
+            d.report.size = file.size;
+            (member.outer_path.metadata().ok(), member.size, member.mtime)
+        } else {
+            (meta, file.size, file.mtime)
+        };
         let mtime = meta
+            .as_ref()
             .and_then(|m| m.modified().ok())
             .map(|m| m.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64);
         if root.offline
             || !file.available()
-            || file.size != d.report.size
-            || mtime != Some(file.mtime)
+            || meta.is_none_or(|m| m.len() != size)
+            || mtime != Some(expected_time)
         {
             return Ok(d.finish("stale"));
         }

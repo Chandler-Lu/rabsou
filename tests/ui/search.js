@@ -1926,3 +1926,50 @@ window.checkArchiveMembers = async () => {
     core.invoke = invoke
   }
 }
+
+window.checkFormats = async (keep = false) => {
+  const core = window.__TAURI__.core
+  const invoke = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  let saved
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'formats_get') return {
+      rules: { log: 'ignore', md: 'html' },
+      builtins: { plain: ['txt','md','log'], html: ['html'], archive: ['zip','7z'] },
+      unknown: [{ ext: 'nfo', count: 312 }, { ext: 'dbx', count: 9 }],
+    }
+    if (cmd === 'formats_set') { saved = args.rules; return }
+    return invoke(cmd,args)
+  }
+  try {
+    await click('.show-settings')
+    await click('.settings .open-formats')
+    const field = el('.formats form input')
+    const type = async value => {
+      field.value = value
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      await nextFrame()
+      await click('.formats form button')
+    }
+    await type('a/b')
+    if (!el('.formats [role=alert]')) throw Error('未拦截无效扩展名')
+    await type('.ABC')
+    await click('.formats .rule:not(form) button')
+    await click('.formats [value=unknown]')
+    if (!el('.formats .unknown-row').textContent.includes('312')) throw Error('统计顺序错误')
+    await click('.formats .unknown-row button')
+    await click('.formats [value=builtins]')
+    await click('.formats .builtin button')
+    await click('.formats .builtin button')
+    await click('.formats .builtin:last-child button')
+    await click('.formats [value=custom]')
+    if (el('.formats .scroll').scrollWidth > el('.formats .scroll').clientWidth + 1) throw Error('格式页横向溢出')
+    if (keep) return true
+    await click('.formats .primary')
+    if (saved?.md !== 'html' || saved.abc !== 'txt' || saved.nfo !== 'txt' || saved.zip !== 'ignore'
+        || saved['7z'] !== 'ignore' || Object.keys(saved).length !== 5) throw Error('规则保存错误')
+    await click('.settings .actions button')
+    return { aliases: 3, ignored: 2, removed: 1, invalid: 1 }
+  } finally { core.invoke = invoke }
+}

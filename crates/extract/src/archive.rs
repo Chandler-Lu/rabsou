@@ -24,6 +24,7 @@ pub struct Entry {
     pub mtime: i64,
     pub encrypted: bool,
     pub failure: Option<Failure>,
+    pub total_exceeded: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -45,6 +46,23 @@ fn limit(size: u64, compressed: u64, total: u64) -> bool {
     size > MAX_MEMBER
         || total > MAX_TOTAL
         || (size > 64 << 20 && size > compressed.saturating_mul(100))
+}
+
+impl Entry {
+    pub fn limit_code(&self) -> Option<&'static str> {
+        if self.failure != Some(Failure::Limit) {
+            return None;
+        }
+        Some(if self.total_exceeded {
+            "limit_total"
+        } else if self.size > MAX_MEMBER {
+            "limit_member"
+        } else if limit(self.size, self.compressed, 0) {
+            "limit_ratio"
+        } else {
+            "limit_solid"
+        })
+    }
 }
 
 pub struct Archive(Format);
@@ -122,6 +140,7 @@ impl Archive {
             mtime,
             encrypted,
             failure,
+            total_exceeded: false,
         }))
     }
 
@@ -146,6 +165,7 @@ impl Archive {
             total = total.saturating_add(e.size);
             if total > MAX_TOTAL {
                 e.failure = Some(Failure::Limit);
+                e.total_exceeded = true;
             }
             entries.push(e);
         }

@@ -82,6 +82,7 @@ impl Seven {
                 mtime,
                 encrypted,
                 failure,
+                total_exceeded: total > MAX_TOTAL,
             });
         }
         (entries, a.files.len() > MAX_MEMBERS)

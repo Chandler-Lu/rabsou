@@ -115,6 +115,7 @@ pub struct CatalogItem {
     pub relative: String,
     pub root: i64,
     pub failure: Option<Failure>,
+    pub limit: Option<String>,
     pub partial: bool,
     pub offline: bool,
 }
@@ -243,6 +244,22 @@ impl Session {
         self.status.offline = self.status.roots.iter().filter(|r| r.offline).count();
     }
 
+    fn limit_detail(&self, file: &FileRecord) -> Option<String> {
+        if file.failure != Some(Failure::Limit) {
+            return None;
+        }
+        if let Some(reason) = file.member.as_ref().and_then(|m| m.limit.as_ref()) {
+            return Some(reason.clone());
+        }
+        let key = match self.formats.for_path(&file.path)? {
+            indexer::Kind::Archive => "limit_decoder",
+            indexer::Kind::Mobi => "limit_book",
+            indexer::Kind::Chm => "limit_help",
+            _ => "limit_stream",
+        };
+        Some(key.into())
+    }
+
     pub fn catalog(&self, failed: bool, start: usize) -> Vec<CatalogItem> {
         self.files
             .iter()
@@ -255,6 +272,7 @@ impl Session {
                 relative: file.relative.clone(),
                 root: file.root,
                 failure: file.failure,
+                limit: self.limit_detail(file),
                 partial: file.partial,
                 offline: self.offline(file),
             })

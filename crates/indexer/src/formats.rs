@@ -66,6 +66,10 @@ impl Formats {
         }
     }
 
+    pub fn ignored(&self, path: &Path) -> bool {
+        self.target(path) == Some("ignore")
+    }
+
     pub fn has_rule(&self, ext: &str) -> bool {
         self.0.contains_key(ext)
     }

@@ -99,7 +99,7 @@ defineExpose({ show })
           <button :title="path(item)" :aria-label="previewText.reveal + ' ' + item.name"
             :disabled="item.offline" @click="reveal(item)">{{ path(item) }}</button>
           <span v-if="item.offline">{{ t.offlineLabel }} </span>
-          <span v-if="item.failure">{{ failureText[item.failure] ?? t.parseFailed }}</span>
+          <span v-if="item.failure">{{ failureText[item.limit ?? item.failure] ?? t.parseFailed }}</span>
           <span v-if="item.partial">{{ t.partialFile }}</span>
         </div>
         <button v-if="failed" :disabled="paused || waiting != null || item.offline" @click="retry(item.id)">

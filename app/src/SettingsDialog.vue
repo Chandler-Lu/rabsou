@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { feedback } from './locales/feedback'
+import FormatDialog from './FormatDialog.vue'
+import { formatsText } from './messages'
 import AboutSection from './AboutSection.vue'
 import BackupDialog from './BackupDialog.vue'
 import ModelDialog from './ModelDialog.vue'
@@ -12,6 +14,7 @@ import { languageNames, preference, systemLocale, folderText as f, settingsText 
 
 import SynonymDialog from './SynonymDialog.vue'
 import { toolsText } from './messages'
+const formatDialog = ref<InstanceType<typeof FormatDialog>>()
 const synonyms = ref<InstanceType<typeof SynonymDialog>>()
 const props = defineProps<{ projects: Project[], activeId: number | null }>()
 const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'], dictionary: [], imported: [] }>()
@@ -130,10 +133,11 @@ async function save() {
   } finally { saving.value = false }
 }
 
-defineExpose({ show, models: () => models.value?.show(), needModel: () => models.value?.need() })
+defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => models.value?.show(), needModel: () => models.value?.need() })
 </script>
 
 <template>
+  <FormatDialog ref="formatDialog" />
   <SynonymDialog ref="synonyms" @changed="emit('dictionary')" />
   <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading" @close="shown = false">
     <div class="heading"><h2 id="settings-heading">{{ t.title }}</h2></div>
@@ -229,6 +233,10 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
         </template>
       </div>
       <div class="links divider">
+        <button type="button" class="open-formats" @click="formatDialog?.show()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h4"/></svg>
+          {{ formatsText.title }}<span aria-hidden="true">›</span>
+        </button>
         <button type="button" class="open-models" @click="models?.show()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M8 9V8h8v1m-4 0v7m-2 0h4"/></svg>
           {{ modelText.title }}<span aria-hidden="true">›</span>
@@ -286,7 +294,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
 .choice svg { stroke-width: 9; width: 19px; color: var(--ink); }
 .capture input { flex: 1; }
 .capture button { color: var(--green); padding-inline: 10px; }
-.links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--row-gap); }
+.links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--row-gap); }
 .links button { display: flex; gap: 8px; align-items: center; min-height: var(--control); padding: 7px 10px; background: var(--mist); font-size: 13px; }
 .links svg { width: 18px; color: var(--green); }
 .links span { margin-left: auto; color: var(--muted); font-size: 20px; line-height: 1; }

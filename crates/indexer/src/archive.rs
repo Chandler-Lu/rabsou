@@ -151,6 +151,8 @@ struct Stamp {
 struct Snapshot {
     #[serde(default)]
     hashes: BTreeMap<i64, [u8; 32]>,
+    #[serde(default)]
+    limits: BTreeMap<i64, String>,
     excludes: Vec<String>,
     formats: Formats,
     versions: Vec<u32>,
@@ -326,6 +328,9 @@ impl Walk<'_, '_> {
                 if let Some(hash) = self.old.hashes.get(&child) {
                     self.next.hashes.insert(child, *hash);
                 }
+                if let Some(reason) = entry.limit_code() {
+                    self.next.limits.insert(child, reason.into());
+                }
                 self.report.reused += 1;
                 self.next.entries.insert(child, stamp);
                 continue;
@@ -354,6 +359,9 @@ impl Walk<'_, '_> {
                 }
                 _ => unreachable!(),
             };
+            if let Some(reason) = entry.limit_code() {
+                self.next.limits.insert(child, reason.into());
+            }
             self.next.entries.insert(child, stamp);
         }
         let mut stream = self.generation;

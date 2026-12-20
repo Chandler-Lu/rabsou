@@ -2,11 +2,11 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue'
 import { backend, type Diagnosis, type SearchSpec } from './backend'
-import { diagnosticText as d, failureText, filterText, folderText, toolsText as t } from './messages'
+import { diagnosticText as d, formatsText, failureText, filterText, folderText, toolsText as t } from './messages'
 import { feedback } from './locales/feedback'
 
 const props = defineProps<{ generation: number, spec?: SearchSpec, queryId?: number }>()
-const emit = defineEmits<{ apply: [spec: SearchSpec], project: [mode: 'add' | 'folder' | 'list', root?: number], remember: [] }>()
+const emit = defineEmits<{ formats: [], apply: [spec: SearchSpec], project: [mode: 'add' | 'folder' | 'list', root?: number], remember: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const mode = ref<'diagnose' | 'export'>('diagnose')
 const issue = shallowRef<Diagnosis>()
@@ -63,7 +63,7 @@ function check(path?: string) {
   })
 }
 function explain(code: string) {
-  return code.startsWith('failed:') ? failureText[code.slice(7)] : d[code as keyof typeof d]
+  return code.startsWith('failed:') ? failureText[issue.value?.limit ?? code.slice(7)] : d[code as keyof typeof d]
 }
 function apply(spec: SearchSpec) { close(); emit('apply', spec) }
 function project(page: 'add' | 'folder' | 'list') {
@@ -105,6 +105,8 @@ defineExpose({ show, check })
             </li>
           </ol>
           <p v-if="issue.rule">{{ issue.rule }}</p>
+          <button v-if="issue.code === 'archives_off'" @click="project('folder')">{{ folderText.archives }}</button>
+          <button v-if="['ignored_ext','unsupported_format'].includes(issue.code)" @click="close(); emit('formats')">{{ formatsText.title }}</button>
           <button v-if="issue.suggestion" @click="apply(issue.suggestion)">
             {{ issue.code === 'filtered_out' ? filterText.clear : d.apply }}</button>
           <button v-if="issue.code === 'outside_project'" @click="project('add')">{{ folderText.add }}</button>

@@ -87,6 +87,7 @@ def check(cli, base):
             block = bytes(1 << 20)
             for _ in range(1024):
                 f.write(block)
+        z.writestr('高压缩比.txt', bytes(65 << 20))
         z.writestr('正常.txt', '上限后正常正文')
     (base / 'secret.txt').write_text('加密测试内容')
     subprocess.run(['zip', '-q', '-P', 'sample', root / '加密.zip', 'secret.txt'],
@@ -106,6 +107,11 @@ def check(cli, base):
     with sqlite3.connect(data / 'main.db') as db:
         assert db.execute('SELECT count(*) FROM egress_log').fetchone() == (0,)
         assert not db.execute('PRAGMA foreign_key_check').fetchall()
+        outer = current['上限.zip'][0]
+        limits = json.loads(db.execute("SELECT value FROM meta WHERE key=?", (f'archive:{outer}',)).fetchone()[0])['limits']
+        assert limits[str(current['上限.zip/大文件.txt'][0])] == 'limit_member'
+        assert limits[str(current['上限.zip/高压缩比.txt'][0])] == 'limit_ratio'
+    print('成员大小与压缩比分别提示=2')
     print('合成包=20 UTF-8=200 GBK=200 扩展字段=1 嵌套=3 超限=limit 加密=password 外发=0', flush=True)
     (root / '回退.zip').write_bytes(archive({'X.txt': '回退编码文字'}).replace(b'X.txt', b'\x82.txt'))
     (root / '数量.zip').write_bytes(archive({f'{i}.zzz': b'' for i in range(10001)}))

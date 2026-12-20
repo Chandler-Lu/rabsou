@@ -5,13 +5,15 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+pub struct MemberDetails {
+    pub hashes: BTreeMap<i64, [u8; 32]>,
+    pub limits: BTreeMap<i64, String>,
+}
+
 impl Reader {
-    pub fn member_hashes(&self, outer: i64) -> Result<BTreeMap<i64, [u8; 32]>> {
-        #[derive(serde::Deserialize)]
-        struct State {
-            #[serde(default)]
-            hashes: BTreeMap<i64, [u8; 32]>,
-        }
+    pub fn member_details(&self, outer: i64) -> Result<MemberDetails> {
         let state: Option<String> = self
             .0
             .query_row(
@@ -22,9 +24,8 @@ impl Reader {
             .optional()?;
         Ok(state
             .filter(|s| !s.is_empty())
-            .map(|s| serde_json::from_str::<State>(&s))
+            .map(|s| serde_json::from_str::<MemberDetails>(&s))
             .transpose()?
-            .map(|v| v.hashes)
             .unwrap_or_default())
     }
 

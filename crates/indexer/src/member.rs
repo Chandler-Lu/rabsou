@@ -21,6 +21,7 @@ pub struct Member {
     pub size: u64,
     pub mtime: u64,
     pub chain: Vec<String>,
+    pub limit: Option<String>,
     pub hash: Option<[u8; 32]>,
 }
 
@@ -30,7 +31,7 @@ pub(super) fn resolve(
     roots: &BTreeMap<i64, Arc<Root>>,
 ) -> Result<BTreeMap<i64, Box<Member>>> {
     let mut members = BTreeMap::new();
-    let mut hashes = BTreeMap::new();
+    let mut details = BTreeMap::new();
     for file in files.iter().filter(|f| f.container_id.is_some()) {
         let mut cursor = file;
         let mut chain = Vec::new();
@@ -53,13 +54,17 @@ pub(super) fn resolve(
         let root = roots
             .get(&file.meta.root)
             .ok_or_else(|| anyhow::anyhow!("目录已移除"))?;
-        let hash = if file.text_id.is_none() {
-            if let std::collections::btree_map::Entry::Vacant(e) = hashes.entry(cursor.id) {
-                e.insert(db.member_hashes(cursor.id)?);
+        let (hash, limit) = if file.text_id.is_none() {
+            if let std::collections::btree_map::Entry::Vacant(e) = details.entry(cursor.id) {
+                e.insert(db.member_details(cursor.id)?);
             }
-            hashes[&cursor.id].get(&file.id).copied()
+            let info = &details[&cursor.id];
+            (
+                info.hashes.get(&file.id).copied(),
+                info.limits.get(&file.id).cloned(),
+            )
         } else {
-            None
+            (None, None)
         };
         members.insert(
             file.id,
@@ -69,6 +74,7 @@ pub(super) fn resolve(
                 size: cursor.meta.size as u64,
                 mtime: cursor.meta.mtime as u64,
                 chain,
+                limit,
                 hash,
             }),
         );

@@ -467,3 +467,38 @@ fn multiple_projects_share_one_ranking_and_revoke_independently() {
     );
     c.finish();
 }
+
+#[test]
+fn archive_paths_survive_search_and_read() {
+    use store::archives::State;
+    let dir = fixture();
+    let path = dir.path();
+    projects::set_mcp_projects(path, &[1]).unwrap();
+    store::catalog::set_options(path, 1, &[], Some(true)).unwrap();
+    let relative = "合同.zip/附件/报价.docx";
+    Writer::open(path)
+        .unwrap()
+        .transaction(|tx| {
+            let mut meta = FileMeta {
+                root: 1,
+                relative: "合同.zip".into(),
+                size: 100,
+                mtime: 1,
+                ctime: 1,
+            };
+            let id = tx.archive_file(&meta, None, State::Container(false))?;
+            let text = tx.put(Input::plain("压缩包内部报价"))?;
+            meta.relative = relative.into();
+            tx.archive_file(&meta, Some(id), State::Text(text, false))?;
+            Ok(())
+        })
+        .unwrap();
+    search::synchronize(path).unwrap();
+    let mut client = Client::start(path, &["--project", "甲"]);
+    let page = client.data("rabsou_search", json!({"query":"内部报价"}));
+    let hit = &page["hits"][0];
+    assert_eq!(hit["relative"], relative);
+    let doc = client.data("rabsou_read", json!({"sourceId":hit["sourceId"]}));
+    assert_eq!(doc["relative"], relative);
+    client.finish();
+}

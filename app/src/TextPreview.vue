@@ -152,7 +152,7 @@ defineExpose({ jump })
     </div>
     <div v-if="hit.container" class="member-notice">{{ t.memberNotice }}</div>
     <div class="preview-tools">
-      <div v-if="picture != null || location?.kind === 'embedded' || ['pdf','png','jpg','jpeg','bmp','webp','tif','tiff','heic','heif'].includes(previewExt)" class="view-mode">
+      <div v-if="picture != null || location?.kind === 'embedded' || ['pdf','png','jpg','jpeg','bmp','webp','tif','tiff','heic','heif','hif'].includes(previewExt)" class="view-mode">
         <button :aria-pressed="!original" @click="original = false; picture = undefined; nextTick(center)">{{ t.text }}</button>
         <button :aria-pressed="original" :disabled="hit.offline || (loading && !first)" @click="location?.kind === 'embedded' ? showPicture(location.page ?? 0) : original = true">{{ previewExt === 'pdf' ? t.pdf : t.picture }}</button>
       </div>

@@ -80,7 +80,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
     (
         Kind::Image,
         &[
-            "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "heic", "heif",
+            "png", "jpg", "jpeg", "bmp", "webp", "tif", "tiff", "heic", "heif", "hif",
         ],
     ),
     (Kind::Pdf, &["pdf"]),

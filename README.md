@@ -56,12 +56,14 @@
 | 笔记与思维导图 | Jupyter Notebook 的代码、文字和纯文本输出，每个单元最多 64 KiB。XMind 8 和新版 XMind 的主题、备注、标签 |
 | 电子书与帮助 | MOBI、AZW、AZW3 的未压缩或 PalmDOC 正文及 CHM 内的 HTML 页面。加密书提示需要密码，HUFF/CDIC 压缩暂不支持 |
 | 文本、代码、网页与邮件 | 支持 TXT、Markdown、CSV、JSON、日志、常见源代码、HTML、RTF、EML 和 EPUB |
-| 图片与扫描件 | 识别 PNG、JPEG、TIFF、BMP、WebP、HEIC、HEIF 主图和扫描 PDF 中的文字，可对照原图或原页 |
+| 图片与扫描件 | 识别 PNG、JPEG、TIFF、BMP、WebP、HEIC、HEIF、HIF 主图和扫描 PDF 中的文字，可对照原图或原页 |
 | 旧版 Office、WPS 和 OFD | 尽量提取 DOC、XLS、PPT、WPS、ET、DPS、WPT、ETT、DPT、OFD 中的文字。部分模板可能没有可搜索的正文 |
 
 兔搜读取带宏文档时不会执行宏。
 
 **HEIC 和 HEIF** 使用系统解码器。在 Windows 上遇到缺少解码器的提示时，请从微软应用商店安装「HEIF 图像扩展」和「HEVC 视频扩展」，再重试失败文件。本版跳过图像序列和 AVIF。
+
+**设置 → 格式** 可查看当前项目未识别的扩展名，按文件数排列。比如把 .nfo 设为文本，或将 .log 设为忽略。映射对所有项目生效，保存后触发重新扫描，原文件保留。
 
 **ZIP 和 7z** 默认只搜索压缩包名。在「管理项目」中点开文件夹，勾选「搜索压缩包内的文件」即可索引包内正文，最多展开三层。打开成员会解压一份只读副本，修改不会写回压缩包。在文件管理器中显示会定位到最外层压缩包。
 

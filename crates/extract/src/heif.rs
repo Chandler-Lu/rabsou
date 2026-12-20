@@ -4,7 +4,9 @@ use super::{Failure, RenderedPage, Source, picture};
 use std::io::Read;
 
 pub fn matches(ext: &str) -> bool {
-    ext.eq_ignore_ascii_case("heic") || ext.eq_ignore_ascii_case("heif")
+    ext.eq_ignore_ascii_case("heic")
+        || ext.eq_ignore_ascii_case("heif")
+        || ext.eq_ignore_ascii_case("hif")
 }
 
 fn check_header(header: &[u8]) -> Result<(), Failure> {

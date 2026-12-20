@@ -477,6 +477,7 @@ pub(super) async fn check_update(
 pub(super) struct FormatSettings {
     rules: indexer::Formats,
     unknown: Vec<indexer::Unknown>,
+    builtins: std::collections::BTreeMap<&'static str, &'static [&'static str]>,
 }
 
 #[tauri::command]
@@ -489,7 +490,15 @@ pub(super) fn formats_get(app: AppHandle) -> FormatSettings {
         .unwrap_or_default();
     // 保存后，扫描完成前先从上次统计中移除已处理的扩展名。
     unknown.retain(|item| !rules.has_rule(&item.ext));
-    FormatSettings { rules, unknown }
+    let builtins = indexer::BUILTINS
+        .iter()
+        .map(|(kind, extensions)| (kind.parser(), *extensions))
+        .collect();
+    FormatSettings {
+        rules,
+        unknown,
+        builtins,
+    }
 }
 
 #[tauri::command]
