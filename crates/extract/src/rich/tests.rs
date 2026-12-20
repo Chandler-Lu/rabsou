@@ -194,3 +194,47 @@ fn odf_slide_frames_and_notes() {
         })
     );
 }
+
+#[test]
+fn notebook_skips_media_and_preserves_cell_offsets() {
+    let input = serde_json::json!({"cells":[{"source":""},{"source":["代码","示例"],"outputs":[
+        {"output_type":"stream","text":"标准输出"},
+        {"data":{"text/plain":["文字","结果"],"image/png":"忽略","text/html":"忽略"}},
+        {"output_type":"error","traceback":["忽略"]}]},{"source":"兔".repeat(22000)}]});
+    let doc = parse(Kind::Ipynb, input.to_string().as_bytes()).unwrap();
+    assert_eq!(
+        doc.text,
+        format!("代码示例 标准输出 文字结果\n{}", "兔".repeat(65536 / 3))
+    );
+    assert_eq!(
+        doc.loc_at(0),
+        Some(Loc::Para {
+            index: 1,
+            heading: 0
+        })
+    );
+}
+
+#[test]
+fn xmind_both_containers_follow_topic_order() {
+    let zen = r#"[{"rootTopic":{"title":"根","labels":["标签"],"notes":{"plain":{"content":"备注&详情"}},"children":{"attached":[{"title":"子主题"}]}}},{"rootTopic":{"title":"下一张"}}]"#;
+    let old = r#"<xmap-content><sheet><topic><title>根</title><children><topics><topic><title>子主题</title></topic></topics></children><notes><plain>备注&amp;详情</plain></notes><labels><label>标签</label></labels></topic></sheet><sheet><topic><title>下一张</title></topic></sheet></xmap-content>"#;
+    for (name, data) in [("content.json", zen), ("content.xml", old)] {
+        let doc = book(Kind::Xmind, &[(name, data)]).unwrap();
+        assert_eq!(doc.text, "根 备注&详情 标签\n子主题\n下一张");
+        assert_eq!(
+            doc.loc_at(doc.text.find("子主题").unwrap()),
+            Some(Loc::Para {
+                index: 1,
+                heading: 0
+            })
+        );
+    }
+}
+
+#[test]
+fn truncated_book_and_help_headers_fail_closed() {
+    for kind in [Kind::Mobi, Kind::Chm] {
+        assert!(parse(kind, b"ITSF").is_err());
+    }
+}

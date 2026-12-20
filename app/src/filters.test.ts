@@ -71,3 +71,10 @@ test('开放文档与模板保留各自的筛选值和图标文字', () => {
 test('iWork 三类文件均可按原扩展名筛选', () => {
   for (const ext of ['pages', 'numbers', 'key']) expect(formats).toContain(ext)
 })
+
+test('笔记、电子书和帮助文件保留原扩展名', () => {
+  for (const ext of ['ipynb', 'xmind', 'azw3', 'azw', 'mobi', 'chm']) {
+    expect(formats).toContain(ext)
+    expect(compile({ types: ext.toUpperCase() })).toMatchObject({ exts: [ext] })
+  }
+})

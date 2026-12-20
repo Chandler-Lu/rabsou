@@ -66,6 +66,10 @@ pub enum Kind {
     Epub,
     Ofd,
     Odf,
+    Ipynb,
+    Xmind,
+    Mobi,
+    Chm,
     Iwork,
     Archive,
     Plain,
@@ -85,6 +89,10 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
     (Kind::Rtf, &["rtf"]),
     (Kind::Eml, &["eml"]),
     (Kind::Epub, &["epub"]),
+    (Kind::Ipynb, &["ipynb"]),
+    (Kind::Xmind, &["xmind"]),
+    (Kind::Mobi, &["mobi", "azw", "azw3"]),
+    (Kind::Chm, &["chm"]),
     (Kind::Iwork, &["pages", "numbers", "key"]),
     (Kind::Ofd, &["ofd"]),
     (Kind::Odf, &["odt", "ott", "ods", "ots", "odp", "otp"]),
@@ -179,7 +187,7 @@ pub const BUILTINS: &[(Kind, &[&str])] = &[
 ];
 
 impl Kind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 17] = [
         Self::Image,
         Self::Pdf,
         Self::Office,
@@ -191,6 +199,10 @@ impl Kind {
         Self::Epub,
         Self::Ofd,
         Self::Odf,
+        Self::Ipynb,
+        Self::Xmind,
+        Self::Mobi,
+        Self::Chm,
         Self::Iwork,
         Self::Archive,
     ];
@@ -230,6 +242,10 @@ impl Kind {
             Self::Eml => "eml",
             Self::Epub => "epub",
             Self::Ofd => "ofd",
+            Self::Ipynb => "ipynb",
+            Self::Xmind => "xmind",
+            Self::Mobi => "mobi",
+            Self::Chm => "chm",
             Self::Iwork => "iwork",
             Self::Odf => "odf",
             Self::Archive => "archive",
@@ -289,9 +305,16 @@ fn read_source(source: Source<'_>, kind: Kind, target: Option<&str>) -> Result<E
             office::read(source, target, &mut pictures, &mut skipped_pictures)?
         }
         Kind::Plain => plain::read(source)?,
-        Kind::Html | Kind::Eml | Kind::Rtf | Kind::Epub | Kind::Ofd | Kind::Odf => {
-            rich::read(source, kind)?
-        }
+        Kind::Ipynb
+        | Kind::Xmind
+        | Kind::Mobi
+        | Kind::Chm
+        | Kind::Html
+        | Kind::Eml
+        | Kind::Rtf
+        | Kind::Epub
+        | Kind::Ofd
+        | Kind::Odf => rich::read(source, kind)?,
         Kind::Iwork => return iwork::read(source, target, None),
         Kind::Pdf | Kind::Archive => return Err(Failure::Unsupported),
     };

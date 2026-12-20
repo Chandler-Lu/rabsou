@@ -27,8 +27,11 @@ regex.workspace = true
 text.workspace = true
 serde.workspace = true
 
-[dev-dependencies]
 serde_json.workspace = true
+mobi = "0.8"
+lzxd = "0.2"
+
+[dev-dependencies]
 tempfile.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

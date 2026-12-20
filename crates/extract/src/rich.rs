@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 网页、邮件和电子书统一按可见段落定位。附件、脚本、宏、外部资源都不执行或加载。
+mod chm;
+mod kindle;
+mod notes;
 mod odf;
 mod package;
 mod rtf;
@@ -161,15 +164,23 @@ fn email(bytes: &[u8], out: &mut Paragraphs) -> Result<()> {
 }
 
 pub(super) fn read(source: Source<'_>, kind: Kind) -> Result<CanonicalText> {
-    if matches!(kind, Kind::Ofd | Kind::Epub | Kind::Odf) {
+    if matches!(kind, Kind::Xmind | Kind::Ofd | Kind::Epub | Kind::Odf) {
         return package::read(source.reader()?, kind);
     }
-    let bytes = source.prefix(MAX_TEXT_BYTES)?;
-    if bytes.len() > MAX_TEXT_BYTES {
+    let limit = if kind == Kind::Mobi {
+        128 << 20
+    } else {
+        MAX_TEXT_BYTES
+    };
+    let bytes = source.prefix(limit)?;
+    if bytes.len() > limit {
         return Err(Failure::Unsupported);
     }
     let mut output = Paragraphs::default();
     match kind {
+        Kind::Ipynb => notes::notebook(&bytes, &mut output)?,
+        Kind::Mobi => kindle::read(&bytes, &mut output)?,
+        Kind::Chm => chm::read(&bytes, &mut output)?,
         Kind::Html => output.html(&plain::decode(&bytes, false)?),
         Kind::Eml => email(&bytes, &mut output)?,
         Kind::Rtf => rtf::read(&bytes, &mut output)?,

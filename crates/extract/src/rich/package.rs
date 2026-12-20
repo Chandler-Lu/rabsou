@@ -214,6 +214,7 @@ pub(super) fn read(mut file: Box<dyn crate::source::Input>, kind: Kind) -> Resul
         remaining: 128 << 20,
     };
     match kind {
+        Kind::Xmind => super::notes::xmind(book),
         Kind::Ofd => ofd(book),
         Kind::Epub => epub(book),
         Kind::Odf => super::odf::read(book),

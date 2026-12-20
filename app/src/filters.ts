@@ -20,7 +20,7 @@ export function formatFamily(ext: string) {
   return variants.get(ext) ?? ext
 }
 
-export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'doc', 'xls', 'ppt', 'wps', 'et', 'dps', 'ofd', 'html', 'rtf', 'eml', 'epub', ...variants.keys(), ...openDocuments, 'pages', 'numbers', 'key', 'heic', 'heif']
+export const formats = ['pdf', 'docx', 'xlsx', 'pptx', 'txt', 'md', 'doc', 'xls', 'ppt', 'wps', 'et', 'dps', 'ofd', 'html', 'rtf', 'eml', 'epub', ...variants.keys(), ...openDocuments, 'pages', 'numbers', 'key', 'heic', 'heif', 'ipynb', 'xmind', 'mobi', 'azw', 'azw3', 'chm']
 export type FilterGroup = 'roots' | 'types' | 'date' | 'size'
 
 export function emptyFilters() {
