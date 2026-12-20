@@ -64,6 +64,10 @@ impl Reader {
         Ok(Self(db))
     }
 
+    pub fn file_state(&self, id: i64) -> Result<(String, u32, Option<u32>)> {
+        Ok(self.0.query_row("SELECT f.status,coalesce(t.flags,0),t.parser_version FROM files f LEFT JOIN texts t ON t.id=f.text_id WHERE f.id=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?)
+    }
+
     pub fn text_id(&self, hash: &[u8; 32], parser: &str) -> Result<i64> {
         Ok(self
             .0

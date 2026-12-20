@@ -2,6 +2,8 @@
 //! 搜索会话持有文件清单、原文和索引的同一版本，后台完成更新后整体替换。
 use indexer::{Failure, FileRecord};
 use search::{Engine, SortOrder};
+mod diagnose;
+pub use diagnose::Diagnosis;
 mod duplicates;
 pub use duplicates::{DuplicateGroup, DuplicateScope};
 mod export;

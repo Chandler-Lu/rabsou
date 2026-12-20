@@ -5,7 +5,7 @@ pub use watch::{Control, Controller, Monitor, MonitorEvent, ScanStatus, index};
 mod external;
 mod recognize;
 mod scan;
-pub use scan::Report;
+pub use scan::{Report, exclusion};
 pub type Pages = Vec<Vec<text::OcrLine>>;
 pub mod migration;
 mod roots;

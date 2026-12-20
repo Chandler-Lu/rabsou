@@ -866,6 +866,10 @@ impl Query {
     }
 
     /// 自测独立按组遍历两个字段，不走候选筛选、跨文件复用或扁平位置计算。
+    pub fn matches_file(&self, name: &str, body: Option<&str>) -> bool {
+        self.scan(name, body).is_some()
+    }
+
     pub(crate) fn scan(&self, name: &str, body: Option<&str>) -> Option<(NameTerms, Counts)> {
         if self.not.iter().any(|t| {
             t.matcher.count(name) > 0 || t.body() && body.is_some_and(|s| t.matcher.count(s) > 0)
@@ -907,6 +911,76 @@ impl Query {
     }
 }
 
+#[derive(serde::Serialize)]
+pub struct TermShape {
+    class: &'static str,
+    chars: usize,
+}
+
+pub fn shape(input: &str, regex: bool) -> (usize, Vec<TermShape>) {
+    let items = if regex {
+        vec![(input.to_owned(), true, false)]
+    } else {
+        tokens(input)
+    };
+    let mut terms = Vec::new();
+    let mut join = false;
+    let mut groups = 0;
+    for token in items {
+        if operator(&token) || (!token.1 && !token.2 && token.0 == "OR") {
+            join = true;
+            continue;
+        }
+        if !join && !token.2 {
+            groups += 1;
+        }
+        join = false;
+        let word = token.0;
+        let class = if regex {
+            "regex"
+        } else if word.chars().all(is_cjk) {
+            "cjk"
+        } else if word.chars().all(|c| c.is_ascii_digit()) {
+            "number"
+        } else if word.chars().all(|c| c.is_ascii_alphabetic()) {
+            "latin"
+        } else {
+            "mixed"
+        };
+        terms.push(TermShape {
+            class,
+            chars: word.chars().count(),
+        });
+    }
+    (groups, terms)
+}
+
+pub fn without_exclusions(input: &str) -> String {
+    tokens(input)
+        .into_iter()
+        .filter(|(_, _, neg)| !*neg)
+        .map(|(w, q, _)| if q { format!("\"{w}\"") } else { w })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn cross_line_pattern(input: &str) -> Option<String> {
+    let mut words = tokens(input);
+    if words.len() != 1 {
+        return None;
+    }
+    let (word, _, neg) = words.pop()?;
+    if neg {
+        return None;
+    }
+    Some(
+        word.chars()
+            .filter(|c| !c.is_whitespace())
+            .map(|c| regex::escape(&c.to_string()))
+            .collect::<Vec<_>>()
+            .join(r"\s*"),
+    )
+}
 #[cfg(test)]
 mod tests {
     use super::*;

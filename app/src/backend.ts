@@ -18,6 +18,8 @@ export type ReleaseCheck = { status: 'available', tag: string } | { status: 'cur
 export const searchPreferences = reactive({
   history: true, approximate: false, synonyms: false, nearDefault: 10, facets: true,
 })
+export type Diagnosis = { id: number, code: string, fileId: number | null, rootId: number | null,
+  rule: string | null, suggestion: SearchSpec | null, report: { steps: string[], flags: string[] } }
 export type DuplicateGroup = { savings: number, copies: { fileId: number, path: string, size: number, mtime: number }[] }
 export type SynonymGroup = { terms: string[], enabled: boolean, note: string | null }
 export type HistoryRecord = {
@@ -225,6 +227,11 @@ export const backend = {
     core().invoke<{ missing: number, restart: boolean }>('import_settings', { includeProjects }),
   cancelBackup: () => core().invoke<void>('cancel_backup'),
   systemLanguage: (language: Locale) => core().invoke<void>('set_system_language', { language }),
+  diagnose: (generation: number, spec: SearchSpec, path?: string) =>
+    core().invoke<Diagnosis | null>('diagnose', { generation, spec, path }),
+  extracted: (generation: number, fileId: number, offset: number) =>
+    core().invoke<[string, number | null]>('extracted_text', { generation, fileId, offset }),
+  diagnosisSave: (id: number) => core().invoke<string | null>('diagnosis_save', { id }),
   duplicateGroups: (generation: number, scope: 'project' | 'results', queryId?: number) =>
     core().invoke<DuplicateGroup[]>('duplicate_groups', { generation, scope, queryId }),
   exportResults(queryId: number, format: 'csv' | 'xlsx', progress: (p: { done: number, total: number }) => void) {

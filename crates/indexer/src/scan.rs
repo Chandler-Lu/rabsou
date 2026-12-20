@@ -81,6 +81,31 @@ fn metadata(root: &Root, path: &Path) -> Result<FileMeta> {
     })
 }
 
+/// 逐层检查目录名及文件名。空字符串表示命中内置规则。
+pub fn exclusion(relative: &Path, rules: &[String]) -> Option<String> {
+    let mut prefix = String::new();
+    for part in relative.iter() {
+        let name = part.to_str()?;
+        if !prefix.is_empty() {
+            prefix.push('/');
+        }
+        prefix.push_str(name);
+        if excluded(name, &prefix, &[]) {
+            return Some(String::new());
+        }
+        for rule in rules {
+            for pattern in std::iter::once(rule.as_str()).chain(rule.strip_suffix("/**")) {
+                if let Ok(p) = Pattern::new(&pattern.nfc().collect::<String>())
+                    && excluded(name, &prefix, &[p])
+                {
+                    return Some(rule.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
 fn excluded(name: &str, relative: &str, patterns: &[Pattern]) -> bool {
     if name.starts_with('.')
         || name.starts_with("~$")

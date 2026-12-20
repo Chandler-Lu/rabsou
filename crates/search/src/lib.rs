@@ -13,7 +13,7 @@ pub use preview::{Direction, Preview, PreviewRequest, passage};
 mod query;
 mod rank;
 mod stream;
-pub use query::Snippet;
+pub use query::{Snippet, TermShape, cross_line_pattern, shape, without_exclusions};
 use rank::Corpus;
 pub use rank::{Rank, SortKey, SortOrder};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -96,6 +96,29 @@ impl Engine {
     /// 从原文快照取得编号，供自测建立独立于索引的文件清单。
     pub fn text_ids(&self) -> impl Iterator<Item = i64> + '_ {
         self.lengths.keys().copied()
+    }
+
+    pub fn file_state(&self, id: i64) -> Result<(String, u32, Option<u32>)> {
+        if let Some(db) = &self.snapshot {
+            return db.lock().unwrap().file_state(id);
+        }
+        Reader::open(&self.path)?.file_state(id)
+    }
+
+    pub fn diagnostic_body(&self, id: i64) -> Result<String> {
+        self.read_body(id, &mut None)
+    }
+
+    pub fn file_candidate(&self, query: &Query, name: &str, id: i64) -> Result<bool> {
+        let groups = query
+            .groups()
+            .map(|plan| {
+                Ok(plan == index::Plan::All || self.index.ids(&plan)?.binary_search(&id).is_ok())
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(query.satisfied(&query.name_hits(name), |i, _| {
+            query.group_searches_body(i) && groups[i]
+        }))
     }
 
     pub fn candidates(&self, query: &Query) -> Result<Vec<i64>> {

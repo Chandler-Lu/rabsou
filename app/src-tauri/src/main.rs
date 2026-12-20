@@ -4,6 +4,7 @@
 mod answers;
 mod background;
 mod backup;
+mod diagnosis;
 mod history;
 mod models;
 mod output;
@@ -695,6 +696,7 @@ fn main() -> std::process::ExitCode {
         .manage(models::Transfer::default())
         .manage(backup::Pending::default())
         .manage(output::Transfer::default())
+        .manage(diagnosis::Reports::default())
         .manage(Desktop {
             start,
             ready: OnceLock::new(),
@@ -711,6 +713,9 @@ fn main() -> std::process::ExitCode {
             output::export_results,
             output::cancel_export,
             duplicate_groups,
+            diagnosis::diagnose,
+            diagnosis::extracted_text,
+            diagnosis::diagnosis_save,
             history::synonyms_list,
             history::synonyms_save,
             history::synonyms_import,
