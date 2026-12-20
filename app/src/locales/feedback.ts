@@ -4,6 +4,9 @@ import { locale } from '../messages'
 // 旧版 IPC 直接返回简体中文提示。仅在显示时按完整消息查找，业务判断仍使用原值。
 type Translation = [traditional: string, english: string, japanese: string]
 const messages: Record<string, Translation> = {
+  '无法读取临时文件夹': ['無法讀取暫時搜尋的資料夾', 'Couldn’t read this folder.', 'フォルダを読み込めませんでした。'],
+  '请先退出临时搜索': ['請先結束暫時搜尋', 'Exit temporary search first.', '先に一時検索を終了してください。'],
+  '临时搜索中断': ['暫時搜尋中斷', 'Temporary search interrupted.', '一時検索が中断されました。'],
   '同义词展开超过 64 个词，本次只搜索原词': ['展開後超過 64 個詞，本次僅搜尋原關鍵字。', 'Expanding synonyms would exceed 64 terms. Only the original terms were used.', '同義語を含めると 64 語を超えるため、元のキーワードだけで検索しました。'],
   '每组请输入 2 到 16 个不同的同义词': ['每組請輸入 2 到 16 個不同的同義詞。', 'Enter 2 to 16 distinct terms per group.', '各グループに異なる同義語を 2～16 個入力してください。'],
   '无法读写同义词表，请检查文件和访问权限': ['無法讀寫同義詞表，請檢查檔案和存取權限。', 'Can’t read or write synonyms. Check the file and its permissions.', '同義語辞書を読み書きできません。ファイルとアクセス権を確認してください。'],

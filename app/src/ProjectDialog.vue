@@ -70,8 +70,12 @@ function repair(path: string) {
   go('repair')
 }
 
-function show(next: 'list' | 'new' | 'add') {
-  go(next)
+function show(next: 'list' | 'new' | 'add' | 'folder', path = '', rootId?: number) {
+  go(next, props.status.roots.find(r => r.id === rootId))
+  if (path) {
+    paths.value = path
+    if (next === 'new') name.value = path.split(/[\\/]/).pop() ?? ''
+  }
   dialog.value?.showModal()
 }
 

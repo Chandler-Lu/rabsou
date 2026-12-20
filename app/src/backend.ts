@@ -87,6 +87,7 @@ export type Status = {
 
 export type Hit = {
   approx?: boolean
+  pinyin?: boolean
   fileId: number
   name: string
   ext: string
@@ -264,7 +265,7 @@ export const backend = {
   savedDelete: (id: number) => core().invoke<void>('saved_delete', { id }),
   settings: () => core().invoke<Settings>('get_settings'),
   mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
-  saveSettings: (patch: Settings & { mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),
+  saveSettings: (patch: Partial<Settings> & { mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),
   catalog: (generation: number, failed: boolean, start: number) =>
     core().invoke<CatalogItem[]>('list_files', { generation, failed, start }),
   retryUnindexed: (generation: number) => core().invoke<void>('retry_unindexed', { generation }),

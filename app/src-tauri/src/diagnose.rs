@@ -316,6 +316,12 @@ impl Session {
             .chain(std::iter::once(spec))
             .all(|layer| layer.filter.accepts(file))
         {
+            let mut suggestion = spec.clone();
+            suggestion.filter = Default::default();
+            for layer in &mut suggestion.within {
+                layer.filter = Default::default();
+            }
+            d.suggestion = Some(suggestion);
             return Ok(d.finish("filtered_out"));
         }
         d.ok();

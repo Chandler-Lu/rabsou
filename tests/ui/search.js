@@ -1779,3 +1779,113 @@ window.checkLanguages = async () => {
     window.dispatchEvent(new Event('languagechange'))
   }
 }
+
+// v0.4 在发布构建中注入合成的 IPC 返回值，保留真实的菜单、键盘和事件处理。
+window.checkSearchTools = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  let last, saved, exportId, writes = 0
+  const el = s => document.querySelector(s)
+  const field = el('.searchbox input')
+  const type = async text => {
+    field.focus()
+    field.value = text
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    await pause(270)
+  }
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  const names = () => [...document.querySelectorAll('.result .filename strong')].map(b => b.title).join('|')
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'history_record') {
+      writes++
+      saved = { ...args, id: 1, name: null, lastTotal: args.total, projectId: 1 }
+      return
+    }
+    if (cmd === 'history_list') return saved ? [saved] : []
+    if (cmd === 'export_results') {
+      exportId = args.queryId
+      if (args.format !== 'csv') throw Error('格式错误')
+      args.onProgress.onmessage({ done: 2, total: 2 })
+      return { rows: 2, path: 'sample.csv' }
+    }
+    if (cmd === 'search') {
+      last = args.req
+      const hits = rows.slice(0, last.within.length ? 1 : 2)
+      const send = (event, data) => args.onEvent.onmessage({ event, data })
+      send('started', { candidates: hits.length })
+      send('batch', { hits, verified: hits.length })
+      send('facets', { types: [{ key: 'pdf', count: 1, children: [{ key: 'pdf', count: 1 }] }], years: [], folders: [], approx: 0 })
+      send('done', { total: hits.length, order: hits.map(r => r.fileId), scores: hits.map(() => 1), elapsedMs: 3 })
+      return
+    }
+    return original(cmd, args)
+  }
+  try {
+    await type('预算')
+    const first = names()
+    await click('.result')
+    await type('')
+    field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }))
+    await nextFrame()
+    await click('.library .record')
+    await pause(280)
+    if (!first || names() !== first || last.text !== '预算' || writes !== 1) throw Error('历史重跑失败')
+    await click('.summary .export')
+    await click('.search-tool .primary')
+    if (exportId !== last.queryId || !el('.search-tool [role=status]').textContent.includes('sample.csv')) throw Error('导出请求或进度错误')
+    await click('.search-tool .actions button')
+    await click('.summary .narrow')
+    await type('执行')
+    if (last.within.length !== 1 || last.within[0].text !== '预算' || last.text !== '执行' || names() === first) throw Error('条件链错误')
+    await click('.applied button')
+    await pause(280)
+    if (last.within.length || names() !== first || field.value !== '预算') throw Error('退回外层条件失败')
+    if (!el('.facets')) await click('.summary .breakdown')
+    await click('.facets summary')
+    await click('.facets details button')
+    await pause(270)
+    if (last.filter.exts.join() !== 'pdf') throw Error('类型筛选错误')
+    await type('')
+    return { history: true, export: true, within: true, facets: true }
+  } finally { core.invoke = original }
+}
+
+window.checkTemporary = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  let saved = 0, closed = 0, correct = false
+  const el = s => document.querySelector(s)
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'adhoc_open') {
+      args.onEvent.onmessage({ processed: 2, unrecognized: 0, finished: true })
+      return { session: 123, files: 2, skipped: 0, status: { ...statusFixture, projects: [], projectId: null, indexed: 2, generation: 123 } }
+    }
+    if (cmd === 'adhoc_close') { closed = args.session; return }
+    if (cmd === 'history_record') { saved++; return }
+    if (cmd === 'search') {
+      correct = args.req.adhoc === 123
+      args.onEvent.onmessage({ event: 'batch', data: { hits: rows.slice(0, 2), verified: 2 } })
+      args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1,2], scores: [2,1], elapsedMs: 2 } })
+      return
+    }
+    return original(cmd, args)
+  }
+  try {
+    window.dispatchEvent(new CustomEvent('rabsou-drop', { detail: { path: '/sample', folder: true } }))
+    await nextFrame()
+    const field = el('.searchbox input')
+    field.value = '预算'
+    field.dispatchEvent(new InputEvent('input', { bubbles: true }))
+    await pause(300)
+    el('.result').click()
+    await nextFrame()
+    if (!correct || saved || el('.star') || el('.ask') || !el('.temp-bar')) throw Error('临时会话未隔离')
+    updateStatus({ ...statusFixture, generation: 2 })
+    await nextFrame()
+    el('.temp-bar button').click()
+    await nextFrame()
+    await nextFrame()
+    if (closed !== 123 || saved || field.value || !el('.star')) throw Error('临时搜索退出异常')
+    return { isolated: correct, writes: saved, closed: true }
+  } finally { core.invoke = original }
+}

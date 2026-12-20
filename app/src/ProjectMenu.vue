@@ -2,10 +2,10 @@
 <script setup lang="ts">
 import { nextTick, onUnmounted, ref } from 'vue'
 import { backend, type Project } from './backend'
-import { folderText as t } from './messages'
+import { folderText as t, toolsText } from './messages'
 
 const props = defineProps<{ active: Project, projects: Project[] }>()
-const emit = defineEmits<{ manage: [], selected: [], failed: [message: string] }>()
+const emit = defineEmits<{ temporary: [], manage: [], selected: [], failed: [message: string] }>()
 const trigger = ref<HTMLButtonElement>()
 const menu = ref<HTMLElement>()
 const open = ref(false)
@@ -73,6 +73,7 @@ async function select(id: number) {
         <svg v-if="item.id === active.id" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
       </button>
     </div>
+    <button role="menuitem" tabindex="-1" @click="close(); emit('temporary')">{{ toolsText.temp }}</button>
     <button class="manage" role="menuitem" tabindex="-1" @click="close(); emit('manage')">
       {{ t.manageProjects }}
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>

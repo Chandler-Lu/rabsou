@@ -241,6 +241,7 @@ impl Session {
         }
         Some(Hit {
             approx,
+            pinyin: false,
             file_id: file.id,
             name: file.name.clone(),
             dir: file
@@ -417,8 +418,14 @@ impl Session {
                     if let Progress::Batch { hits, .. } = event
                         && !hits.is_empty()
                     {
-                        let hits: Vec<_> =
-                            hits.into_iter().filter_map(|h| self.hit(h, None)).collect();
+                        let hits: Vec<_> = hits
+                            .into_iter()
+                            .filter_map(|h| self.hit(h, None))
+                            .map(|mut h| {
+                                h.pinyin = query.pinyin_match(&h.name);
+                                h
+                            })
+                            .collect();
                         current
                             .approximate_ids
                             .lock()

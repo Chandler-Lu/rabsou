@@ -79,6 +79,7 @@ pub struct SearchRequest {
 #[serde(rename_all = "camelCase")]
 pub struct Hit {
     pub approx: bool,
+    pub pinyin: bool,
     pub file_id: i64,
     pub name: String,
     pub dir: String,

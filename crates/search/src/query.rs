@@ -606,6 +606,12 @@ impl Query {
         self.limited
     }
 
+    pub fn pinyin_match(&self, name: &str) -> bool {
+        self.must
+            .iter()
+            .flatten()
+            .any(|t| matches!(t.matcher, Matcher::Pinyin { .. }) && t.matcher.count(name) > 0)
+    }
     pub fn name_only(&self) -> bool {
         self.only_names
     }

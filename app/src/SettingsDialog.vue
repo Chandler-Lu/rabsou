@@ -10,8 +10,11 @@ import { mcpConfig, mcpPatch } from './mcp'
 import { backend, searchPreferences, type McpSettings, type Project, type Settings } from './backend'
 import { languageNames, preference, systemLocale, folderText as f, settingsText as t, mcpText as m, privacyText, modelText } from './messages'
 
+import SynonymDialog from './SynonymDialog.vue'
+import { toolsText } from './messages'
+const synonyms = ref<InstanceType<typeof SynonymDialog>>()
 const props = defineProps<{ projects: Project[], activeId: number | null }>()
-const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'], imported: [] }>()
+const emit = defineEmits<{ warning: [message: string], privacy: [tab?: 'chat'], dictionary: [], imported: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
@@ -131,6 +134,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
 </script>
 
 <template>
+  <SynonymDialog ref="synonyms" @changed="emit('dictionary')" />
   <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading" @close="shown = false">
     <div class="heading"><h2 id="settings-heading">{{ t.title }}</h2></div>
     <div class="scroll">
@@ -168,6 +172,7 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
         <label class="line">{{ t.distance }}
           <input type="number" min="1" max="100" v-model.number="draft.search.nearDefault" />
         </label>
+        <button @click="synonyms?.show()">{{ toolsText.edit }}</button>
         <label class="line switch">{{ t.facets }}<input type="checkbox" v-model="draft.search.facets" /></label>
       </div>
       <div class="stack divider">

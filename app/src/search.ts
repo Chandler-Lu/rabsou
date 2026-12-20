@@ -7,6 +7,9 @@ import { feedback } from './locales/feedback'
 import { locale, naturalText, searchText as t } from './messages'
 
 export function useSearch() {
+  const adhoc = ref<number>()
+  const within = shallowRef<SearchSpec[]>([])
+  const layerCounts = shallowRef<number[]>([])
   const status = shallowRef<Status>()
   const query = ref('')
   const composing = ref(false)
@@ -220,7 +223,7 @@ export function useSearch() {
 
   function remember() {
     interacted = true
-    if (!searchPreferences.history || recorded || !currentSpec.value || !status.value || pending.value) return
+    if (adhoc.value || !searchPreferences.history || recorded || !currentSpec.value || !status.value || pending.value) return
     recorded = true
     clearTimeout(historyTimer)
     void backend.historyRecord(currentSpec.value, exactCount.value, status.value.generation).catch(() => {})
@@ -275,8 +278,8 @@ export function useSearch() {
     timer = setTimeout(async () => {
       try {
         issued.value = queryId
-        const spec: SearchSpec = { ...options, filter, text, within: [], approximate: searchPreferences.approximate, synonyms: searchPreferences.synonyms }
-        await backend.search({ ...spec, ...order.value, queryId }, message => {
+        const spec: SearchSpec = { ...options, filter, text, within: within.value, approximate: searchPreferences.approximate, synonyms: searchPreferences.synonyms }
+        await backend.search({ ...spec, ...order.value, queryId, adhoc: adhoc.value }, message => {
           if (sequence !== queryId) return
           if (approximating.value) {
             if (message.event === 'approx') {
@@ -320,7 +323,7 @@ export function useSearch() {
             approximating.value = [spec, ...spec.within].some(layer => !layer.regex && layer.approximate)
             currentSpec.value = spec
             if (interacted) remember()
-            else if (searchPreferences.history) historyTimer = setTimeout(remember, 3000)
+            else if (!adhoc.value && searchPreferences.history) historyTimer = setTimeout(remember, 3000)
             if (probe) void expandCurrent(queryId)
           }
         })
@@ -333,9 +336,50 @@ export function useSearch() {
     }, 150)
   }
 
-  watch([query, options, status, composing, filters, () => searchPreferences.approximate, () => searchPreferences.synonyms, () => searchPreferences.nearDefault], schedule, { flush: 'sync' })
+  function restore(spec: SearchSpec, counts: number[] = []) {
+    const valid = new Set(status.value?.roots.map(r => r.id))
+    let missing = 0
+    function clean(layer: SearchSpec): SearchSpec {
+      const f = layer.filter
+      const rootIds = f.rootIds.filter(id => valid.has(id))
+      const folders = (f.folders ?? []).filter(item => valid.has(item.rootId))
+      missing += f.rootIds.length - rootIds.length + (f.folders?.length ?? 0) - folders.length
+      return { ...layer, filter: { ...f, rootIds, folders }, within: [] }
+    }
+    within.value = spec.within.map(clean)
+    layerCounts.value = counts
+    const { regex, word, nameOnly, caseSensitive, filter } = clean(spec)
+    const day = (n?: number) => n == null ? '' : localDay(new Date(n))
+    filters.value = { ...emptyFilters(), roots: filter.rootIds, folders: filter.folders,
+      types: filter.exts.filter(Boolean).join(', '), noExtension: filter.exts.includes(''),
+      since: day(filter.mtimeFrom), until: day(filter.mtimeTo), unit: 'B',
+      min: String(filter.sizeMin ?? ''), max: String(filter.sizeMax ?? '') }
+    Object.assign(options, { regex, word, nameOnly, caseSensitive })
+    Object.assign(searchPreferences, { approximate: spec.approximate, synonyms: spec.synonyms })
+    query.value = spec.text
+    return missing
+  }
+
+  function narrow() {
+    const current = currentSpec.value
+    if (!current || !hits.value.length || within.value.length >= 4) return
+    remember()
+    layerCounts.value = [...layerCounts.value, hits.value.length]
+    within.value = [...within.value, { ...current, within: [] }]
+    query.value = ''
+    filters.value = emptyFilters()
+    Object.assign(options, { regex: false, word: false, nameOnly: false, caseSensitive: false })
+  }
+
+  function back(index = within.value.length - 1) {
+    const layer = within.value[index]
+    if (layer) restore({ ...layer, within: within.value.slice(0, index) }, layerCounts.value.slice(0,index))
+  }
+
+  watch([query, options, status, composing, filters, within, adhoc, () => searchPreferences.approximate, () => searchPreferences.synonyms, () => searchPreferences.nearDefault], schedule, { flush: 'sync' })
   onScopeDispose(() => { turn++; cancel() })
   return {
+    adhoc, within, layerCounts, restore, narrow, back, schedule,
     interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
     approxBest, approximating, exactCount, facets, limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,

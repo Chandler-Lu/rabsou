@@ -304,3 +304,30 @@ nav .folder span { min-width: 0; }
   nav { column-gap: 9px; }
   footer { column-gap: 12px; }
 }
+
+.searchbox { position: relative; }
+nav label:has(:disabled) { opacity: .55; }
+.with-facets { display: flex; position: relative; min-height: 0; flex: 1; }
+.with-facets .workspace { min-width: 0; }
+.summary { gap: 6px 10px; }
+.tool, .why { color: var(--green); border-radius: 5px; padding: 4px 7px; }
+.tool:disabled { opacity: .55; }
+.tool:enabled:hover, .tool[aria-pressed=true], .why:hover { background: var(--soft); }
+.why { display: block; margin: 2px auto; }
+.approximate mark { text-decoration: underline dashed; text-underline-offset: 3px; }
+.result:has(.partition) { position: relative; padding-top: 18px; padding-bottom: 2px; }
+.partition { position: absolute; inset: 0 0 auto; font-size: 11px; background: var(--soft); color: var(--green); text-align: center; }
+.result .details .filename .kind { display: inline-block; color: var(--warning); background: var(--warning-bg); white-space: nowrap; }
+.drop-target { position: fixed; inset: 8px; background: var(--active); border: 2px dashed var(--green); z-index: 50; display: grid; place-items: center; color: var(--green); font-size: 18px; }
+.temp-bar { flex-wrap: wrap; gap: 6px 12px; }
+.temp-bar span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.temp-bar button { flex: none; }
+@media (max-width: 800px) {
+  .summary { padding-block: 4px; gap: 3px 6px; }
+  .ordering { gap: 6px; }
+  .ordering button { padding-inline-start: 6px; }
+  .tool { padding-inline: 4px; }
+}
+
+.result-pane { display: flex; flex-direction: column; min-width: 0; }
+.result-pane > .scroll { flex: 1; min-height: 0; }

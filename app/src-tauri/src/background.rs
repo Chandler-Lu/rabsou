@@ -391,6 +391,25 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
 }
 
 pub(super) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if let tauri::WindowEvent::DragDrop(event) = event {
+        let value = match event {
+            tauri::DragDropEvent::Enter { paths, .. } if paths.len() == 1 => {
+                serde_json::json!({"enter":true})
+            }
+            tauri::DragDropEvent::Drop { paths, .. } if paths.len() == 1 => {
+                serde_json::json!({"path":paths[0],"folder":paths[0].is_dir()})
+            }
+            tauri::DragDropEvent::Leave | tauri::DragDropEvent::Drop { .. } => {
+                serde_json::Value::Null
+            }
+            _ => return,
+        };
+        if let Some(view) = window.get_webview_window(window.label()) {
+            let _ = view.eval(format!(
+                "window.dispatchEvent(new CustomEvent('rabsou-drop',{{detail:{value}}}))"
+            ));
+        }
+    }
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         let background = window
             .state::<Mutex<Background>>()
