@@ -10,7 +10,7 @@ function setup() {
   const address = ref('')
   const policy: Privacy['policy'] = {
     global: 'manual', chat: { endpoint: '', model: '' }, embedding: { endpoint: '', model: '' },
-    image: 'local', pdf: 'local', endpoint: '', model: '', trusted: [],
+    image: 'local', embedded: null, pdf: 'local', endpoint: '', model: '', trusted: [],
   }
   const state = scope.run(() => useKeyStatus(
     slot => slot === 'chat' ? address.value : '',

@@ -167,7 +167,10 @@ impl Transport for Mock {
                 }
                 STREAM
             }
-            "vision" => {
+            "vision" | "office" => {
+                if body["model"] == "office" {
+                    assert_eq!(request.url().host_str(), Some("office.example.test"));
+                }
                 assert!(
                     body["messages"][0]["content"][1]["image_url"]["url"]
                         .as_str()
@@ -549,14 +552,19 @@ fn explicit_probe_skips_only_the_application_prompt_for_all_models() {
     cfg.policy.image = Image::Vision;
     cfg.policy.model = "vision".into();
     cfg.policy.endpoint = "https://vision.example.test/v1/chat/completions".into();
+    cfg.policy.embedded = Some(crate::ImageSettings {
+        image: Image::Vision,
+        model: "office".into(),
+        endpoint: "https://office.example.test/v1/chat/completions".into(),
+    });
     save(p, cfg).unwrap();
     let prompts = Confirmations::default();
     prompts.subscribe(|_| panic!("连通测试不应弹出外发确认"));
     let mock = Mock::default();
-    for kind in [Kind::Chat, Kind::Embedding, Kind::Vision] {
+    for kind in [Kind::Chat, Kind::Embedding, Kind::Vision, Kind::Embedded] {
         probe_with(p, &prompts, kind, &mock).unwrap();
     }
-    assert_eq!(mock.calls.get(), 3);
+    assert_eq!(mock.calls.get(), 4);
     assert!(
         db::list(p, None)
             .unwrap()
@@ -566,8 +574,8 @@ fn explicit_probe_skips_only_the_application_prompt_for_all_models() {
     let mut cfg = load(p).unwrap();
     cfg.policy.global = Mode::Off;
     save(p, cfg).unwrap();
-    for kind in [Kind::Chat, Kind::Embedding, Kind::Vision] {
+    for kind in [Kind::Chat, Kind::Embedding, Kind::Vision, Kind::Embedded] {
         assert!(probe_with(p, &prompts, kind, &mock).is_err());
     }
-    assert_eq!(mock.calls.get(), 3);
+    assert_eq!(mock.calls.get(), 4);
 }

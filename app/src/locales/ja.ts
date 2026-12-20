@@ -218,10 +218,11 @@ export const settingsText = {
 
 export const privacyText = {
   title: '外部送信', logs: '送信履歴', close: '閉じる', settings: '設定に戻る',
-  image: '画像の OCR', pdf: 'PDF 解析', vision: 'ベース URL または画像認識 API の完全な URL',
+  embedded: 'Office 内の画像', followImage: '画像ファイルと同じ', embeddedHint: 'プロジェクト管理でフォルダーごとに文書内の画像の文字検索を有効にしてください。',
+  image: '画像ファイル', pdf: 'PDF 解析', vision: 'ベース URL または画像認識 API の完全な URL',
   images: { local: 'この端末で認識', baidu: 'Baidu 汎用文字認識', http: '汎用 HTTP', vision: '画像認識モデル' },
   pdfs: { local: 'この端末で解析', pages: 'スキャンページに画像 OCR を使用', mineru: 'MinerU', uniparser: 'UniParser' },
-  baidu: '画像のみ送信します。Baidu 標準版ではページ単位で位置を表示します。', page: 'まずこの端末でテキストを抽出し、文字認識が必要なページだけを送信します。',
+  baidu: '画像のみ送信します。Baidu 標準版ではページ単位で位置を表示します。', page: 'スキャンページには画像ファイルの設定を使用します。まずこの端末でテキストを抽出し、文字認識が必要なページだけを送信します。',
   entire: 'テキストのあるページも含め、PDF 全体をアップロードします。ページごとに料金が発生する場合があります。', whole: (n: number) => 'PDF 全体 · ' + n + ' ページ',
   mineru: 'MinerU には Alibaba Cloud の一時 URL 経由でファイルを送信し、結果の URL から解析済みのデータをダウンロードします。',
   uni: 'UniParser での解析が成功すると料金が発生する場合があります。',

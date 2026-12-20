@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { feedback } from './locales/feedback'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { backend, type ApiKind, type Mode } from './backend'
 import { privacyText as t } from './messages'
 
 const model = defineModel<string>({ required: true })
 const props = defineProps<{ kind: ApiKind, endpoint: string, mode: Mode, token: string, removing: boolean }>()
+const fieldId = computed(() => props.kind === 'embedded' ? 'embedded-model' : 'api-model')
 const options = ref<string[]>([])
 const loading = ref(false)
 const error = ref('')
@@ -37,14 +38,14 @@ async function fetchModels() {
 
 <template>
   <div class="line model-name">
-    <label for="api-model">{{ t.apiModel }}</label>
+    <label :for="fieldId">{{ t.apiModel }}</label>
     <div class="field">
-      <select v-if="options.length" id="api-model" v-model="model">
+      <select v-if="options.length" :id="fieldId" v-model="model">
         <option v-if="!model" disabled value="">{{ t.pickModel(options.length) }}</option>
         <option v-else-if="!options.includes(model)" :value="model">{{ model }} · {{ t.customModel }}</option>
         <option v-for="id in options" :key="id" :value="id">{{ id }}</option>
       </select>
-      <input v-else type="text" id="api-model" v-model="model" maxlength="256" autocomplete="off" spellcheck="false" />
+      <input v-else type="text" :id="fieldId" v-model="model" maxlength="256" autocomplete="off" spellcheck="false" />
       <button v-if="options.length" type="button" class="link manual-model" @click="reset">{{ t.enterModel }}</button>
       <button v-else type="button" class="link fetch-models" :disabled="loading || !endpoint.trim() || removing" @click="fetchModels">
         {{ loading ? t.fetching : t.fetch }}

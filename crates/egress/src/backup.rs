@@ -10,11 +10,12 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 const INVALID: &str = "备份中的服务和密钥不匹配";
-const SLOTS: [KeySlot; 4] = [
+const SLOTS: [KeySlot; 5] = [
     KeySlot::Chat,
     KeySlot::Embedding,
     KeySlot::Image,
     KeySlot::Pdf,
+    KeySlot::Embedded,
 ];
 type Secret = Zeroizing<String>;
 
@@ -22,7 +23,7 @@ type Secret = Zeroizing<String>;
 #[serde(deny_unknown_fields)]
 pub struct Services {
     policy: Policy,
-    keys: [Option<Secret>; 4],
+    keys: Vec<Option<Secret>>,
 }
 
 impl Services {
@@ -31,7 +32,7 @@ impl Services {
         if !include_keys {
             return Ok(Self {
                 policy,
-                keys: [const { None }; 4],
+                keys: vec![None; SLOTS.len()],
             });
         }
         #[cfg(target_os = "macos")]
@@ -49,9 +50,9 @@ impl Services {
         mut read: impl FnMut(&str) -> Result<Option<String>>,
     ) -> Result<Self> {
         policy.normalize()?;
-        let mut keys = [const { None }; 4];
+        let mut keys = vec![None; SLOTS.len()];
         for (slot, key) in SLOTS.into_iter().zip(&mut keys) {
-            if let Some(account) = key_account(slot, policy.clone())? {
+            if let Some(account) = key_account(slot, &policy)? {
                 *key = read(&account)?.map(Secret::new);
             }
         }
@@ -69,15 +70,21 @@ impl Services {
     }
 
     pub fn validate(&mut self) -> Result<()> {
+        // 旧备份只有前四项，内嵌图片沿用独立图片的凭据。
+        if self.keys.len() != SLOTS.len()
+            && !(self.keys.len() == 4 && self.policy.embedded.is_none())
+        {
+            return Err(INVALID);
+        }
         self.policy.normalize()?;
         for (slot, key) in SLOTS.into_iter().zip(&self.keys) {
             let Some(value) = key else { continue };
-            key_account(slot, self.policy.clone())?.ok_or(INVALID)?;
+            key_account(slot, &self.policy)?.ok_or(INVALID)?;
             match slot {
-                KeySlot::Image | KeySlot::Pdf => {
+                KeySlot::Image | KeySlot::Embedded | KeySlot::Pdf => {
                     let credential: Credential =
                         serde_json::from_str(value).map_err(|_| INVALID)?;
-                    credential.validate(&self.policy, matches!(slot, KeySlot::Pdf))?;
+                    credential.validate(self.policy.service(slot).ok_or(INVALID)?)?;
                 }
                 _ if value.trim().is_empty() || value.chars().any(char::is_control) => {
                     return Err(INVALID);
@@ -112,7 +119,7 @@ impl Services {
         for (slot, key) in SLOTS.into_iter().zip(&self.keys) {
             if let Some(value) = key {
                 updates.push((
-                    key_account(slot, self.policy.clone())?.ok_or(INVALID)?,
+                    key_account(slot, &self.policy)?.ok_or(INVALID)?,
                     value.as_str(),
                 ));
             }
@@ -247,6 +254,47 @@ mod tests {
             data.restore_with(temp.path(), None, |_, _| panic!("无效备份不可访问系统凭据"))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn embedded_keys_are_independent_at_the_same_address_and_old_backups_follow_image() {
+        let mut legacy = serde_json::to_value(fixture()).unwrap();
+        legacy["policy"].as_object_mut().unwrap().remove("embedded");
+        legacy["keys"].as_array_mut().unwrap().truncate(4);
+        let mut old: Services = serde_json::from_value(legacy).unwrap();
+        old.validate().unwrap();
+        let plan = old.policy().plan();
+        assert!(plan.image.is_some());
+        assert_eq!(plan.image, plan.embedded);
+        assert_eq!(old.updates().unwrap().len(), 4);
+
+        let mut policy = old.policy;
+        policy.embedded = Some(crate::ImageSettings {
+            image: Image::Baidu,
+            ..Default::default()
+        });
+        let saved = Services::collect(policy, |account| {
+            let key = if account.starts_with("embedded-") {
+                "office"
+            } else if account.starts_with("baidu-") {
+                "file"
+            } else {
+                return Ok(None);
+            };
+            Ok(Some(
+                serde_json::json!({"key":key,"secret":"fixture"}).to_string(),
+            ))
+        })
+        .unwrap();
+        let mut restored: Services =
+            serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        restored.validate().unwrap();
+        let updates = restored.updates().unwrap();
+        assert_eq!(updates.len(), 2);
+        assert_ne!(updates[0].0, updates[1].0);
+        assert!(updates[0].1.contains("file") && updates[1].1.contains("office"));
+        restored.policy.embedded = None;
+        assert!(restored.validate().is_err());
     }
 
     #[test]

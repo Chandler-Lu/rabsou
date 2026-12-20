@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 假服务接收已编码的真实 HTTP 请求，不读取系统钥匙串，不建立连接。
 use super::*;
-use crate::{Image, Mode, Pdf, load, save};
+use crate::{Image, Mode, Pdf, Policy, load, save};
 use reqwest::blocking::Request;
 use serde_json::json;
 use std::{
@@ -39,7 +39,7 @@ impl Fake {
     }
 }
 impl Transport for Fake {
-    fn credentials(&self, _: &Policy, _: bool) -> Result<Credential> {
+    fn credentials(&self, _: service::Service<'_>) -> Result<Credential> {
         Ok(Credential {
             key: uuid::Uuid::new_v4().to_string(),
             secret: uuid::Uuid::new_v4().to_string(),
@@ -406,4 +406,76 @@ fn embedded_images_follow_document_consent_and_log_zero_on_block() {
         .is_err()
     );
     assert_eq!(api.sent.len(), 2);
+}
+
+#[test]
+fn embedded_vision_and_standalone_http_use_their_own_engines_and_endpoints() {
+    let mut sample = Sample::new(Image::Http, Pdf::Pages);
+    let dir = sample.dir.path();
+    let mut cfg = load(dir).unwrap();
+    cfg.policy.embedded = Some(crate::ImageSettings {
+        image: Image::Vision,
+        endpoint: "https://office.example.test/v1/chat/completions".into(),
+        model: "office".into(),
+    });
+    let plan = save(dir, cfg).unwrap().policy.plan();
+    assert_eq!(plan.image, plan.pdf);
+    assert_ne!(plan.embedded, plan.image);
+    let mut api = Fake::default();
+    for ext in ["png", "pdf"] {
+        sample.path.set_extension(ext);
+        sample.job.relative = format!("合成.{ext}");
+        api.reply(json!({"lines":[{"text":"独立图片","box":[1,2,12,23],"conf":0.96}]}));
+        assert_eq!(sample.run(&mut api).unwrap()[0][0].text, "独立图片");
+        assert_eq!(
+            api.sent.last().unwrap().url().host_str(),
+            Some("mock.external.test")
+        );
+    }
+    sample.path.set_extension("pptx");
+    sample.job.relative = "合成.pptx".into();
+    sample.job.embedded = true;
+    assert_eq!(sample.run(&mut api).unwrap_err(), CHANGED);
+    sample.job.engine = plan.embedded.unwrap();
+    api.reply(json!({"choices":[{"message":{"content":"内嵌图片"}}]}));
+    assert_eq!(sample.run(&mut api).unwrap()[0][0].text, "内嵌图片");
+    assert_eq!(api.sent[2].url().host_str(), Some("office.example.test"));
+    assert_eq!(
+        serde_json::from_str::<Value>(&api.body(2)).unwrap()["model"],
+        "office"
+    );
+    let mut cfg = load(dir).unwrap();
+    cfg.policy.embedded = Some(crate::ImageSettings::default());
+    let local = save(dir, cfg).unwrap().policy.plan();
+    assert_eq!(local.pdf, plan.pdf);
+    assert!(local.embedded.is_none());
+    assert_eq!(sample.run(&mut api).unwrap_err(), CHANGED);
+    assert_eq!(api.sent.len(), 3);
+}
+
+#[test]
+fn embedded_only_config_preserves_egress_rules_and_validates_vision() {
+    let dir = tempfile::tempdir().unwrap();
+    store::create(dir.path(), []).unwrap();
+    let mut cfg = load(dir.path()).unwrap();
+    assert!(cfg.policy.embedded.as_ref().unwrap().image == Image::Local);
+    cfg.policy.global = Mode::Manual;
+    cfg.policy.embedded = Some(crate::ImageSettings {
+        image: Image::Vision,
+        endpoint: " https://office.example.test/v1/responses ".into(),
+        model: " office ".into(),
+    });
+    let mut saved = save(dir.path(), cfg).unwrap();
+    assert!(!saved.bypass);
+    assert_eq!(saved.policy.global, Mode::Manual);
+    let plan = saved.policy.plan();
+    assert!(plan.embedded.is_some() && plan.image.is_none() && plan.pdf.is_none());
+    let embedded = saved.policy.embedded.as_mut().unwrap();
+    assert_eq!(embedded.model, "office");
+    assert_eq!(
+        embedded.endpoint,
+        "https://office.example.test/v1/responses"
+    );
+    embedded.model.clear();
+    assert!(save(dir.path(), saved).is_err());
 }

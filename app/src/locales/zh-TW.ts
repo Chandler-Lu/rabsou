@@ -272,10 +272,11 @@ export const settingsText = {
 
 export const privacyText = {
   title: '對外傳送', logs: '對外傳送記錄', close: '關閉', settings: '返回設定',
-  image: '圖片 OCR', pdf: 'PDF 解析', vision: '基底網址或完整的視覺 API 網址',
+  embedded: 'Office 內嵌圖片', followImage: '跟隨獨立圖片', embeddedHint: '請在「管理專案」中為資料夾開啟文件內嵌圖片的文字搜尋。',
+  image: '獨立圖片', pdf: 'PDF 解析', vision: '基底網址或完整的視覺 API 網址',
   images: { local: '本機辨識', baidu: '百度通用文字辨識', http: '通用 HTTP', vision: '視覺語言模型' },
   pdfs: { local: '本機解析', pages: '掃描頁使用圖片 OCR', mineru: 'MinerU', uniparser: 'UniParser' },
-  baidu: '僅傳送圖片，百度標準版的結果定位到頁。', page: '先在本機擷取文字，僅傳送需要辨識的頁面。',
+  baidu: '僅傳送圖片，百度標準版的結果定位到頁。', page: '掃描頁使用獨立圖片的辨識設定。先在本機擷取文字，僅傳送需要辨識的頁面。',
   entire: '將上傳整份 PDF，包括已有文字的頁面。服務供應商可能按頁計費。', whole: (n: number) => '整份 PDF · ' + n + ' 頁',
   mineru: 'MinerU 透過阿里雲的暫時網址接收檔案，再從結果網址下載解析結果壓縮檔。', uni: 'UniParser 解析成功後可能扣費。',
   apply: 'OCR 被拒絕或失敗後轉為本機處理。',

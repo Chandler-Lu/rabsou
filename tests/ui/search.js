@@ -22,7 +22,7 @@ let sendIndex
 let pushNotice
 const decisions = []
 let privacy = { policy: { chat: { model: '', endpoint: '' }, embedding: { model: '', endpoint: '' },
-  image: 'local', pdf: 'local', model: '', endpoint: '', global: 'off', trusted: [] }, bypass: false,
+  image: 'local', embedded: { image: 'local', endpoint: '', model: '' }, pdf: 'local', model: '', endpoint: '', global: 'off', trusted: [] }, bypass: false,
   roots: roots.map(({ id }) => ({ id, identity: 'test-' + id, mode: null })) }
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
@@ -938,7 +938,7 @@ window.checkProviders = async () => {
   core.invoke = (command, args) => {
     if (command === 'set_credential') {
       if (args.value && !args.value.key) throw Error('没有密钥')
-      saved.push(args.whole)
+      saved.push(args.slot)
       return Promise.resolve()
     }
     return original(command, args)
@@ -957,7 +957,7 @@ window.checkProviders = async () => {
     if (el('.pdf-select ~ .keys input').value) throw Error('密钥串用')
     await set('.pdf-select ~ .keys input', crypto.randomUUID())
     await click('.privacy .primary')
-    if (privacy.policy.image !== 'baidu' || privacy.policy.pdf !== 'uniparser' || String(saved) !== 'false,true'
+    if (privacy.policy.image !== 'baidu' || privacy.policy.pdf !== 'uniparser' || String(saved) !== 'image,pdf'
       || /"key"|"secret"/.test(JSON.stringify(privacy))) throw Error('密钥与普通设置没有隔离')
     pushNotice({ requestId: 17, endpoint: 'https://mineru.net/api/v4/file-urls/batch', purpose: 'pdf',
       files: [{ name: '测试.pdf', pages: [12], text: null }] })
@@ -2057,4 +2057,70 @@ window.checkFormats = async (keep = false) => {
     await click('.settings .actions button')
     return { aliases: 3, ignored: 2, removed: 1, invalid: 1 }
   } finally { core.invoke = invoke }
+}
+
+window.checkImageProfiles = async () => {
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const set = async (s, value) => {
+    const field = el(s)
+    field.value = value
+    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await nextFrame()
+  }
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const before = structuredClone(privacy)
+  const tokens = { image: crypto.randomUUID(), embedded: crypto.randomUUID() }
+  const saved = [], tested = []
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'set_credential') {
+      if (args.value.key !== tokens[args.slot]) throw Error('密钥串用')
+      saved.push(args.slot)
+      return
+    }
+    if (cmd === 'test_endpoint') {
+      tested.push(args.kind)
+      return { elapsedMs: 21, dimensions: null }
+    }
+    if (cmd === 'set_egress' && Object.values(tokens).some(token => JSON.stringify(args).includes(token))) throw Error('密钥进入设置')
+    return original(cmd, args)
+  }
+  try {
+    await click('footer .local')
+    if (el('#image-service').value !== 'local' || el('#embedded-service').value !== 'local') throw Error('新配置应分别使用本地识别')
+    await set('#embedded-service', 'vision')
+    await set('#embedded-address', 'https://office.example/v1/responses')
+    await set('#embedded-model', 'office')
+    const officeKey = 'section:has(#embedded-service) input[type=password]'
+    const imageKey = 'section:has(#image-service) input[type=password]'
+    await set(officeKey, tokens.embedded)
+    if (el('.modes [value=manual]').disabled || !el('.modes [value=manual]').checked || !el('#pdf-service [value=pages]').disabled) throw Error('单独开启内嵌图片的外发或 PDF 规则错误')
+    await set('#image-service', 'vision')
+    await set('#ocr-address', 'https://image.example/v1')
+    await set('#api-model', 'image')
+    await set(imageKey, tokens.image)
+    await set('#pdf-service', 'pages')
+    if (el(officeKey).value !== tokens.embedded || el('#embedded-protocol').value !== 'responses' || el('#vision-protocol').value !== 'chat') throw Error('两组草稿互相影响')
+    checkInsets('.privacy')
+    await click('section:has(#embedded-service) .probe')
+    await click('section:has(#image-service) .probe')
+    if (saved.join() !== 'image,embedded' || tested.join() !== 'embedded,vision') throw Error('保存或测试接口错误')
+    await click('.privacy .primary')
+    await click('footer .local')
+    if (el('#api-model').value !== 'image' || el('#embedded-model').value !== 'office'
+      || el('#ocr-address').value !== 'https://image.example/v1/chat/completions'
+      || el('#embedded-address').value !== 'https://office.example/v1/responses' || el(officeKey).value || el(imageKey).value) throw Error('重开时配置错误')
+    await set('#embedded-service', 'local')
+    if (el('#pdf-service').value !== 'pages' || el('#image-service').value !== 'vision') throw Error('关闭内嵌外发影响独立图片')
+    await click('.privacy .actions button')
+    await click('footer .local')
+    if (el('#embedded-service').value !== 'vision') throw Error('取消后修改仍生效')
+    await set('#image-service', 'local')
+    if (el('#embedded-service').value !== 'vision' || el('#pdf-service').value !== 'local') throw Error('独立图片与扫描页设置错误')
+    await set('#embedded-service', 'follow')
+    await click('.privacy .primary')
+    if (privacy.policy.embedded !== null) throw Error('跟随设置未保存')
+    return { saved, tested, reopened: true, cancel: true, pdf: true }
+  } finally { core.invoke = original; privacy = before }
 }

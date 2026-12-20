@@ -41,7 +41,7 @@ export type Settings = {
 }
 export type BackupPreview = {
   platform: 'macos' | 'windows', samePlatform: boolean, keys: number, global: Mode,
-  trusted: string[], endpoints: string[], image: Privacy['policy']['image'], pdf: Privacy['policy']['pdf'], projects: [string, string[]][]
+  trusted: string[], endpoints: string[], image: ImageSpec['image'], embedded: ImageSpec['image'] | null, pdf: Privacy['policy']['pdf'], projects: [string, string[]][]
 }
 export type Model = 'medium' | 'small'
 export type ModelPreferences = { model: Model }
@@ -52,16 +52,18 @@ export type NaturalPlan = {
   probe?: string
   text: string, exts: string[], mtimeFrom: string | null, mtimeTo: string | null, nameOnly: boolean
 }
-export type ApiKind = 'chat' | 'embedding' | 'vision'
-export type KeySlot = 'chat' | 'embedding' | 'image' | 'pdf'
+export type ApiKind = 'chat' | 'embedding' | 'vision' | 'embedded'
+export type ImageSlot = 'image' | 'embedded'
+export type ImageSpec = ApiSpec & { image: 'local' | 'baidu' | 'http' | 'vision' }
+export type KeySlot = 'chat' | 'embedding' | ImageSlot | 'pdf'
 export type ApiSpec = { model: string, endpoint: string }
 export type ApiCheck = { elapsedMs: number, dimensions: number | null }
 export type VectorProgress = { root: number, done: number, total: number, parts: number, stopped: boolean }
 export type VectorAction = 'enable' | 'pause' | 'resume' | 'disable'
 export type Privacy = {
   embeddingId?: string | null
-  policy: { chat: ApiSpec, embedding: ApiSpec, global: Mode, endpoint: string, trusted: string[], image: 'local' | 'baidu' | 'http' | 'vision',
-    pdf: 'local' | 'pages' | 'mineru' | 'uniparser', model: string }
+  policy: ImageSpec & { chat: ApiSpec, embedding: ApiSpec, global: Mode, trusted: string[], embedded: ImageSpec | null,
+    pdf: 'local' | 'pages' | 'mineru' | 'uniparser' }
   roots: { id: number, identity: string, mode: Mode | null, vectors?: { model: string, paused: boolean } | null }[]
   bypass: boolean
 }
@@ -231,8 +233,8 @@ export const backend = {
     core().invoke<string[]>('list_models', { request: { kind, endpoint, global, key } }),
   testApi: (kind: ApiKind) => core().invoke<ApiCheck>('test_endpoint', { kind }),
   privacy: () => core().invoke<Privacy>('get_egress'),
-  credential: (policy: Privacy['policy'], whole: boolean, value: { key: string, secret: string } | null) =>
-    core().invoke<void>('set_credential', { policy, whole, value }),
+  credential: (policy: Privacy['policy'], slot: ImageSlot | 'pdf', value: { key: string, secret: string } | null) =>
+    core().invoke<void>('set_credential', { policy, slot, value }),
   savePrivacy: (edit: Privacy) => core().invoke<Privacy>('set_egress', { edit }),
   history: (before?: number) => core().invoke<Log[]>('list_egress_log', { before }),
   confirm: (requestId: number, allow: boolean) => core().invoke<boolean>('confirm_egress', { requestId, allow }),

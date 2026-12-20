@@ -51,10 +51,10 @@ pub async fn list_egress_log(
 #[tauri::command]
 pub async fn set_credential(
     policy: egress::Policy,
-    whole: bool,
+    slot: egress::api::KeySlot,
     value: Option<egress::Credential>,
 ) -> egress::Result<()> {
-    tauri::async_runtime::spawn_blocking(move || egress::set_credential(policy, whole, value))
+    tauri::async_runtime::spawn_blocking(move || egress::set_credential(policy, slot, value))
         .await
         .map_err(|_| "无法访问系统钥匙串或凭据管理器")?
 }

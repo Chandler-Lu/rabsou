@@ -93,6 +93,7 @@ defineExpose({ show })
           <details>
             <summary>{{ t.network }}</summary>
             <p>{{ privacyText.image }} · {{ privacyText.images[preview.image] }}</p>
+            <p>{{ privacyText.embedded }} · {{ preview.embedded ? privacyText.images[preview.embedded] : privacyText.followImage }}</p>
             <p>{{ privacyText.pdf }} · {{ privacyText.pdfs[preview.pdf] }}</p>
             <p v-for="(value, i) in preview.endpoints" :key="i">{{ value }}</p>
             <p v-for="value in preview.trusted" :key="value">{{ t.trusted }} · {{ value }}</p>

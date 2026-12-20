@@ -46,6 +46,7 @@ pub(super) struct Preview {
     keys: usize,
     global: egress::Mode,
     image: egress::Image,
+    embedded: Option<egress::Image>,
     pdf: egress::Pdf,
     trusted: Vec<String>,
     endpoints: Vec<String>,
@@ -123,13 +124,14 @@ impl Backup {
     fn preview(&self) -> Preview {
         let policy = self.services.policy();
         let endpoints = [
-            &policy.endpoint,
-            &policy.chat.endpoint,
-            &policy.embedding.endpoint,
+            policy.endpoint.as_str(),
+            policy.embedded.as_ref().map_or("", |c| c.endpoint.as_str()),
+            policy.chat.endpoint.as_str(),
+            policy.embedding.endpoint.as_str(),
         ]
         .into_iter()
         .filter(|s| !s.is_empty())
-        .cloned()
+        .map(str::to_owned)
         .collect();
         Preview {
             platform: self.platform.clone(),
@@ -137,6 +139,7 @@ impl Backup {
             keys: self.services.count(),
             global: policy.global,
             image: policy.image,
+            embedded: policy.embedded.as_ref().map(|c| c.image),
             pdf: policy.pdf,
             trusted: policy.trusted.clone(),
             endpoints,
