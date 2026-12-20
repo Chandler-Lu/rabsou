@@ -32,7 +32,7 @@ export const filterText = {
   open: '篩選', heading: '篩選檔案', close: '關閉篩選', clear: '清除篩選', reset: '重設',
   apply: '套用篩選', cancel: '取消', remove: '移除篩選', active: '已選篩選條件',
   folders: '資料夾', all: '可多選，預設搜尋全部', types: '檔案類型', noExtension: '無副檔名',
-  extensions: '副檔名', placeholder: '輸入副檔名，用逗號分隔，如 md, csv',
+  extensions: '副檔名', placeholder: '輸入副檔名，用逗號分隔',
   date: '修改時間', since: '起始日期', until: '結束日期', through: '至', local: '包含起訖日',
   size: '檔案大小', min: '最小值', max: '最大值', units: '大小單位',
   invalidDate: '請填寫有效的日期', dateOrder: '結束日期不能早於起始日期',

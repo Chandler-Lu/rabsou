@@ -40,7 +40,7 @@ export const filterText = {
   open: 'Filters', heading: 'Filter files', close: 'Close filters', clear: 'Clear filters', reset: 'Reset',
   apply: 'Apply filters', cancel: 'Cancel', remove: 'Remove filter', active: 'Active filters',
   folders: 'Folders', all: 'Select one or more. All folders are searched by default.', types: 'File types', noExtension: 'No extension',
-  extensions: 'File extensions', placeholder: 'Separate extensions with commas, e.g. md, csv',
+  extensions: 'File extensions', placeholder: 'Separate extensions with commas',
   date: 'Date modified', since: 'Start date', until: 'End date', through: 'to', local: 'Includes both dates',
   size: 'File size', min: 'Minimum', max: 'Maximum', units: 'Size unit',
   invalidDate: 'Enter a valid date.', dateOrder: 'The end date must be on or after the start date.',

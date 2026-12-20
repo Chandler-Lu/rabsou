@@ -41,6 +41,7 @@ window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
     updateStatus = data => sendIndex('ready', data)
     return updateStatus(statusFixture)
   }
+  if (command === 'indexed_types') return { 1: ['docx', 'pdf'], 2: ['log', 'md', ''], 3: ['md'] }
   if (command === 'cancel_search') {
     if (current === args.queryId) current = 0
     return
@@ -145,7 +146,12 @@ window.checkFilters = async () => {
   const apply = dialog.querySelector('.filter-actions .primary')
   if (!dialog.open) open()
   await nextFrame()
+  const choices = () => [...dialog.querySelectorAll('.type-choices button')].map(button => button.textContent.trim()).join()
+  if (choices() !== 'PDF,DOCX,MD,LOG,无扩展名') throw Error('类型与当前项目不符')
+  dialog.querySelector('.type-choices button:last-child').click()
   dialog.querySelector('.root-choices input').click()
+  await nextFrame()
+  if (choices() !== 'PDF,DOCX') throw Error('类型未按目录收窄')
   dialog.querySelectorAll('.type-choices button')[0].click()
   dialog.querySelectorAll('.type-choices button')[1].click()
   const [since, until] = dialog.querySelectorAll('[type=date]')

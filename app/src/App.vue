@@ -381,7 +381,7 @@ onUnmounted(() => {
     </header>
     <ProjectDialog v-if="status" ref="projects" :status="status" :blocked="paused || indexing.running"
       @rebuilding="rebuilding = status.projectId" @closed="input?.focus()" />
-    <FilterDialog v-if="status && (active || temporary)" ref="filterDialog" :roots="status.roots" :value="filters" @apply="applyFilters" />
+    <FilterDialog v-if="status && (active || temporary)" ref="filterDialog" :generation="status.generation" :within="within" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
     <aside v-if="notice" role="alert">{{ feedback(notice) }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
     <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>

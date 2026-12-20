@@ -323,6 +323,22 @@ enum ProjectEdit {
 }
 
 #[tauri::command]
+async fn indexed_types(
+    state: State<'_, Desktop>,
+    generation: u64,
+    folders: Vec<indexer::FolderScope>,
+    within: Vec<indexer::FileFilter>,
+) -> Result<std::collections::BTreeMap<i64, std::collections::BTreeSet<String>>, &'static str> {
+    let session = state.display_session()?;
+    if generation != session.status.generation {
+        return Err("文件清单已更新");
+    }
+    tauri::async_runtime::spawn_blocking(move || session.indexed_types(folders, &within))
+        .await
+        .map_err(|_| "读取文件类型失败")
+}
+
+#[tauri::command]
 async fn list_files(
     state: State<'_, Desktop>,
     generation: u64,
@@ -830,6 +846,7 @@ fn main() -> std::process::ExitCode {
             choose_folders,
             change_project,
             index_status,
+            indexed_types,
             list_files,
             retry_file,
             retry_unindexed,

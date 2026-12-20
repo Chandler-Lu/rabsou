@@ -37,7 +37,7 @@ export const filterText = {
   open: '絞り込み', heading: 'ファイルを絞り込む', close: '絞り込みを閉じる', clear: '絞り込みを解除', reset: 'リセット',
   apply: '適用', cancel: 'キャンセル', remove: '条件を削除', active: '適用中の条件',
   folders: 'フォルダー', all: '複数選択可。未選択の場合はすべて検索します。', types: 'ファイルの種類', noExtension: '拡張子なし',
-  extensions: '拡張子', placeholder: '拡張子をカンマで区切って入力（例 md, csv）',
+  extensions: '拡張子', placeholder: '拡張子をカンマで区切って入力',
   date: '更新日時', since: '開始日', until: '終了日', through: '～', local: '開始日と終了日を含む',
   size: 'ファイルサイズ', min: '最小', max: '最大', units: 'サイズの単位',
   invalidDate: '有効な日付を入力してください。', dateOrder: '終了日は開始日以降の日付にしてください。',

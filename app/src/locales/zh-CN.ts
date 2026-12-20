@@ -32,7 +32,7 @@ export const filterText = {
   open: '筛选', heading: '筛选文件', close: '关闭筛选', clear: '清空筛选', reset: '重置',
   apply: '应用筛选', cancel: '取消', remove: '移除筛选', active: '已选筛选条件',
   folders: '文件夹', all: '可多选，默认搜索全部', types: '文件类型', noExtension: '无扩展名',
-  extensions: '扩展名', placeholder: '输入扩展名，用逗号分隔，如 md, csv',
+  extensions: '扩展名', placeholder: '输入扩展名，用逗号分隔',
   date: '修改时间', since: '起始日期', until: '结束日期', through: '至', local: '包含起止两天',
   size: '文件大小', min: '最小值', max: '最大值', units: '大小单位',
   invalidDate: '请填写有效的日期', dateOrder: '结束日期不能早于起始日期',

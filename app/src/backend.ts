@@ -279,6 +279,8 @@ export const backend = {
   settings: () => core().invoke<Settings>('get_settings'),
   mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
   saveSettings: (patch: Partial<Settings> & { mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),
+  indexedTypes: (generation: number, folders: FolderScope[], within: FileFilter[]) =>
+    core().invoke<Record<number, string[]>>('indexed_types', { generation, folders, within }),
   catalog: (generation: number, failed: boolean, start: number) =>
     core().invoke<CatalogItem[]>('list_files', { generation, failed, start }),
   retryUnindexed: (generation: number) => core().invoke<void>('retry_unindexed', { generation }),

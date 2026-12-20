@@ -260,6 +260,33 @@ impl Session {
         Some(key.into())
     }
 
+    pub fn indexed_types(
+        &self,
+        folders: Vec<indexer::FolderScope>,
+        within: &[indexer::FileFilter],
+    ) -> std::collections::BTreeMap<i64, std::collections::BTreeSet<String>> {
+        let scope = indexer::FileFilter {
+            folders,
+            ..Default::default()
+        };
+        let mut types = std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
+        for file in &self.files {
+            if file.failure.is_none()
+                && scope.accepts(file)
+                && within.iter().all(|layer| layer.accepts(file))
+            {
+                types
+                    .entry(file.root)
+                    .or_default()
+                    .insert(file.ext.as_str());
+            }
+        }
+        types
+            .into_iter()
+            .map(|(id, exts)| (id, exts.into_iter().map(str::to_ascii_lowercase).collect()))
+            .collect()
+    }
+
     pub fn catalog(&self, failed: bool, start: usize) -> Vec<CatalogItem> {
         self.files
             .iter()

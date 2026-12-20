@@ -124,6 +124,48 @@ fn maintenance() {
     println!("未索引分页=50+2 批量重试=52 离线过滤后=26 重建目录=2 其他项目版本未变");
 }
 
+fn indexed_types() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("db");
+    let root = temp.path().join("a");
+    let other = temp.path().join("b");
+    fs::create_dir_all(root.join("sub")).unwrap();
+    fs::create_dir(&other).unwrap();
+    fs::write(root.join("a.TXT"), "资料甲").unwrap();
+    fs::write(root.join("sub/b.md"), "资料乙").unwrap();
+    fs::write(root.join("bad.pdf"), "损坏").unwrap();
+    fs::write(other.join("c.html"), "<p>资料丙</p>").unwrap();
+    let a = indexer::add_root(&data, &root).unwrap();
+    let b = indexer::add_root(&data, &other).unwrap();
+    indexer::index(&data).unwrap();
+    let session = open(&data);
+    let types = session.indexed_types(vec![], &[]);
+    assert_eq!(types[&a], ["md".into(), "txt".into()].into());
+    assert_eq!(types[&b], ["html".into()].into());
+    let sub = session.indexed_types(
+        vec![indexer::FolderScope {
+            root_id: a,
+            prefix: "sub".into(),
+        }],
+        &[],
+    );
+    assert_eq!(sub.len(), 1);
+    assert_eq!(sub[&a], ["md".into()].into());
+    let layer = indexer::FileFilter {
+        root_ids: vec![b],
+        ..Default::default()
+    };
+    assert_eq!(
+        session
+            .indexed_types(vec![], &[layer])
+            .keys()
+            .copied()
+            .collect::<Vec<_>>(),
+        [b]
+    );
+    println!("已索引类型按目录分组=2 子目录类型=1 失败类型已排除");
+}
+
 fn progress_and_retry() {
     use indexer::MonitorEvent;
     let temp = tempfile::tempdir().unwrap();
@@ -316,6 +358,7 @@ fn main() -> ExitCode {
     if let Some(code) = indexer::run_child() {
         return code;
     }
+    indexed_types();
     format_rules();
     format_counts();
     image_alias();

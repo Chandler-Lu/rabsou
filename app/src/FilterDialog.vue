@@ -1,16 +1,49 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { Folder } from './backend'
+import { backend, type Folder, type SearchSpec } from './backend'
 import { compileFilters, emptyFilters, extensions, folderLabels, formats, units, type Filters } from './filters'
-import { filterText as t } from './messages'
+import { filterText as t, folderText } from './messages'
 
-const props = defineProps<{ roots: Folder[], value: Filters }>()
+const props = defineProps<{ roots: Folder[], value: Filters, generation: number, within: SearchSpec[] }>()
 const emit = defineEmits<{ apply: [filters: Filters] }>()
 const dialog = ref<HTMLDialogElement>()
 const draft = ref(emptyFilters())
 const labels = computed(() => folderLabels(props.roots))
 const chosen = computed(() => extensions(draft.value.types))
+const opened = ref(false)
+const byRoot = ref<Record<number, string[]>>({})
+const loadError = ref(false)
+const available = computed(() => {
+  const ids = draft.value.roots.length ? draft.value.roots : props.roots.map(root => root.id)
+  return new Set(ids.flatMap(id => byRoot.value[id] ?? []))
+})
+const choices = computed(() => {
+  const extra = [...available.value].filter(ext => ext && !formats.includes(ext)).sort()
+  return [...formats.filter(ext => available.value.has(ext)), ...extra]
+})
+watch([opened, () => props.generation, () => draft.value.folders, () => props.within], async (_, __, cleanup) => {
+  if (!opened.value) return
+  let cancelled = false
+  cleanup(() => { cancelled = true })
+  byRoot.value = {}
+  loadError.value = false
+  try {
+    const types = await backend.indexedTypes(props.generation, draft.value.folders, props.within.map(layer => layer.filter))
+    if (!cancelled) {
+      byRoot.value = types
+      if (!available.value.has('')) draft.value.noExtension = false
+    }
+  } catch {
+    if (!cancelled) loadError.value = true
+  }
+})
+function adjustTypes() {
+  const known = new Set(Object.values(byRoot.value).flat())
+  draft.value.types = chosen.value.filter(ext => !known.has(ext) || available.value.has(ext)).join(', ')
+  if (!available.value.has('')) draft.value.noExtension = false
+}
+
 const error = computed(() => {
   const result = compileFilters(draft.value)
   return typeof result === 'string' ? result : ''
@@ -22,6 +55,7 @@ watch(labels, folders => {
 
 function show() {
   draft.value = { ...props.value, roots: [...props.value.roots] }
+  opened.value = true
   dialog.value?.showModal()
 }
 
@@ -45,7 +79,7 @@ defineExpose({ show })
 </script>
 
 <template>
-  <dialog ref="dialog" class="filters" aria-labelledby="filter-title">
+  <dialog ref="dialog" @close="opened = false" class="filters" aria-labelledby="filter-title">
     <form @submit.prevent="apply">
       <div class="filter-title">
         <h2 id="filter-title">{{ t.heading }}</h2>
@@ -58,7 +92,7 @@ defineExpose({ show })
           <legend>{{ t.folders }} <small>{{ t.all }}</small></legend>
           <div class="root-choices">
             <label v-for="root in labels" :key="root.id">
-              <input v-model="draft.roots" type="checkbox" :value="root.id" />
+              <input v-model="draft.roots" @change="adjustTypes" type="checkbox" :value="root.id" />
               <span :title="root.label">{{ root.label }}</span>
             </label>
           </div>
@@ -66,11 +100,12 @@ defineExpose({ show })
         <fieldset>
           <legend>{{ t.types }}</legend>
           <div class="type-choices">
-            <button v-for="ext in formats" :key="ext" type="button" :aria-pressed="chosen.includes(ext)"
+            <button v-for="ext in choices" :key="ext" type="button" :aria-pressed="chosen.includes(ext)"
               @click="toggle(ext)">{{ ext.toUpperCase() }}</button>
-            <button type="button" :aria-pressed="draft.noExtension"
+            <button v-if="available.has('')" type="button" :aria-pressed="draft.noExtension"
               @click="draft.noExtension = !draft.noExtension">{{ t.noExtension }}</button>
           </div>
+          <small v-if="loadError" role="alert">{{ folderText.controlFailed }}</small>
           <input v-model="draft.types" class="field" :aria-label="t.extensions" :placeholder="t.placeholder" spellcheck="false" />
         </fieldset>
         <fieldset>
