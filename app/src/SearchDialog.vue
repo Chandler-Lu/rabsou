@@ -84,11 +84,12 @@ async function report() {
 defineExpose({ show, check })
 </script>
 <template>
-  <dialog ref="dialog" class="sheet search-tool" aria-labelledby="tool-title" @cancel.prevent="close">
+  <dialog ref="dialog" class="sheet search-tool" :class="{ 'export-dialog': mode === 'export' }"
+    aria-labelledby="tool-title" @cancel.prevent="close">
     <div class="heading"><h2 id="tool-title">{{ t[mode] }}</h2></div>
     <div class="scroll">
       <template v-if="mode === 'export'">
-        <div class="line">
+        <div class="export-formats">
           <button v-for="format in (['csv','xlsx'] as const)" :key="format" :disabled="busy"
             class="primary" @click="write(format)">{{ format.toUpperCase() }}</button>
         </div>
@@ -131,6 +132,8 @@ defineExpose({ show, check })
   </dialog>
 </template>
 <style scoped>
+.export-dialog { max-width: 360px; }
+.export-formats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 ol { padding-left: 20px; margin: 0; }
 li { padding-block: 3px; }
 strong { color: var(--green); }

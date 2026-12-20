@@ -1843,9 +1843,8 @@ window.checkSearchTools = async () => {
     if (cmd === 'history_list') return saved ? [saved] : []
     if (cmd === 'export_results') {
       exportId = args.queryId
-      if (args.format !== 'csv') throw Error('格式错误')
       args.onProgress.onmessage({ done: 2, total: 2 })
-      return { rows: 2, path: 'sample.csv' }
+      return { rows: 2, path: 'sample.' + args.format }
     }
     if (cmd === 'search') {
       last = args.req
@@ -1870,8 +1869,14 @@ window.checkSearchTools = async () => {
     await pause(280)
     if (!first || names() !== first || last.text !== '预算' || writes !== 1) throw Error('历史重跑失败')
     await click('.summary .export')
-    await click('.search-tool .primary')
-    if (exportId !== last.queryId || !el('.search-tool [role=status]').textContent.includes('sample.csv')) throw Error('导出请求或进度错误')
+    const [csv, xlsx] = [...document.querySelectorAll('.search-tool .primary')].map(b => b.getBoundingClientRect())
+    const gap = xlsx.left - csv.right
+    if (csv.top !== xlsx.top || Math.abs(csv.width - xlsx.width) > 1 || gap < 8 || gap > 16) throw Error('导出格式按钮应等宽并排')
+    for (const [index, format] of ['csv', 'xlsx'].entries()) {
+      exportId = undefined
+      await click('.search-tool .primary:nth-child(' + (index + 1) + ')')
+      if (exportId !== last.queryId || !el('.search-tool [role=status]').textContent.includes('sample.' + format)) throw Error('导出请求或进度错误')
+    }
     await click('.search-tool .actions button')
     await click('.summary .narrow')
     await type('执行')
