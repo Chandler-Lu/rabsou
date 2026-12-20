@@ -164,6 +164,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  searchSettings: 'Search', history: 'Keep search history', clearHistory: 'Clear search history', clearConfirm: 'Clear search history? Saved searches will be kept.', distance: 'Default NEAR distance', facets: 'Show result breakdown',
   language: 'Language', system: 'Use system language', allowUpdates: 'Allow manual update checks',
   backup: 'Settings backup', import: 'Import settings', export: 'Export settings',
   title: 'Settings', background: 'Keep running when the window closes', shortcut: 'Global search shortcut',
@@ -243,6 +244,7 @@ export const modelText = {
 }
 
 export const backupText = {
+  library: 'Include saved searches and synonyms',
   password: 'Backup password', repeat: 'Confirm password', length: 'At least 8 characters', different: 'Passwords don’t match.',
   hint: 'Export desktop, OCR, model, and sharing settings. Keep the password safe. It can’t be recovered.',
   keys: 'Include keys for current endpoints', withoutKeys: 'Export skips system credentials. Import keeps local keys.',

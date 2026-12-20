@@ -9,7 +9,8 @@ use ring::{
 use std::num::NonZeroU32;
 use zeroize::Zeroizing;
 
-const FORMAT: &[u8] = b"RabSouSettings\x01";
+const OLD: &[u8] = b"RabSouSettings\x01";
+const FORMAT: &[u8] = b"RabSouSettings\x02";
 const SALT: usize = 16;
 const HEAD: usize = FORMAT.len() + SALT + aead::NONCE_LEN;
 pub(super) const MAX: usize = 4 * 1024 * 1024;
@@ -33,12 +34,16 @@ fn key(header: &[u8], password: &str) -> Result<(LessSafeKey, Nonce)> {
     ))
 }
 
-pub(super) fn seal(mut bytes: Zeroizing<Vec<u8>>, password: &str) -> Result<Vec<u8>> {
+pub(super) fn seal(bytes: Zeroizing<Vec<u8>>, password: &str) -> Result<Vec<u8>> {
+    encode(bytes, password, FORMAT)
+}
+
+fn encode(mut bytes: Zeroizing<Vec<u8>>, password: &str, format: &[u8]) -> Result<Vec<u8>> {
     if bytes.len() + HEAD + aead::AES_256_GCM.tag_len() > MAX {
         return Err("备份超过 4 MB，请减少项目路径后再试");
     }
     let mut header = [0u8; HEAD];
-    header[..FORMAT.len()].copy_from_slice(FORMAT);
+    header[..FORMAT.len()].copy_from_slice(format);
     SystemRandom::new()
         .fill(&mut header[FORMAT.len()..])
         .map_err(|_| ENCRYPT)?;
@@ -51,7 +56,7 @@ pub(super) fn seal(mut bytes: Zeroizing<Vec<u8>>, password: &str) -> Result<Vec<
 pub(super) fn check(bytes: &[u8]) -> Result<()> {
     if bytes.len() <= HEAD + aead::AES_256_GCM.tag_len()
         || bytes.len() > MAX
-        || !bytes.starts_with(FORMAT)
+        || !(bytes.starts_with(FORMAT) || bytes.starts_with(OLD))
     {
         return Err(VERSION);
     }
@@ -72,12 +77,23 @@ pub(super) fn open(bytes: &[u8], password: &str) -> Result<Zeroizing<Vec<u8>>> {
 }
 
 #[cfg(test)]
+pub(super) fn legacy(bytes: Zeroizing<Vec<u8>>, password: &str) -> Result<Vec<u8>> {
+    encode(bytes, password, OLD)
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn authenticated_roundtrip_and_tamper_rejection() {
         let value = b"synthetic credential";
         let encode = || seal(Zeroizing::new(value.to_vec()), "仅用于单元测试的口令").unwrap();
+        let legacy =
+            super::encode(Zeroizing::new(value.to_vec()), "仅用于单元测试的口令", OLD).unwrap();
+        assert_eq!(
+            open(&legacy, "仅用于单元测试的口令").unwrap().as_slice(),
+            value
+        );
         let mut bytes = encode();
         assert!(bytes != encode());
         assert!(!bytes.windows(value.len()).any(|part| part == value));

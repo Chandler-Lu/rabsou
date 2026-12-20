@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { effectScope } from 'vue'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { backend, percent, sizeLabel, type SearchEvent } from './backend'
+import { backend, searchPreferences, percent, sizeLabel, type SearchEvent } from './backend'
 import { useSearch } from './search'
 import { emptyFilters } from './filters'
 
@@ -522,4 +522,48 @@ test('再次点击智能找文件不会把本机提取的别名作为新问题�
   expect(vi.mocked(backend.interpret).mock.calls.map(([question]) => question)).toEqual(['dsth', 'dsth'])
   state.undoInterpret()
   expect(state.query.value).toBe('dsth')
+})
+
+test('历史只记录停留三秒的最终查询，零结果也可记录', async () => {
+  const spy = vi.spyOn(backend, 'historyRecord').mockResolvedValue()
+  vi.spyOn(backend, 'search').mockImplementation(async (_, send) => {
+    send({ event: 'done', data: { elapsedMs: 4, total: 0, order: [], scores: [] } })
+  })
+  const state = setup()
+  state.query.value = '上'
+  await vi.advanceTimersByTimeAsync(3149)
+  state.query.value = '上海'
+  await vi.advanceTimersByTimeAsync(3149)
+  expect(spy).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  expect(spy).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ text: '上海' }), 0, 1)
+  state.remember()
+  expect(spy).toHaveBeenCalledTimes(1)
+  expect(spy.mock.calls[0][0]).not.toHaveProperty('sort')
+})
+
+test('主动预览触发记录，取消和关闭历史时不写入', async () => {
+  const spy = vi.spyOn(backend, 'historyRecord').mockResolvedValue()
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  const state = setup()
+  const done: SearchEvent = { event: 'done', data: { elapsedMs: 4, total: 0, order: [], scores: [] } }
+  state.query.value = '一'
+  await vi.advanceTimersByTimeAsync(150)
+  state.remember()
+  search.mock.calls[0][1](done)
+  expect(spy).toHaveBeenCalledTimes(1)
+  state.query.value = '二'
+  await vi.advanceTimersByTimeAsync(150)
+  search.mock.calls[1][1](done)
+  state.query.value = ''
+  await vi.advanceTimersByTimeAsync(3200)
+  searchPreferences.history = false
+  try {
+    state.query.value = '三'
+    await vi.advanceTimersByTimeAsync(150)
+    search.mock.calls[2][1](done)
+    state.remember()
+    await vi.advanceTimersByTimeAsync(3200)
+    expect(spy).toHaveBeenCalledTimes(1)
+  } finally { searchPreferences.history = true }
 })

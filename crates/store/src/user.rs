@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! 主进程专用的个人检索库。索引重建与命令行都不打开它。
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, OpenFlags, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    path::Path,
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Record {
+    pub id: i64,
+    pub spec: Value,
+    pub project_id: i64,
+    pub name: Option<String>,
+    pub last_used: i64,
+    pub use_count: i64,
+    pub last_total: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct Library {
+    pub saved: Vec<Saved>,
+    pub synonyms: Vec<Synonyms>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Saved {
+    pub spec: Value,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Synonyms {
+    pub terms: Vec<String>,
+    pub enabled: bool,
+    pub note: Option<String>,
+}
+
+pub struct User(Connection);
+
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
+fn normalize(spec: &mut Value) {
+    if let Some(text) = spec.get_mut("text") {
+        *text = Value::String(
+            text.as_str()
+                .unwrap_or("")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+        );
+    }
+    if let Some(filter) = spec.get_mut("filter").and_then(Value::as_object_mut) {
+        for item in filter.values_mut() {
+            if let Some(list) = item.as_array_mut() {
+                list.sort_by_cached_key(Value::to_string);
+            }
+        }
+    }
+    if let Some(outer) = spec.get_mut("within").and_then(Value::as_array_mut) {
+        for layer in outer {
+            normalize(layer);
+        }
+    }
+}
+
+fn record(row: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
+    let raw: String = row.get("spec")?;
+    Ok(Record {
+        id: row.get("id")?,
+        spec: serde_json::from_str(&raw).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(e))
+        })?,
+        project_id: row.get("project_id")?,
+        name: row.get("name")?,
+        last_used: row.get("last_used")?,
+        use_count: row.get("use_count")?,
+        last_total: row.get("last_total")?,
+    })
+}
+
+impl User {
+    pub fn open(dir: &Path) -> Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join("user.db");
+        let writable = || -> Result<Self> {
+            let db = Connection::open(&path)?;
+            let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            ensure!(version <= 1, "检索库版本较新");
+            db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;")?;
+            if version == 0 {
+                db.execute_batch(include_str!("user.sql"))?;
+            }
+            Ok(Self(db))
+        };
+        writable().or_else(|_| {
+            Ok(Self(Connection::open_with_flags(
+                path,
+                OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?))
+        })
+    }
+
+    fn write(
+        db: &Connection,
+        spec: &Value,
+        project: i64,
+        total: Option<i64>,
+        name: Option<&str>,
+    ) -> Result<Record> {
+        let name = name.map(str::trim);
+        ensure!(name.is_none_or(|n| !n.is_empty()), "名称为空");
+        ensure!(
+            spec["text"].as_str().is_some_and(|t| !t.trim().is_empty()),
+            "查询为空"
+        );
+        let mut canonical = spec.clone();
+        normalize(&mut canonical);
+        canonical.sort_all_objects();
+        let hash = blake3::hash(&serde_json::to_vec(&canonical)?);
+        let sql="INSERT INTO searches(spec,spec_hash,project_id,name,saved_at,last_used,last_total)
+            VALUES(?1,?2,?3,?4,CASE WHEN ?4 IS NOT NULL THEN ?5 END,?5,?6)
+            ON CONFLICT(spec_hash,project_id) DO UPDATE SET
+            spec=excluded.spec, name=coalesce(excluded.name,name), saved_at=coalesce(excluded.saved_at,saved_at),
+            last_used=excluded.last_used, use_count=use_count+(excluded.name IS NULL),
+            last_total=coalesce(excluded.last_total,last_total) RETURNING *";
+        Ok(db.query_row(
+            sql,
+            params![
+                serde_json::to_string(spec)?,
+                hash.as_bytes(),
+                project,
+                name,
+                now(),
+                total
+            ],
+            record,
+        )?)
+    }
+
+    pub fn put(
+        &mut self,
+        spec: &Value,
+        project: i64,
+        total: Option<i64>,
+        name: Option<&str>,
+    ) -> Result<Record> {
+        let tx = self.0.transaction()?;
+        let result = Self::write(&tx, spec, project, total, name)?;
+        tx.execute("DELETE FROM searches WHERE id IN (SELECT id FROM searches WHERE name IS NULL ORDER BY last_used DESC,id DESC LIMIT -1 OFFSET 100)",[])?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub fn list(&self, limit: usize, filter: &str) -> Result<Vec<Record>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT * FROM searches ORDER BY name IS NULL, last_used DESC,id DESC")?;
+        let needle = filter.trim().to_lowercase();
+        let mut recent = 0;
+        let mut rows = Vec::new();
+        for result in stmt.query_map([], record)? {
+            let row = result?;
+            if !needle.is_empty()
+                && ![row.name.as_deref(), row.spec["text"].as_str()]
+                    .into_iter()
+                    .flatten()
+                    .any(|v| v.to_lowercase().contains(&needle))
+            {
+                continue;
+            }
+            if row.name.is_none() {
+                if recent >= limit.min(100) {
+                    break;
+                }
+                recent += 1;
+            }
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+
+    pub fn rename(&self, id: i64, name: &str) -> Result<Record> {
+        ensure!(!name.trim().is_empty(), "名称为空");
+        Ok(self.0.query_row(
+            "UPDATE searches SET name=? WHERE id=? AND name IS NOT NULL RETURNING *",
+            params![name.trim(), id],
+            record,
+        )?)
+    }
+
+    pub fn delete(&self, id: i64, saved: bool) -> Result<()> {
+        self.0.execute(
+            "DELETE FROM searches WHERE id=? AND (name IS NOT NULL)=?",
+            params![id, saved],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear(&self) -> Result<()> {
+        self.0
+            .execute("DELETE FROM searches WHERE name IS NULL", [])?;
+        let busy: i64 = self
+            .0
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        ensure!(busy == 0, "清空尚未完成");
+        Ok(())
+    }
+
+    pub fn remove_project(&mut self, project: i64) -> Result<()> {
+        ensure!(project > 0, "项目编号无效");
+        let tx = self.0.transaction()?;
+        tx.execute(
+            "DELETE FROM searches WHERE project_id=? AND name IS NULL",
+            [project],
+        )?;
+        tx.execute("DELETE FROM searches WHERE project_id=0 AND name IS NULL AND spec_hash IN (SELECT spec_hash FROM searches WHERE project_id=?)",[project])?;
+        tx.execute(
+            "UPDATE OR IGNORE searches SET project_id=0 WHERE project_id=?",
+            [project],
+        )?;
+        tx.execute("DELETE FROM searches WHERE project_id=?", [project])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn synonyms(&self) -> Result<Vec<Synonyms>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT terms,enabled,note FROM synonyms ORDER BY id")?;
+        let mut rows = stmt.query([])?;
+        let mut groups = vec![];
+        while let Some(row) = rows.next()? {
+            groups.push(Synonyms {
+                terms: serde_json::from_str(&row.get::<_, String>(0)?)?,
+                enabled: row.get(1)?,
+                note: row.get(2)?,
+            });
+        }
+        Ok(groups)
+    }
+
+    pub fn library(&self) -> Result<Library> {
+        let saved = self
+            .list(0, "")?
+            .into_iter()
+            .filter_map(|row| {
+                Some(Saved {
+                    name: row.name?,
+                    spec: row.spec,
+                })
+            })
+            .collect();
+        Ok(Library {
+            saved,
+            synonyms: self.synonyms()?,
+        })
+    }
+
+    pub fn restore(&mut self, library: &Library) -> Result<()> {
+        let tx = self.0.transaction()?;
+        for item in &library.saved {
+            Self::write(&tx, &item.spec, 0, None, Some(&item.name))?;
+        }
+        for group in &library.synonyms {
+            ensure!((2..=16).contains(&group.terms.len()), "同义词数量无效");
+            let terms = serde_json::to_string(&group.terms)?;
+            tx.execute("INSERT INTO synonyms(terms,enabled,note,updated) SELECT ?1,?2,?3,?4 WHERE NOT EXISTS (SELECT 1 FROM synonyms WHERE terms=?1)",params![terms,group.enabled,group.note,now()])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn retention_privacy_and_library() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut db = User::open(dir.path())?;
+        let a = json!({"text":"  导出   报表","filter":{"exts":["pdf","doc"]}});
+        let b = json!({"filter":{"exts":["doc","pdf"]},"text":"导出 报表"});
+        let first = db.put(&a, 1, Some(1), None)?;
+        let again = db.put(&b, 1, Some(0), None)?;
+        assert_eq!(
+            (again.id, again.use_count, again.last_total),
+            (first.id, 2, Some(0))
+        );
+        assert_ne!(first.id, db.put(&a, 2, None, None)?.id);
+        let saved = db.put(&b, 1, None, Some("季报"))?;
+        db.rename(saved.id, "月报")?;
+        for i in 0..130 {
+            db.put(&json!({"text":format!("查询{i}")}), 2, None, None)?;
+        }
+        assert_eq!(db.list(200, "")?.len(), 101);
+        assert_eq!(db.list(10, "")?.len(), 11);
+        assert_eq!(db.list(10, "月报")?[0].id, saved.id);
+        db.delete(db.list(1, "")?[1].id, false)?;
+        assert_eq!(db.list(100, "")?.len(), 100);
+        db.remove_project(2)?;
+        db.remove_project(1)?;
+        assert_eq!(db.list(100, "")?.len(), 1);
+        assert_eq!(db.list(1, "")?[0].project_id, 0);
+        let marker = "private_history_marker_4531";
+        db.put(&json!({"text":marker}), 1, Some(0), None)?;
+        let library = db.library()?;
+        assert!(!serde_json::to_string(&library)?.contains(marker));
+        db.clear()?;
+        for entry in std::fs::read_dir(dir.path())? {
+            let bytes = std::fs::read(entry?.path())?;
+            assert!(!bytes.windows(marker.len()).any(|s| s == marker.as_bytes()));
+        }
+        assert_eq!(db.list(0, "")?.len(), 1);
+        db.delete(saved.id, true)?;
+        assert!(db.list(100, "")?.is_empty());
+        db.restore(&library)?;
+        assert_eq!(db.list(100, "")?[0].name.as_deref(), Some("月报"));
+        db.0.execute_batch("PRAGMA user_version=8")?;
+        drop(db);
+        let mut future = User::open(dir.path())?;
+        assert_eq!(future.list(1, "")?.len(), 1);
+        assert!(future.put(&a, 1, None, None).is_err());
+        Ok(())
+    }
+}

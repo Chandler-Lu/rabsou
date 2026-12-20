@@ -161,6 +161,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  searchSettings: '検索', history: '検索履歴を残す', clearHistory: '検索履歴を消去', clearConfirm: '検索履歴を消去しますか？保存した検索条件は残ります。', distance: 'NEAR の既定の距離', facets: '検索結果の内訳を表示',
   language: '表示言語', system: 'システム設定に従う', allowUpdates: '手動での更新確認を許可する',
   backup: '設定のバックアップ', import: '設定を読み込む', export: '設定を書き出す',
   title: '設定', background: 'ウィンドウを閉じてもバックグラウンドで実行', shortcut: '検索を呼び出すグローバルショートカット',
@@ -240,6 +241,7 @@ export const modelText = {
 }
 
 export const backupText = {
+  library: '保存した検索条件と同義語辞書を含める',
   password: 'バックアップのパスワード', repeat: 'パスワードの確認', length: '8 文字以上', different: 'パスワードが一致しません。',
   hint: 'デスクトップ、OCR、モデル、外部送信の設定を書き出します。パスワードは復元できないため、大切に保管してください。',
   keys: '現在の接続先のキーを含める', withoutKeys: '書き出し時にシステムの資格情報は読み取りません。読み込み時にはこの端末のキーが保持されます。',

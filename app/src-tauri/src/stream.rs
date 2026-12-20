@@ -70,12 +70,18 @@ impl Active {
 
 impl super::SearchSpec {
     pub fn compile(&self) -> Result<Query, &'static str> {
+        self.compile_with_distance(10)
+    }
+
+    pub fn compile_with_distance(&self, distance: usize) -> Result<Query, &'static str> {
         if self.within.len() > 4 || self.within.iter().any(|layer| !layer.within.is_empty()) {
             return Err("最多保留四层外部搜索条件");
         }
         let mut layers = self.within.iter().chain(std::iter::once(self));
-        let first = layers.next().unwrap().compile_layer()?;
-        layers.try_fold(first, |query, layer| Ok(query.and(layer.compile_layer()?)))
+        let first = layers.next().unwrap().compile_layer(distance)?;
+        layers.try_fold(first, |query, layer| {
+            Ok(query.and(layer.compile_layer(distance)?))
+        })
     }
 
     pub fn select<'a>(&self, files: &'a [indexer::FileRecord]) -> Vec<search::FileRef<'a>> {
@@ -83,14 +89,14 @@ impl super::SearchSpec {
         self.filter.select_within(files, &outer)
     }
 
-    fn compile_layer(&self) -> Result<Query, &'static str> {
+    fn compile_layer(&self, distance: usize) -> Result<Query, &'static str> {
         let flags = Flags {
             regex: self.regex,
             case: self.case_sensitive,
             word: self.word,
             name_only: self.name_only,
         };
-        search::parse(&self.text, flags).map_err(|reason| {
+        search::parse_with_distance(&self.text, flags, distance).map_err(|reason| {
             if flags.regex && reason.contains("匹配空内容") {
                 "表达式可以匹配空内容，请写得更具体"
             } else if flags.regex {
@@ -172,12 +178,21 @@ impl Session {
         })
     }
 
-    pub fn stream(&self, req: &SearchRequest, mut send: impl FnMut(SearchEvent) -> bool) {
+    pub fn stream(&self, req: &SearchRequest, send: impl FnMut(SearchEvent) -> bool) {
+        self.stream_with_distance(req, 10, send);
+    }
+
+    pub fn stream_with_distance(
+        &self,
+        req: &SearchRequest,
+        distance: usize,
+        mut send: impl FnMut(SearchEvent) -> bool,
+    ) {
         let start = Instant::now();
         let Some(current) = self.start(req.query_id) else {
             return;
         };
-        let query = match req.spec.compile() {
+        let query = match req.spec.compile_with_distance(distance) {
             Ok(query) => current.query.get_or_init(|| query),
             Err(message) => {
                 if !current.cancelled() {

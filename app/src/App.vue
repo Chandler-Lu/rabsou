@@ -25,7 +25,7 @@ import './preview.css'
 const {
   interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-  issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+  remember, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = useSearch()
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
 const preview = ref<InstanceType<typeof TextPreview>>()
@@ -192,6 +192,7 @@ async function monitor() {
 async function open(index: number) {
   const hit = hits.value[index]
   if (!hit || !status.value) return
+  remember()
   selected.value = index
   notice.value = ''
   try {
@@ -211,6 +212,7 @@ function keyboard(event: KeyboardEvent) {
   }
   if (event.key === 'F3' && hits.value.length) {
     event.preventDefault()
+    remember()
     previewShown.value = true
     void nextTick(() => preview.value?.jump(event.shiftKey ? -1 : 1))
     return
@@ -227,6 +229,7 @@ function keyboard(event: KeyboardEvent) {
   }
   if (hits.value.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
     event.preventDefault()
+    if (previewShown.value) remember()
     selected.value = Math.max(0, Math.min(hits.value.length - 1, selected.value + (event.key === 'ArrowDown' ? 1 : -1)))
     input.value?.focus()
   }
@@ -337,7 +340,7 @@ onUnmounted(() => {
             {{ order.desc ? t.desc : t.asc }}
           </button>
           <button class="toggle-preview" :aria-pressed="previewShown" :aria-label="pt.toggle"
-            :title="pt.title" @click="previewShown = !previewShown">
+            :title="pt.title" @click="previewShown = !previewShown; if (previewShown && hits.length) remember()">
             <svg viewBox="0 0 22 20"><rect x="2" y="3" width="18" height="14" rx="2"/><path d="M11 3v14"/></svg>
             {{ pt.toggle }}
           </button>
@@ -350,7 +353,7 @@ onUnmounted(() => {
           <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
             :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
             :class="{ current: selected === windowRows.start + i }" :aria-current="selected === windowRows.start + i"
-            @click="selected = windowRows.start + i" @dblclick="open(windowRows.start + i)"
+            @click="selected = windowRows.start + i; if (previewShown) remember()" @dblclick="open(windowRows.start + i)"
             @focus="selected = windowRows.start + i">
             <svg class="file-icon" :class="hit.ext" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
             <div class="details">

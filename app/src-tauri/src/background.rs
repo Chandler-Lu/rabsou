@@ -70,6 +70,7 @@ impl Language {
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Settings {
+    pub search: crate::history::Preferences,
     language: Language,
     // 由 WebView 报告的系统语言只在本次运行中有效。
     #[serde(skip)]
@@ -87,6 +88,7 @@ pub(super) struct Settings {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Patch {
+    search: Option<crate::history::Preferences>,
     language: Option<Language>,
     mcp: Option<McpEdit>,
     background: Option<bool>,
@@ -180,6 +182,7 @@ impl Settings {
             shortcut(&self.shortcut)?;
         }
         Ok(Patch {
+            search: Some(self.search),
             language: Some(self.language),
             mcp: None,
             background: Some(self.background),
@@ -197,6 +200,7 @@ impl Settings {
 
     fn patched(&self, patch: Patch) -> Self {
         Self {
+            search: patch.search.unwrap_or(self.search),
             language: patch.language.unwrap_or(self.language),
             system_language: self.system_language,
             background: patch.background.unwrap_or(self.background),
@@ -354,6 +358,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     let mut state = Background::default();
     if let Ok(dir) = super::data_dir(&handle) {
         state.settings = read(&dir);
+        let _ = store::user::User::open(&dir);
     }
     egress::set_system_proxy(state.settings.system_proxy);
     if let Err(error) = apply_icons(&handle, &Settings::default(), &state.settings) {
@@ -485,6 +490,9 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
         return Err("未找到 MCP 程序，请重新安装完整的兔搜。");
     }
     let settings = state.settings.patched(patch);
+    if !(1..=100).contains(&settings.search.near_default) {
+        return Err("NEAR 距离须为 1 到 100 的整数");
+    }
     let key = shortcut(&settings.shortcut)?;
     let changed = key != state.key;
     // 新组合注册成功并落盘后才释放旧键。发生冲突时旧组合仍可唤出。
@@ -684,6 +692,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()), Settings::default());
         let settings = Settings {
+            search: Default::default(),
             language: Language::Ja,
             system_language: Language::System,
             background: true,

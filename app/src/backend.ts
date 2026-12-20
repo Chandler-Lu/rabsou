@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { reactive } from 'vue'
 import { folderText, searchText as t, type Language, type Locale } from './messages'
 
 export type Folder = {
@@ -14,7 +15,15 @@ export type ProjectEdit =
   | { action: 'detach', project: number, root: number }
 export type McpSettings = { projectIds: number[], command: string | null }
 export type ReleaseCheck = { status: 'available', tag: string } | { status: 'current' | 'unpublished' }
+export const searchPreferences = reactive({
+  history: true, approximate: false, synonyms: false, nearDefault: 10, facets: true,
+})
+export type HistoryRecord = {
+  id: number, spec: SearchSpec, projectId: number, name: string | null,
+  lastUsed: number, useCount: number, lastTotal: number | null
+}
 export type Settings = {
+  search: typeof searchPreferences
   language: Language
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean,
   disableUpdateChecks: boolean, warning?: string
@@ -198,14 +207,24 @@ export const backend = {
     onEvent.onmessage = receive
     return core().invoke<void>('watch_egress', { onEvent })
   },
-  exportSettings: (password: string, includeProjects: boolean, includeKeys: boolean) =>
-    core().invoke<number | null>('export_settings', { password, includeProjects, includeKeys }),
+  exportSettings: (password: string, includeProjects: boolean, includeKeys: boolean, includeLibrary = true) =>
+    core().invoke<number | null>('export_settings', { password, includeProjects, includeKeys, includeLibrary }),
   selectBackup: () => core().invoke<boolean>('select_backup'),
   previewBackup: (password: string) => core().invoke<BackupPreview>('preview_backup', { password }),
   importSettings: (includeProjects: boolean) =>
     core().invoke<{ missing: number, restart: boolean }>('import_settings', { includeProjects }),
   cancelBackup: () => core().invoke<void>('cancel_backup'),
   systemLanguage: (language: Locale) => core().invoke<void>('set_system_language', { language }),
+  historyList: (limit = 10, filter = '') => core().invoke<HistoryRecord[]>('history_list', { limit, filter }),
+  async historyRecord(spec: SearchSpec, total: number, generation: number) {
+    await core().invoke<void>('history_record', { spec, total, generation })
+  },
+  historyClear: () => core().invoke<void>('history_clear'),
+  historyDelete: (id: number) => core().invoke<void>('history_delete', { id }),
+  savedSave: (spec: SearchSpec, name: string, generation: number) =>
+    core().invoke<HistoryRecord>('saved_save', { spec, name, generation }),
+  savedRename: (id: number, name: string) => core().invoke<HistoryRecord>('saved_rename', { id, name }),
+  savedDelete: (id: number) => core().invoke<void>('saved_delete', { id }),
   settings: () => core().invoke<Settings>('get_settings'),
   mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
   saveSettings: (patch: Settings & { mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),

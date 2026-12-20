@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { computed, onScopeDispose, reactive, ref, shallowReactive, shallowRef, triggerRef, watch } from 'vue'
-import { backend, type Hit, type Snippet, type SortOrder, type Status } from './backend'
+import { backend, searchPreferences, type SearchSpec, type Hit, type Snippet, type SortOrder, type Status } from './backend'
 import { applyPlan, localDay } from './answers'
 import { compileFilters, emptyFilters, filterLabels } from './filters'
 import { feedback } from './locales/feedback'
@@ -205,7 +205,23 @@ export function useSearch() {
     }
   }
 
+  const currentSpec = shallowRef<SearchSpec>()
+  let historyTimer: ReturnType<typeof setTimeout>
+  let interacted = false
+  let recorded = false
+
+  function remember() {
+    interacted = true
+    if (!searchPreferences.history || recorded || !currentSpec.value || !status.value || pending.value) return
+    recorded = true
+    clearTimeout(historyTimer)
+    void backend.historyRecord(currentSpec.value, hits.value.length, status.value.generation).catch(() => {})
+  }
+
   function cancel() {
+    clearTimeout(historyTimer)
+    currentSpec.value = undefined
+    recorded = interacted = false
     // 索引刷新时禁止自动重发片段，也不能让按钮一直停在等待状态。
     if (expansion.value === 'checking') {
       probe = undefined
@@ -246,7 +262,8 @@ export function useSearch() {
     timer = setTimeout(async () => {
       try {
         issued.value = queryId
-        await backend.search({ ...options, filter, ...order.value, text, queryId, within: [], approximate: false, synonyms: false }, message => {
+        const spec: SearchSpec = { ...options, filter, text, within: [], approximate: searchPreferences.approximate, synonyms: searchPreferences.synonyms }
+        await backend.search({ ...spec, ...order.value, queryId }, message => {
           if (sequence !== queryId || !pending.value) return
           if (message.event === 'started') {
             candidates.value = message.data.candidates
@@ -264,6 +281,9 @@ export function useSearch() {
             applyOrder(message.data.order, message.data.scores)
             elapsed.value = message.data.elapsedMs
             pending.value = false
+            currentSpec.value = spec
+            if (interacted) remember()
+            else if (searchPreferences.history) historyTimer = setTimeout(remember, 3000)
             if (probe) void expandCurrent(queryId)
           }
         })
@@ -281,6 +301,6 @@ export function useSearch() {
   return {
     interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-    issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+    remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
   }
 }

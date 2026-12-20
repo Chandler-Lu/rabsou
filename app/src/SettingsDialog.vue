@@ -7,7 +7,7 @@ import ModelDialog from './ModelDialog.vue'
 import icon from '../src-tauri/icons/icon.svg'
 import { computed, ref, watch } from 'vue'
 import { mcpConfig, mcpPatch } from './mcp'
-import { backend, type McpSettings, type Project, type Settings } from './backend'
+import { backend, searchPreferences, type McpSettings, type Project, type Settings } from './backend'
 import { languageNames, preference, systemLocale, folderText as f, settingsText as t, mcpText as m, privacyText, modelText } from './messages'
 
 const props = defineProps<{ projects: Project[], activeId: number | null }>()
@@ -30,7 +30,7 @@ async function completed(text: () => string, imported: boolean) {
 }
 const message = ref('')
 const checksDisabled = ref(false)
-const draft = ref<Settings>({ language: 'system', background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
+const draft = ref<Settings>({ search: { ...searchPreferences }, language: 'system', background: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
 const mac = navigator.platform.includes('Mac')
 const mcp = ref<McpSettings>()
 const mcpProjects = ref<number[]>([])
@@ -66,7 +66,9 @@ async function load() {
   const value = await backend.settings()
   checksDisabled.value = value.disableUpdateChecks ?? false
   preference.value = value.language ?? 'system'
+  Object.assign(searchPreferences, value.search)
   draft.value = {
+    search: { ...searchPreferences },
     language: preference.value, background: value.background, shortcut: value.shortcut,
     trayStyle: value.trayStyle ?? 'color', hideDock: value.hideDock ?? false,
     systemProxy: value.systemProxy ?? false,
@@ -103,12 +105,21 @@ function record(event: KeyboardEvent) {
     event.metaKey && 'Meta', key].filter(Boolean).join('+')
 }
 
+async function clearHistory() {
+  if (!window.confirm(t.clearConfirm)) return
+  try { await backend.historyClear() }
+  catch (error) { message.value = String(error) }
+}
+
 async function save() {
   if (enabled.value && !selected.value.length) return
   saving.value = true
   try {
     const saved = await backend.saveSettings({ ...draft.value, ...mcpPatch(mcp.value, enabled.value ? selected.value : []) })
+    const stopped = searchPreferences.history && !draft.value.search.history
+    Object.assign(searchPreferences, saved.search ?? draft.value.search)
     preference.value = saved.language
+    if (stopped) await clearHistory()
     emit('warning', '')
     dialog.value?.close()
   } catch (e) {
@@ -149,6 +160,15 @@ defineExpose({ show, models: () => models.value?.show(), needModel: () => models
           </div>
         </div>
         <!-- <p>{{ mac ? t.menu : t.tray }}</p> -->
+      </div>
+      <div class="stack divider">
+        <strong>{{ t.searchSettings }}</strong>
+        <label class="line switch">{{ t.history }}<input type="checkbox" v-model="draft.search.history" /></label>
+        <div class="line"><button @click="clearHistory" :disabled="saving">{{ t.clearHistory }}</button></div>
+        <label class="line">{{ t.distance }}
+          <input type="number" min="1" max="100" v-model.number="draft.search.nearDefault" />
+        </label>
+        <label class="line switch">{{ t.facets }}<input type="checkbox" v-model="draft.search.facets" /></label>
       </div>
       <div class="stack divider">
         <label for="hotkey">{{ t.shortcut }}</label>

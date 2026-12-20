@@ -214,6 +214,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  searchSettings: '搜尋', history: '保留搜尋紀錄', clearHistory: '清除搜尋紀錄', clearConfirm: '要清除搜尋紀錄嗎？已儲存的搜尋會保留。', distance: 'NEAR 預設距離', facets: '顯示搜尋結果分布',
   language: '介面語言', system: '依系統設定',
   allowUpdates: '允許手動檢查更新',
   backup: '設定備份', import: '匯入設定', export: '匯出設定',
@@ -293,6 +294,7 @@ export const modelText = {
 }
 
 export const backupText = {
+  library: '包含已儲存的搜尋和同義詞表',
   password: '備份密碼', repeat: '確認密碼', length: '至少 8 個字元', different: '兩次輸入的密碼不一致',
   hint: '匯出桌面、OCR、模型和對外傳送設定。請妥善保管備份密碼，忘記後無法恢復。',
   keys: '包含目前 API 金鑰', withoutKeys: '此次匯出不會讀取系統認證，匯入時會保留本機金鑰。',

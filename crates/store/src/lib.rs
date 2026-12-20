@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod egress;
 pub mod ocr;
 pub mod projects;
+pub mod user;
 mod writer;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags, params};

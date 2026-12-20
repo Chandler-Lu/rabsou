@@ -4,6 +4,9 @@ import { locale } from '../messages'
 // 旧版 IPC 直接返回简体中文提示。仅在显示时按完整消息查找，业务判断仍使用原值。
 type Translation = [traditional: string, english: string, japanese: string]
 const messages: Record<string, Translation> = {
+  '无法访问搜索历史和保存的搜索': ['無法存取搜尋紀錄和已儲存的搜尋。', 'Can’t access your search history and saved searches.', '検索履歴と保存した検索条件にアクセスできません。'],
+  '项目已删除，搜索历史清理失败': ['專案已刪除，無法清除搜尋紀錄。', 'Project deleted. Search history couldn’t be cleared.', 'プロジェクトは削除されましたが、検索履歴を消去できませんでした。'],
+  '设置已导入，保存的搜索和同义词导入失败': ['設定已匯入，無法匯入已儲存的搜尋和同義詞。', 'Settings imported. Saved searches and synonyms couldn’t be imported.', '設定を読み込みました。保存した検索条件と同義語は読み込めませんでした。'],
   'NEAR 两侧各需要一个词或短语': ['NEAR 兩側各需一個關鍵字或片語。', 'Enter one word or phrase on each side of NEAR.', 'NEAR の前後に単語またはフレーズを 1 つずつ入力してください。'],
   '排除词不能用 NEAR': ['排除的關鍵字無法搭配 NEAR 使用。', 'Excluded terms can’t be used with NEAR.', '除外キーワードには NEAR を使えません。'],
   'NEAR 距离须为 1 到 100 的整数': ['NEAR 的距離請輸入 1 到 100 的整數。', 'Enter a whole number from 1 to 100 for the NEAR distance.', 'NEAR の距離は 1～100 の整数で指定してください。'],

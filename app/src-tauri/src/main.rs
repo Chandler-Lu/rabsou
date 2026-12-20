@@ -4,6 +4,7 @@
 mod answers;
 mod background;
 mod backup;
+mod history;
 mod models;
 mod pages;
 mod privacy;
@@ -430,7 +431,14 @@ async fn change_project(app: tauri::AppHandle, edit: ProjectEdit) -> Result<(), 
                 change(&data, Change::Detach { project, root }).map_err(|_| "无法移除文件夹")?
             }
             ProjectEdit::Delete { id } => {
-                change(&data, Change::Delete(id)).map_err(|_| "无法删除项目")?
+                change(&data, Change::Delete(id)).map_err(|_| "无法删除项目")?;
+                if store::user::User::open(&data)
+                    .and_then(|mut db| db.remove_project(id))
+                    .is_err()
+                {
+                    let _ = publish(&app, &data, None);
+                    return Err("项目已删除，搜索历史清理失败".to_string());
+                }
             }
         }
         // 文件夹数量可能不变（只改名或切换项目），此时监听进程不会主动发送更新。
@@ -457,13 +465,15 @@ async fn update_root(
 
 #[tauri::command]
 async fn search(
+    app: tauri::AppHandle,
     state: State<'_, Desktop>,
     req: SearchRequest,
     on_event: Channel<SearchEvent>,
 ) -> Result<(), &'static str> {
     let session = state.session()?;
+    let distance = background::get_settings(app.state()).search.near_default;
     tauri::async_runtime::spawn_blocking(move || {
-        session.stream(&req, |message| on_event.send(message).is_ok())
+        session.stream_with_distance(&req, distance, |message| on_event.send(message).is_ok())
     })
     .await
     .map_err(|_| "搜索任务异常退出")?;
@@ -662,6 +672,13 @@ fn main() -> std::process::ExitCode {
         .setup(background::setup)
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            history::history_list,
+            history::history_record,
+            history::history_delete,
+            history::history_clear,
+            history::saved_save,
+            history::saved_rename,
+            history::saved_delete,
             pages::open_project_page,
             background::check_update,
             models::open_model_page,

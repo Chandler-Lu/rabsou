@@ -214,6 +214,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  searchSettings: '检索', history: '记录搜索历史', clearHistory: '清空搜索历史', clearConfirm: '清空搜索历史？保存的搜索会保留。', distance: 'NEAR 默认距离', facets: '显示结果分布',
   language: '界面语言', system: '跟随系统',
   allowUpdates: '允许手动检查更新',
   backup: '设置备份', import: '导入设置', export: '导出设置',
@@ -293,6 +294,7 @@ export const modelText = {
 }
 
 export const backupText = {
+  library: '包含保存的搜索和同义词表',
   password: '备份密码', repeat: '确认密码', length: '至少 8 个字符', different: '两次输入的密码不一致',
   hint: '导出桌面、OCR、模型和外发设置。请妥善保管备份密码，忘记后无法恢复。',
   keys: '包含当前接口密钥', withoutKeys: '此次导出不会读取系统凭据，导入时会保留本机密钥。',

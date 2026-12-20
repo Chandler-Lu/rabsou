@@ -12,6 +12,7 @@ const preview = ref<BackupPreview>()
 const password = ref('')
 const repeat = ref('')
 const includeProjects = ref(false)
+const includeLibrary = ref(true)
 const includeKeys = ref(true)
 const mac = navigator.platform.includes('Mac')
 const busy = ref(false)
@@ -24,6 +25,7 @@ function reset() {
   password.value = repeat.value = error.value = ''
   preview.value = undefined
   includeProjects.value = false
+  includeLibrary.value = true
   includeKeys.value = true
 }
 
@@ -49,7 +51,7 @@ async function submit() {
   error.value = ''
   try {
     if (exporting.value) {
-      const count = await backend.exportSettings(password.value, includeProjects.value, includeKeys.value)
+      const count = await backend.exportSettings(password.value, includeProjects.value, includeKeys.value, includeLibrary.value)
       if (count === null) return
       emit('completed', () => t.exported(count), false)
     } else if (!preview.value) {
@@ -124,6 +126,7 @@ defineExpose({ show })
           <label class="line">{{ t.keys }}<input class="include-keys" type="checkbox" v-model="includeKeys" :disabled="busy" /></label>
           <p v-if="mac && includeKeys">{{ t.keychain }}</p>
           <p v-else-if="!includeKeys">{{ t.withoutKeys }}</p>
+          <label class="line">{{ t.library }}<input class="include-library" type="checkbox" v-model="includeLibrary" :disabled="busy" /></label>
           <label class="line">{{ t.paths }}<input class="include-projects" type="checkbox" v-model="includeProjects" :disabled="busy" /></label>
           <p>{{ t.pathHint }}</p>
         </div>

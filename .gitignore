@@ -59,3 +59,6 @@ pp-ocrv6_*.onnx
 pp-ocrv6_*.onnx.part
 ppocrv6_dict.txt
 ppocrv6_dict.txt.part
+
+user.db
+user.db-*

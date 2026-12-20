@@ -34,6 +34,8 @@ struct Backup {
     ocr: Preferences,
     services: Services,
     projects: Option<Paths>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    library: Option<store::user::Library>,
 }
 
 #[derive(Serialize)]
@@ -98,6 +100,22 @@ impl Backup {
         data.services.validate()?;
         if let Some(projects) = &data.projects {
             projects.validate().map_err(|_| INVALID)?;
+        }
+        if let Some(library) = &data.library {
+            for saved in &library.saved {
+                let spec: rabsou::SearchSpec =
+                    serde_json::from_value(saved.spec.clone()).map_err(|_| INVALID)?;
+                if saved.name.trim().is_empty() || spec.compile().is_err() {
+                    return Err(INVALID);
+                }
+            }
+            if library
+                .synonyms
+                .iter()
+                .any(|group| !(2..=16).contains(&group.terms.len()))
+            {
+                return Err(INVALID);
+            }
         }
         Ok(data)
     }
@@ -172,6 +190,11 @@ impl Backup {
             }
             return Err(err);
         }
+        if let Some(library) = self.library {
+            store::user::User::open(&dir)
+                .and_then(|mut db| db.restore(&library))
+                .map_err(|_| "设置已导入，保存的搜索和同义词导入失败")?;
+        }
         let sent = crate::control(
             &app.state(),
             indexer::Control::Plan(self.services.policy().plan()),
@@ -198,6 +221,7 @@ pub(super) async fn export_settings(
     app: AppHandle,
     password: String,
     include_keys: bool,
+    include_library: Option<bool>,
     include_projects: bool,
 ) -> Result<Option<usize>> {
     let password = Zeroizing::new(password);
@@ -223,6 +247,11 @@ pub(super) async fn export_settings(
         let dir = data_dir(&app)?;
         let backup = Backup {
             platform: OS.into(),
+            library: include_library
+                .unwrap_or(true)
+                .then(|| store::user::User::open(&dir)?.library())
+                .transpose()
+                .map_err(|_| READ)?,
             desktop: background::get_settings(app.state()),
             ocr: Preferences::load(&dir),
             projects: include_projects
@@ -334,10 +363,24 @@ mod tests {
             ocr: Default::default(),
             services: Services::capture(&source, false).unwrap(),
             projects: None,
+            library: None,
         };
         assert!(saved.preview().projects.is_empty());
         saved.projects = Some(Paths::capture(&source, None).unwrap());
         let password = "临时文件往返测试密码";
+        let mut legacy = serde_json::to_value(&saved).unwrap();
+        legacy["desktop"].as_object_mut().unwrap().remove("search");
+        legacy["desktop"]
+            .as_object_mut()
+            .unwrap()
+            .remove("language");
+        let bytes = crypto::legacy(
+            Zeroizing::new(serde_json::to_vec(&legacy).unwrap()),
+            password,
+        )
+        .unwrap();
+        let old = Backup::decode(&bytes, password).unwrap();
+        assert!(old.library.is_none() && old.desktop.search.history);
         let encoded = saved.encode(password).unwrap();
         std::fs::remove_dir(missing).unwrap();
         let mut decoded = Backup::decode(&encoded, password).unwrap();
