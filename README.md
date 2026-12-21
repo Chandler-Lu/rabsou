@@ -1,5 +1,7 @@
 # <img src="app/src-tauri/icons/icon.svg" width="40" height="40" alt=""> 兔搜（RabSou）
 
+**简体中文** · [English](README-EN.md) · [日本語](README-JP.md)
+
 兔搜是一款面向 macOS 和 Windows 的本地全文搜索工具。把分散在不同文件夹、移动硬盘和网络盘里的资料放进同一个项目，就能同时搜索文件名和正文。
 
 比如，你记得某份报告讨论过“高温下的电解液”，却想不起文件名。输入 `高温 电解液`，把文件类型限定为 PDF，选中结果后点击「原页」，就能看到命中位置。下方截图使用演示资料。
