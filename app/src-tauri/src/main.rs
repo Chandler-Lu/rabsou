@@ -7,10 +7,13 @@ mod background;
 mod backup;
 mod diagnosis;
 mod history;
+mod login;
 mod models;
 mod output;
 mod pages;
 mod privacy;
+#[cfg(windows)]
+mod single_instance;
 use rabsou::{SearchEvent, SearchRequest, Session, Snippet, Status};
 use std::{
     path::PathBuf,
@@ -769,8 +772,17 @@ fn main() -> std::process::ExitCode {
     if let Some(code) = indexer::run_child() {
         return code;
     }
+    #[cfg(windows)]
+    let instance = match single_instance::acquire() {
+        Ok(Some(event)) => event,
+        Ok(None) => return std::process::ExitCode::SUCCESS,
+        Err(_) => return std::process::ExitCode::FAILURE,
+    };
     rabsou::cleanup_copies(&std::env::temp_dir());
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(false);
+    builder
         .manage(answers::Active::default())
         .manage(egress::Confirmations::default())
         .manage(models::Transfer::default())
@@ -790,7 +802,12 @@ fn main() -> std::process::ExitCode {
             unknown: Mutex::default(),
             controller: Mutex::default(),
         })
-        .setup(background::setup)
+        .setup(move |app| {
+            background::setup(app)?;
+            #[cfg(windows)]
+            single_instance::listen(instance, app.handle().clone())?;
+            Ok(())
+        })
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
             adhoc::adhoc_open,
@@ -840,6 +857,7 @@ fn main() -> std::process::ExitCode {
             backup::cancel_backup,
             backup::import_settings,
             background::get_settings,
+            login::get_login_status,
             background::formats_get,
             background::formats_set,
             background::set_system_language,

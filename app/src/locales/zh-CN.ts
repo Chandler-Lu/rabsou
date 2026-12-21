@@ -171,7 +171,7 @@ export const folderText = {
   controlFailed: '操作失败，请稍后重试', retrying: '重试中…', allDone: '没有未索引文件',
   list: '已索引的文件', listError: '无法读取文件清单', listEmpty: '还没有已索引文件',
   partialFile: '部分正文', next: '下一页', prev: '上一页',
-  deep: '深度解析', later: '稍后', retryAll: '一键重试', rebuild: '清理缓存并重建',
+  deep: '深度解析', dontAskAgain: '不再提示', retryAll: '一键重试', rebuild: '清理缓存并重建',
   retryHint: '重试所有分页中的在线文件，跳过离线文件。',
   rebuildHint: '重新索引本项目的在线文件夹，共用文件夹同步更新。保留原文件，图片和扫描件需重新确认深度解析。',
   deepHint: '按当前 OCR 和外发设置处理，云端服务可能收费。',
@@ -232,6 +232,7 @@ export const previewText = {
 }
 
 export const mcpText = {
+  title: 'MCP设置', loading: '正在读取 MCP 设置…',
   enable: '开启 MCP', project: '允许读取的项目', selected: (n: number) => '已选 ' + n + ' 个',
   pick: '请选择至少一个项目，或关闭 MCP。',
   hint: '让本机 AI 客户端搜索已索引的材料，读取原文和出处。',
@@ -251,13 +252,17 @@ export const aboutText = {
   available: (tag: string) => '发现新版本 ' + tag,
   unpublished: '暂未找到正式发布的版本。', releases: '查看发布页',
   failed: '检查失败，请稍后重试。', openFailed: '无法打开网页，请检查默认浏览器。',
-  disabled: '更新检查已关闭。', saveFirst: '保存设置后即可检查更新。',
+  disabled: '更新检查已关闭。',
 }
 
 export const settingsText = {
+  autoStart: '开机自启', silentStart: '静默启动',
+  loginUnavailable: '无法读取系统登录项。请检查系统设置后重新打开设置。',
+  loginApproval: '请在系统设置的登录项中允许兔搜开机自启。',
+  silentMac: '启动时隐藏主窗口。点击菜单栏图标或再次打开兔搜即可显示。',
+  silentWin: '启动时隐藏主窗口。点击托盘图标或再次打开兔搜即可显示。',
   searchSettings: '检索', history: '记录搜索历史', clearHistory: '清空搜索历史', clearConfirm: '清空搜索历史？保存的搜索会保留。', distance: 'NEAR 默认距离',
   language: '界面语言', system: '跟随系统',
-  allowUpdates: '允许手动检查更新',
   backup: '设置备份', import: '导入设置', export: '导出设置',
   title: '设置', background: '关闭窗口后在后台运行', shortcut: '全局唤出快捷键',
   tray: '后台继续更新索引，可从托盘打开或退出兔搜。',
@@ -271,7 +276,7 @@ export const settingsText = {
 }
 
 export const privacyText = {
-  title: '内容外发', logs: '外发记录', close: '关闭', settings: '返回设置',
+  title: '模型设置', logs: '外发记录', close: '关闭', settings: '返回设置',
   embedded: 'Office 内嵌图片', followImage: '跟随独立图片', embeddedHint: '在「管理项目」中为文件夹开启「搜索文档内嵌图片中的文字」后生效。',
   image: '独立图片', pdf: 'PDF 解析', vision: '基础地址或完整的视觉接口地址',
   images: { local: '本地识别', baidu: '百度通用文字识别', http: '通用 HTTP', vision: '视觉大模型' },
@@ -281,7 +286,7 @@ export const privacyText = {
   mineru: 'MinerU 通过阿里云临时地址接收文件，再从结果地址下载解析包。', uni: 'UniParser 解析成功后可能扣费。',
   apply: 'OCR 被拒绝或失败后转为本地处理。',
   tabs: { ocr: '图片与 PDF', chat: '对话模型', embedding: '向量模型' },
-  modelApi: '模型 API', apiAddress: '接口地址', apiModel: '模型名称',
+  apiAddress: '接口地址', apiModel: '模型名称',
   protocol: '接口协议', protocols: { chat: 'Chat Completions', responses: 'Responses' },
   chatHint: '用于找文件和问答。可填基础地址，粘贴完整地址会自动选择协议。',
   embeddingHint: '填写基础地址或完整的 /embeddings 地址。保存接口不会上传文件夹，也不会自动启用向量化。',

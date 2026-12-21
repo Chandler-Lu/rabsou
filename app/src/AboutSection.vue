@@ -6,7 +6,7 @@ import companions from './settings-companions.png'
 import { backend, type ReleaseCheck } from './backend'
 import { aboutText as t, displayName } from './messages'
 
-const props = defineProps<{ disabled: boolean, pendingEnable: boolean }>()
+const props = defineProps<{ disabled: boolean }>()
 const author = 'https://www.yeslu.cn/'
 const project = 'https://github.com/Chandler-Lu/rabsou'
 const releases = project + '/releases'
@@ -15,8 +15,7 @@ const checking = ref(false)
 const result = ref<ReleaseCheck | { status: 'failed' }>()
 const openFailed = ref(false)
 const notice = ref<HTMLElement>()
-const blocked = computed(() => props.disabled || props.pendingEnable)
-const hasUpdate = computed(() => !blocked.value && result.value?.status === 'available')
+const hasUpdate = computed(() => !props.disabled && result.value?.status === 'available')
 
 async function openPage(url: string) {
   openFailed.value = false
@@ -29,7 +28,7 @@ async function openPage(url: string) {
 }
 
 async function check() {
-  if (checking.value || blocked.value) return
+  if (checking.value || props.disabled) return
   openFailed.value = false
   checking.value = true
   result.value = undefined
@@ -51,15 +50,15 @@ async function check() {
           <small :class="{ available: hasUpdate }">v{{ version }}</small>
           <a v-if="hasUpdate" :href="latest" @click.prevent="openPage(latest)">{{ t.releases }}</a>
         </div>
-        <button type="button" class="link check-update" :disabled="checking || blocked" @click="check">
+        <button type="button" class="link check-update" :disabled="checking || disabled" @click="check">
           {{ checking ? t.checking : t.check }}
         </button>
       </div>
       <div>{{ t.author }} <a :href="author" @click.prevent="openPage(author)">Chandler-Lu</a></div>
       <div>{{ t.project }} <a :href="project" @click.prevent="openPage(project)">{{ t.source }}</a></div>
     </div>
-    <div v-if="blocked || result || openFailed" ref="notice" class="notice">
-      <p v-if="blocked">{{ disabled ? t.disabled : t.saveFirst }}</p>
+    <div v-if="disabled || result || openFailed" ref="notice" class="notice">
+      <p v-if="disabled">{{ t.disabled }}</p>
       <p v-else-if="result" role="status">
         <template v-if="result.status === 'available'">
           {{ t.available(result.tag) }}

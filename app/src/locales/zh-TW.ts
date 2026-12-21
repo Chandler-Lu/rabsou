@@ -171,7 +171,7 @@ export const folderText = {
   controlFailed: '操作失敗，請稍後重試', retrying: '重試中…', allDone: '沒有未索引檔案',
   list: '已索引的檔案', listError: '無法讀取檔案清單', listEmpty: '還沒有已索引檔案',
   partialFile: '部分內文', next: '下一頁', prev: '上一頁',
-  deep: '進階文字辨識', later: '稍後', retryAll: '全部重試', rebuild: '清理快取並重建',
+  deep: '進階文字辨識', dontAskAgain: '不再提示', retryAll: '全部重試', rebuild: '清理快取並重建',
   retryHint: '重試所有分頁中的線上檔案，跳過離線檔案。',
   rebuildHint: '重新索引本專案的線上資料夾，共用資料夾同步更新。保留原始檔案，圖片和掃描檔需重新確認進階文字辨識。',
   deepHint: '按目前 OCR 和對外傳送設定處理，雲端服務可能收費。',
@@ -232,6 +232,7 @@ export const previewText = {
 }
 
 export const mcpText = {
+  title: 'MCP設定', loading: '正在讀取 MCP 設定…',
   enable: '開啟 MCP', project: '允許讀取的專案', selected: (n: number) => '已選 ' + n + ' 個',
   pick: '請選擇至少一個專案，或關閉 MCP。',
   hint: '讓本機 AI 用戶端搜尋已索引的資料，讀取原文和出處。',
@@ -251,13 +252,17 @@ export const aboutText = {
   available: (tag: string) => '發現新版本 ' + tag,
   unpublished: '目前沒有正式發布的版本。', releases: '檢視發布頁',
   failed: '檢查失敗，請稍後重試。', openFailed: '無法開啟網頁，請檢查預設瀏覽器。',
-  disabled: '更新檢查已關閉。', saveFirst: '儲存設定後即可檢查更新。',
+  disabled: '更新檢查已關閉。',
 }
 
 export const settingsText = {
+  autoStart: '開機自動啟動', silentStart: '靜默啟動',
+  loginUnavailable: '無法讀取系統登入項目。請檢查系統設定後重新開啟設定。',
+  loginApproval: '請在系統設定的登入項目中允許兔搜自動啟動。',
+  silentMac: '啟動時隱藏主視窗。按一下選單列圖示或再次開啟兔搜即可顯示。',
+  silentWin: '啟動時隱藏主視窗。按一下系統匣圖示或再次開啟兔搜即可顯示。',
   searchSettings: '搜尋', history: '保留搜尋紀錄', clearHistory: '清除搜尋紀錄', clearConfirm: '要清除搜尋紀錄嗎？已儲存的搜尋會保留。', distance: 'NEAR 預設距離',
   language: '介面語言', system: '依系統設定',
-  allowUpdates: '允許手動檢查更新',
   backup: '設定備份', import: '匯入設定', export: '匯出設定',
   title: '設定', background: '關閉視窗後在背景執行', shortcut: '全域搜尋快速鍵',
   tray: '背景繼續更新索引，可從系統匣開啟或結束兔搜。',
@@ -271,7 +276,7 @@ export const settingsText = {
 }
 
 export const privacyText = {
-  title: '對外傳送', logs: '對外傳送記錄', close: '關閉', settings: '返回設定',
+  title: '模型設定', logs: '對外傳送記錄', close: '關閉', settings: '返回設定',
   embedded: 'Office 內嵌圖片', followImage: '跟隨獨立圖片', embeddedHint: '請在「管理專案」中為資料夾開啟文件內嵌圖片的文字搜尋。',
   image: '獨立圖片', pdf: 'PDF 解析', vision: '基底網址或完整的視覺 API 網址',
   images: { local: '本機辨識', baidu: '百度通用文字辨識', http: '通用 HTTP', vision: '視覺語言模型' },
@@ -281,7 +286,7 @@ export const privacyText = {
   mineru: 'MinerU 透過阿里雲的暫時網址接收檔案，再從結果網址下載解析結果壓縮檔。', uni: 'UniParser 解析成功後可能扣費。',
   apply: 'OCR 被拒絕或失敗後轉為本機處理。',
   tabs: { ocr: '圖片與 PDF', chat: '對話模型', embedding: '向量模型' },
-  modelApi: '模型 API', apiAddress: 'API 網址', apiModel: '模型名稱',
+  apiAddress: 'API 網址', apiModel: '模型名稱',
   protocol: 'API 通訊協定', protocols: { chat: 'Chat Completions', responses: 'Responses' },
   chatHint: '用於找檔案和問答。可填基底網址，貼上完整網址會自動選擇通訊協定。',
   embeddingHint: '填寫基底網址或完整的 /embeddings 網址。儲存 API 不會上傳資料夾，也不會自動啟用向量化。',

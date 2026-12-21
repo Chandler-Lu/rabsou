@@ -79,10 +79,12 @@ pub(super) struct Settings {
     #[serde(skip)]
     system_language: Language,
     background: bool,
+    silent_start: bool,
     tray_style: TrayStyle,
     hide_dock: bool,
     system_proxy: bool,
     disable_update_checks: bool,
+    hide_deep_prompt: bool,
     shortcut: String,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     warning: Option<&'static str>,
@@ -96,10 +98,13 @@ pub(super) struct Patch {
     language: Option<Language>,
     mcp: Option<McpEdit>,
     background: Option<bool>,
+    silent_start: Option<bool>,
+    auto_start: Option<bool>,
     tray_style: Option<TrayStyle>,
     hide_dock: Option<bool>,
     system_proxy: Option<bool>,
     disable_update_checks: Option<bool>,
+    hide_deep_prompt: Option<bool>,
     shortcut: Option<String>,
 }
 
@@ -191,8 +196,13 @@ impl Settings {
             language: Some(self.language),
             mcp: None,
             background: Some(self.background),
+            // 登录项和静默启动只由本机用户在设置中更改。
+            auto_start: None,
+            silent_start: None,
             system_proxy: Some(self.system_proxy),
             disable_update_checks: Some(self.disable_update_checks),
+            // 首轮提示由本机用户决定，导入备份时保留本机选择。
+            hide_deep_prompt: None,
             tray_style: Some(self.tray_style),
             shortcut: same_platform.then(|| self.shortcut.clone()),
             hide_dock: (same_platform && cfg!(target_os = "macos")).then_some(self.hide_dock),
@@ -200,7 +210,7 @@ impl Settings {
     }
 
     fn tray_visible(&self) -> bool {
-        self.background || (cfg!(target_os = "macos") && self.hide_dock)
+        self.background || self.silent_start || (cfg!(target_os = "macos") && self.hide_dock)
     }
 
     fn patched(&self, patch: Patch) -> Self {
@@ -210,10 +220,12 @@ impl Settings {
             language: patch.language.unwrap_or(self.language),
             system_language: self.system_language,
             background: patch.background.unwrap_or(self.background),
+            silent_start: patch.silent_start.unwrap_or(self.silent_start),
             system_proxy: patch.system_proxy.unwrap_or(self.system_proxy),
             disable_update_checks: patch
                 .disable_update_checks
                 .unwrap_or(self.disable_update_checks),
+            hide_deep_prompt: patch.hide_deep_prompt.unwrap_or(self.hide_deep_prompt),
             tray_style: patch.tray_style.unwrap_or(self.tray_style),
             hide_dock: patch.hide_dock.unwrap_or(self.hide_dock),
             shortcut: patch.shortcut.unwrap_or_else(|| self.shortcut.clone()),
@@ -357,6 +369,11 @@ pub(super) fn show(app: &AppHandle) {
             let _ = app.show();
         }
         let _ = window.unminimize();
+        // Windows 可从应用外隐藏窗口。先同步 tao 的可见标记，确保 show 会实际显示窗口。
+        #[cfg(windows)]
+        if matches!(window.is_visible(), Ok(false)) {
+            let _ = window.hide();
+        }
         let _ = window.show();
         let _ = window.set_focus();
         let _ = window.eval("window.dispatchEvent(new Event('rabsou-show'))");
@@ -406,6 +423,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     if let Err(error) = apply_icons(&handle, &Settings::default(), &state.settings) {
         let _ = apply_icons(&handle, &state.settings, &Settings::default());
         state.settings.background = false;
+        state.settings.silent_start = false;
         state.settings.hide_dock = false;
         state.settings.warning = Some(error);
     }
@@ -428,7 +446,13 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
             state.settings.warning = Some(CONFLICT);
         }
     }
+    // 先建好托盘再决定是否显示窗口。图标创建失败时保留可访问的主窗口。
+    let silent = state.settings.silent_start && app.tray_by_id(TRAY).is_some();
     app.manage(Mutex::new(state));
+    if !silent && let Some(window) = app.get_webview_window("main") {
+        window.show()?;
+        let _ = window.set_focus();
+    }
     Ok(())
 }
 
@@ -590,6 +614,7 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
     let state = app.state::<Mutex<Background>>();
     let mut state = state.lock().unwrap();
     let mcp = patch.mcp.take();
+    let auto_start = patch.auto_start.take();
     if mcp
         .as_ref()
         .is_some_and(|edit| !edit.project_ids.is_empty())
@@ -607,8 +632,11 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
     if changed && let Some(k) = key {
         register(k)?;
     }
-    let result = apply_icons(&app, &state.settings, &settings)
-        .and_then(|()| persist(&dir, &state.settings, &settings, mcp));
+    let result = apply_icons(&app, &state.settings, &settings).and_then(|()| {
+        super::login::with_change(auto_start, || {
+            persist(&dir, &state.settings, &settings, mcp)
+        })
+    });
     if let Err(error) = result {
         if changed {
             unregister(key);
@@ -635,7 +663,9 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
         // 即使控制通道正在重连，下一轮扫描也会重新读取已保存的映射。
         let _ = sender.send(indexer::Control::FormatsChanged);
     }
-    Ok(settings)
+    let mut response = settings;
+    response.warning = result?;
+    Ok(response)
 }
 
 #[cfg(test)]
@@ -860,6 +890,54 @@ mod tests {
     }
 
     #[test]
+    fn startup_options_are_local_and_silent_start_keeps_a_tray_entry() {
+        let old: Settings = serde_json::from_str(r#"{"background":false}"#).unwrap();
+        assert!(!old.silent_start && !old.tray_visible());
+        let patch: Patch =
+            serde_json::from_str(r#"{"silentStart":true,"autoStart":true}"#).unwrap();
+        assert_eq!(patch.auto_start, Some(true));
+        let silent = old.patched(patch);
+        assert!(silent.silent_start && silent.tray_visible() && !silent.background);
+        let json = serde_json::to_value(&silent).unwrap();
+        assert_eq!(json["silentStart"], true);
+        assert!(json.get("autoStart").is_none());
+        for same_platform in [true, false] {
+            let import = silent.import_patch(same_platform).unwrap();
+            assert!(import.silent_start.is_none() && import.auto_start.is_none());
+            assert!(!old.patched(import).silent_start);
+            assert!(
+                silent
+                    .patched(old.import_patch(same_platform).unwrap())
+                    .silent_start
+            );
+        }
+        let awake = silent.patched(serde_json::from_str(r#"{"silentStart":false}"#).unwrap());
+        assert!(!awake.tray_visible());
+    }
+
+    #[test]
+    fn deep_prompt_choice_survives_restart_edits_and_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let old: Settings = serde_json::from_str(r#"{"background":true}"#).unwrap();
+        assert!(!old.hide_deep_prompt);
+        let hide = serde_json::from_str(r#"{"hideDeepPrompt":true}"#).unwrap();
+        let next = old.patched(hide);
+        assert!(next.background && next.hide_deep_prompt);
+        save(dir.path(), &next).unwrap();
+        let restored = read(dir.path());
+        assert!(restored.hide_deep_prompt);
+        assert!(
+            restored
+                .patched(old.import_patch(true).unwrap())
+                .hide_deep_prompt
+        );
+        assert!(
+            !old.patched(restored.import_patch(false).unwrap())
+                .hide_deep_prompt
+        );
+    }
+
+    #[test]
     fn settings_round_trip_and_recover_defaults() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()), Settings::default());
@@ -869,8 +947,10 @@ mod tests {
             language: Language::Ja,
             system_language: Language::System,
             background: true,
+            silent_start: true,
             system_proxy: true,
             disable_update_checks: true,
+            hide_deep_prompt: true,
             tray_style: TrayStyle::Monochrome,
             hide_dock: true,
             shortcut: "Alt+Space".into(),

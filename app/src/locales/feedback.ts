@@ -4,6 +4,9 @@ import { locale } from '../messages'
 // 旧版 IPC 直接返回简体中文提示。仅在显示时按完整消息查找，业务判断仍使用原值。
 type Translation = [traditional: string, english: string, japanese: string]
 const messages: Record<string, Translation> = {
+  '无法更新开机自启，请检查系统登录项和应用权限。': ['無法更新開機自動啟動，請檢查系統登入項目和應用程式權限。', 'Couldn’t change launch at login. Check login items and app permissions.', '自動起動を変更できません。ログイン項目とアプリの権限を確認してください。'],
+  '请在系统设置的登录项中允许兔搜开机自启。': ['請在系統設定的登入項目中允許兔搜自動啟動。', 'Allow RabSou under Login Items in System Settings.', 'システム設定のログイン項目で RabSou の自動起動を許可してください。'],
+  '应用路径过长，请将兔搜移到较短的路径后重新开启自启。': ['應用程式路徑過長，請將兔搜移至較短的路徑後再開啟自動啟動。', 'Move RabSou to a shorter path before enabling launch at login.', 'RabSou を短いパスに移動してから自動起動を有効にしてください。'],
   '无法读取临时文件夹': ['無法讀取暫時搜尋的資料夾', 'Couldn’t read this folder.', 'フォルダを読み込めませんでした。'],
   '请先退出临时搜索': ['請先結束暫時搜尋', 'Exit temporary search first.', '先に一時検索を終了してください。'],
   '临时搜索中断': ['暫時搜尋中斷', 'Temporary search interrupted.', '一時検索が中断されました。'],

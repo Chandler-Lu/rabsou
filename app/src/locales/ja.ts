@@ -134,7 +134,7 @@ export const folderText = {
   controlFailed: '操作を完了できませんでした。しばらくしてから再試行してください。', retrying: '再試行中…', allDone: '未登録のファイルはありません',
   list: 'インデックス登録済みのファイル', listError: 'ファイル一覧を読み込めません', listEmpty: '登録済みのファイルはありません',
   partialFile: '本文の一部のみ', next: '次のページ', prev: '前のページ',
-  deep: '文字認識を実行', later: '後で', retryAll: 'すべて再試行', rebuild: 'キャッシュを消去して再構築',
+  deep: '文字認識を実行', dontAskAgain: '今後表示しない', retryAll: 'すべて再試行', rebuild: 'キャッシュを消去して再構築',
   retryHint: '全ページのオンラインのファイルを再処理します。オフラインのファイルはスキップします。',
   rebuildHint: '共有フォルダーを含め、このプロジェクト内のオンラインのフォルダーのインデックスを再作成します。元のファイルは残ります。画像やスキャン文書の文字認識には再度確認が必要です。',
   deepHint: '現在の OCR と外部送信の設定を使用します。クラウドサービスの利用料が発生する場合があります。',
@@ -179,6 +179,7 @@ export const previewText = {
 }
 
 export const mcpText = {
+  title: 'MCP設定', loading: 'MCP 設定を読み込んでいます…',
   enable: 'MCP を有効にする', project: '読み取りを許可するプロジェクト', selected: (n: number) => n + ' 件選択中',
   pick: 'プロジェクトを 1 件以上選択するか、MCP をオフにしてください。',
   hint: 'この端末の AI クライアントから登録済みの資料を検索し、原文と出典を参照できるようにします。',
@@ -198,12 +199,17 @@ export const aboutText = {
   available: (tag: string) => '新しいバージョン ' + tag + ' があります',
   unpublished: '正式版が見つかりません。', releases: 'リリースページ',
   failed: '更新を確認できませんでした。しばらくしてから再試行してください。', openFailed: 'ページを開けません。既定のブラウザーを確認してください。',
-  disabled: '更新の確認は無効です。', saveFirst: '設定を保存すると更新を確認できます。',
+  disabled: '更新の確認は無効です。',
 }
 
 export const settingsText = {
+  autoStart: 'ログイン時に自動起動', silentStart: 'ウィンドウを隠して起動',
+  loginUnavailable: 'ログイン項目を読み込めません。システム設定を確認してから設定を開き直してください。',
+  loginApproval: 'システム設定のログイン項目で RabSou の自動起動を許可してください。',
+  silentMac: '起動時にウィンドウを隠します。メニューバーのアイコンをクリックするか、RabSou をもう一度開くと表示されます。',
+  silentWin: '起動時にウィンドウを隠します。トレイのアイコンをクリックするか、RabSou をもう一度開くと表示されます。',
   searchSettings: '検索', history: '検索履歴を残す', clearHistory: '検索履歴を消去', clearConfirm: '検索履歴を消去しますか？保存した検索条件は残ります。', distance: 'NEAR の既定の距離',
-  language: '表示言語', system: 'システム設定に従う', allowUpdates: '手動での更新確認を許可する',
+  language: '表示言語', system: 'システム設定に従う',
   backup: '設定のバックアップ', import: '設定を読み込む', export: '設定を書き出す',
   title: '設定', background: 'ウィンドウを閉じてもバックグラウンドで実行', shortcut: '検索を呼び出すグローバルショートカット',
   tray: 'バックグラウンドでインデックスを更新します。システムトレイから RabSou を表示・終了できます。',
@@ -217,7 +223,7 @@ export const settingsText = {
 }
 
 export const privacyText = {
-  title: '外部送信', logs: '送信履歴', close: '閉じる', settings: '設定に戻る',
+  title: 'モデル設定', logs: '送信履歴', close: '閉じる', settings: '設定に戻る',
   embedded: 'Office 内の画像', followImage: '画像ファイルと同じ', embeddedHint: 'プロジェクト管理でフォルダーごとに文書内の画像の文字検索を有効にしてください。',
   image: '画像ファイル', pdf: 'PDF 解析', vision: 'ベース URL または画像認識 API の完全な URL',
   images: { local: 'この端末で認識', baidu: 'Baidu 汎用文字認識', http: '汎用 HTTP', vision: '画像認識モデル' },
@@ -228,7 +234,7 @@ export const privacyText = {
   uni: 'UniParser での解析が成功すると料金が発生する場合があります。',
   apply: '送信を拒否した場合や OCR に失敗した場合は、この端末で処理します。',
   tabs: { ocr: '画像と PDF', chat: 'チャットモデル', embedding: '埋め込みモデル' },
-  modelApi: 'モデル API', apiAddress: '接続先 URL', apiModel: 'モデル名',
+  apiAddress: '接続先 URL', apiModel: 'モデル名',
   protocol: 'プロトコル', protocols: { chat: 'Chat Completions', responses: 'Responses' },
   chatHint: 'スマート検索と資料への質問に使用します。ベース URL を入力するか、完全な URL を貼り付けてプロトコルを自動選択してください。',
   embeddingHint: 'ベース URL または /embeddings まで含む URL を入力します。接続先を保存しただけでは、フォルダーのアップロードやベクトル化は始まりません。',

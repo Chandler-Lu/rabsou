@@ -13,6 +13,8 @@
     "windows": [
       {
         "title": "兔搜",
+        "visible": false,
+        "focus": false,
         "width": 960,
         "height": 640,
         "minWidth": 550,

@@ -20,11 +20,13 @@ async function start() {
   readSystemLanguage()
   window.addEventListener('languagechange', readSystemLanguage)
   let warning = ''
+  let hideDeepPrompt = false
   if (window.__TAURI__) {
     try {
       const settings = await backend.settings()
       Object.assign(searchPreferences, settings.search)
       preference.value = settings.language ?? 'system'
+      hideDeepPrompt = settings.hideDeepPrompt ?? false
       warning = settings.warning ?? ''
     } catch { warning = settingsText.readFailed }
   }
@@ -32,6 +34,6 @@ async function start() {
     document.documentElement.lang = locale.value
     document.title = displayName.value
   })
-  createApp(App, { warning }).use(createPinia()).mount('#app')
+  createApp(App, { warning, hideDeepPrompt }).use(createPinia()).mount('#app')
 }
 void start()

@@ -50,6 +50,10 @@ dialog.sheet :is(button, select, input, textarea, summary, .scroll):focus { outl
 [data-keyboard] dialog.sheet .segmented input:focus-visible { outline: none; }
 [data-keyboard] dialog.sheet .scroll:focus-visible { outline-offset: -3px; }
 .sheet :is(input[type=checkbox], input[type=radio]) { margin: 0; flex: none; accent-color: var(--green); }
+.sheet .switch input { appearance: none; width: 33px; height: 19px; border-radius: 12px; background: var(--edge); padding: 3px; }
+.sheet .switch input::after { content: ""; display: block; border-radius: 50%; background: white; width: 13px; height: 13px; box-shadow: 0 1px 2px #0002; }
+.sheet .switch input:checked { background: var(--accent); }
+.sheet .switch input:checked::after { transform: translateX(14px); }
 .sheet textarea { resize: vertical; width: 100%; }
 .sheet summary { cursor: pointer; font-size: 13px; color: var(--green); }
 .sheet details[open] summary { margin-bottom: 8px; }

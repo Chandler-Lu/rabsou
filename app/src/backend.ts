@@ -16,6 +16,7 @@ export type ProjectEdit =
   | { action: 'resolve', project: number, path: string, replacement: string | null }
   | { action: 'detach', project: number, root: number }
 export type McpSettings = { projectIds: number[], command: string | null }
+export type LoginStatus = 'disabled' | 'enabled' | 'approval'
 export type ReleaseCheck = { status: 'available', tag: string } | { status: 'current' | 'unpublished' }
 export const searchPreferences = reactive({
   history: true, approximate: false, synonyms: false, nearDefault: 10, facets: true,
@@ -37,7 +38,7 @@ export type Settings = {
   search: typeof searchPreferences
   language: Language
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean,
-  disableUpdateChecks: boolean, warning?: string
+  disableUpdateChecks: boolean, silentStart: boolean, hideDeepPrompt?: boolean, warning?: string
 }
 export type BackupPreview = {
   platform: 'macos' | 'windows', samePlatform: boolean, keys: number, global: Mode,
@@ -281,8 +282,9 @@ export const backend = {
   formatsGet: () => core().invoke<Formats>('formats_get'),
   formatsSet: (rules: Formats['rules']) => core().invoke<Formats>('formats_set', { rules }),
   settings: () => core().invoke<Settings>('get_settings'),
+  loginStatus: () => core().invoke<LoginStatus>('get_login_status'),
   mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
-  saveSettings: (patch: Partial<Settings> & { mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),
+  saveSettings: (patch: Partial<Settings> & { autoStart?: boolean, mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),
   indexedTypes: (generation: number, folders: FolderScope[], within: FileFilter[]) =>
     core().invoke<Record<number, string[]>>('indexed_types', { generation, folders, within }),
   catalog: (generation: number, failed: boolean, start: number) =>

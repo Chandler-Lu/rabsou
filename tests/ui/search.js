@@ -37,6 +37,7 @@ window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   if (command === 'input_ready') return 210
   if (command === 'set_system_language') return
   if (command === 'get_settings') return { language: 'zh-CN', background: false, shortcut: '', trayStyle: 'color', hideDock: false }
+  if (command === 'get_login_status') return 'disabled'
   if (command === 'index_status') {
     sendIndex = (event, data) => args.onEvent.onmessage({ event, data })
     updateStatus = data => sendIndex('ready', data)
@@ -975,8 +976,14 @@ window.checkDepth = async () => {
   const el = selector => document.querySelector(selector)
   const requests = []
   const folders = roots.map((r, i) => ({ ...r, images: i === 0 ? 4 : 0, scans: i === 1 ? 2 : 0 }))
-  const ready = { ...statusFixture, generation: 11, roots: folders }
+  const ready = { ...statusFixture, generation: 11, roots: folders, partial: 2 }
+  let hidden = false
   core.invoke = async (cmd, args) => {
+    if (cmd === 'set_settings') {
+      if (JSON.stringify(args.patch) !== '{"hideDeepPrompt":true}') throw Error('提示偏好混入其他设置')
+      hidden = true
+      return { hideDeepPrompt: true }
+    }
     if (cmd === 'deep_parse') return requests.push(args.rootIds.join(','))
     if (cmd === 'rebuild_project') return requests.push('rebuild-' + args.generation)
     return invoke(cmd, args)
@@ -989,9 +996,10 @@ window.checkDepth = async () => {
     await nextFrame()
     const label = el('.deep-prompt').innerText
     if (!label.includes('4 张图片') || !label.includes('2 份')) throw Error('待识别数量错误')
+    if (el('.deep-prompt button').textContent !== '不再提示') throw Error('提示按钮文案错误')
     el('.deep-prompt button').click()
     await nextFrame()
-    if (el('.deep-prompt') || requests.length) throw Error('稍后不应发起任务')
+    if (!hidden || el('.deep-prompt') || requests.length) throw Error('关闭提醒时应只保存提示偏好')
     el('.folder').click()
     await nextFrame()
     el('.project-menu .manage').click()
@@ -1001,13 +1009,20 @@ window.checkDepth = async () => {
     await nextFrame()
     updateStatus({ ...ready, generation: 12 })
     await nextFrame()
-    if (requests[0] !== 'rebuild-11' || !el('.deep-prompt')) throw Error('重建项目错误')
+    if (requests[0] !== 'rebuild-11' || el('.deep-prompt')) throw Error('重建项目后重复提醒')
     updateStatus({ ...ready, roots: [{ ...folders[0], images: 5 }, { ...folders[1], scans: 3 }, { ...folders[2], offline: true, scans: 1 }] })
     await nextFrame()
+    if (el('.deep-prompt')) throw Error('文件数变化后重复提醒')
+    el('footer button[title="深度解析"]').click()
+    await nextFrame()
+    if (!el('.deep-prompt')?.innerText.includes('5 张图片')) throw Error('无法手动查看待解析文件')
     el('.deep-prompt .primary').click()
     await nextFrame()
     if (requests[1] !== '1,2' || el('.deep-prompt')) throw Error('深度解析范围错误')
-    return { skipped: true, rebuild: requests[0], confirmed: requests[1] }
+    updateStatus({ ...ready, generation: 13 })
+    await nextFrame()
+    if (el('.deep-prompt')) throw Error('手动解析后恢复了自动提醒')
+    return { hidden, rebuild: requests[0], confirmed: requests[1] }
   } finally { core.invoke = invoke }
 }
 
@@ -1692,6 +1707,143 @@ window.checkExpansion = async () => {
   } finally { core.invoke = original }
 }
 
+window.checkStartup = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  const auto = '.auto-start input', silent = '.silent-start input'
+  let settings = await original('get_settings')
+  let login = 'disabled', fail = false
+  const edits = []
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_settings') return settings
+    if (cmd === 'get_login_status') {
+      if (login === 'unknown') throw Error('系统登录项不可用')
+      return login
+    }
+    if (cmd === 'set_settings') {
+      if (fail) throw '无法更新开机自启，请检查系统登录项和应用权限。'
+      const { autoStart, ...prefs } = args.patch
+      if (autoStart !== undefined) {
+        edits.push(autoStart)
+        login = autoStart ? 'enabled' : 'disabled'
+      }
+      return settings = prefs
+    }
+    return original(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    if (el(auto).checked || el(silent).checked) throw Error('启动开关默认值错误')
+    await click(auto)
+    await click(silent)
+    await click('.settings .actions button')
+    await click('.show-settings')
+    if (edits.length || el(auto).checked || el(silent).checked) throw Error('取消后启动偏好被保存')
+    await click(silent)
+    checkInsets('.settings')
+    await click('.settings .primary')
+    if (!settings.silentStart || settings.background || edits.length) throw Error('静默启动影响其他开关')
+    await click('.show-settings')
+    await click(auto)
+    fail = true
+    await click('.settings .primary')
+    if (!el('.settings').open || !el('.settings [role=alert]') || login !== 'disabled') throw Error('登录项保存失败提示错误')
+    fail = false
+    await click('.settings .primary')
+    await click('.show-settings')
+    if (!el(auto).checked || !el(silent).checked) throw Error('启动选项未保存')
+    await click(auto)
+    await click('.settings .primary')
+    if (edits.join() !== 'true,false' || !settings.silentStart) throw Error('登录项更新错误')
+    login = 'approval'
+    await click('.show-settings')
+    if (!el(auto).checked || !el('.settings .caution')) throw Error('缺少系统批准提示')
+    await click('.settings .actions button')
+    login = 'unknown'
+    await click('.show-settings')
+    if (!el(auto).disabled || el(silent).disabled) throw Error('登录项不可用时应能设置静默启动')
+    await click('.settings .primary')
+    if (edits.length !== 2) throw Error('登录项读取失败后被覆盖')
+    return { edits, silent: settings.silentStart, cancel: true, approval: true, retry: true }
+  } finally {
+    el('.settings').close()
+    core.invoke = original
+  }
+}
+
+// 主设置和 MCP 各自保存，取消任一窗口都应保留另一窗口的设置。
+window.checkSettingsEntries = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  let reads = 0, writes = 0, ids = []
+  const settings = await original('get_settings')
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_mcp_settings') {
+      reads++
+      return { projectIds: [...ids], command: 'rabsou-mcp' }
+    }
+    if (cmd === 'set_settings') {
+      const patch = args.patch
+      if (patch.mcp) {
+        if (Object.keys(patch).length !== 1) throw Error('MCP 保存混入主设置')
+        ids = [...patch.mcp.projectIds]
+        writes++
+      }
+      return settings
+    }
+    return original(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    const main = el('.settings')
+    if (reads || /清空搜索历史|允许手动检查更新|模型 API|内容外发|开启 MCP/.test(main.textContent)) {
+      throw Error('主设置仍包含旧入口或提前读取了 MCP 授权')
+    }
+    const links = [...main.querySelectorAll('.links button')].map(item => item.textContent.replace('›', '').trim())
+    if (links.length !== 4 || links.slice(2).join() !== '模型设置,MCP设置') throw Error('设置入口顺序错误')
+    await click('.open-api')
+    if (el('#privacy-heading').textContent !== '模型设置' || !el('#chat-protocol')) throw Error('模型设置未打开对话模型')
+    await click('.privacy .actions button')
+    await click('.settings .proxy input')
+    await click('.open-mcp')
+    if (el('#mcp-heading').textContent !== 'MCP设置' || el('.mcp .switch input').checked) throw Error('MCP 初始状态错误')
+    await click('.mcp .switch input')
+    await click('.mcp-projects input')
+    if (!el('.mcp .primary').disabled) throw Error('未选择项目时允许开启 MCP')
+    await click('.mcp-projects input')
+    await click('.mcp summary')
+    if (!el('.mcp textarea').value.startsWith('codex mcp add')) throw Error('缺少 Codex 命令')
+    await click('.mcp .segmented label:last-child')
+    if (JSON.parse(el('.mcp textarea').value).mcpServers.rabsou.command !== 'rabsou-mcp') throw Error('MCP 配置错误')
+    checkInsets('.mcp')
+    await click('.mcp .primary')
+    if (ids.join() !== '1' || writes !== 1 || !main.open || !el('.settings .proxy input').checked) throw Error('MCP 独立保存失败')
+    await click('.settings .actions button')
+    await click('.show-settings')
+    await click('.open-mcp')
+    if (!el('.mcp-projects input:checked')) throw Error('取消主设置后丢失 MCP 授权')
+    await click('.mcp .switch input')
+    await click('.mcp .actions button')
+    await click('.settings .primary')
+    if (writes !== 1 || ids.join() !== '1') throw Error('主设置保存覆盖了 MCP 授权')
+    await click('.show-settings')
+    await click('.open-mcp')
+    await click('.mcp .switch input')
+    await click('.mcp .primary')
+    if (writes !== 2 || ids.length) throw Error('关闭 MCP 未撤销授权')
+    return { links, reads, writes }
+  } finally {
+    el('.mcp')?.close()
+    el('.privacy')?.close()
+    el('.settings').close()
+    core.invoke = original
+  }
+}
+
 // 只模拟主进程消息，检查版本提示和默认浏览器的目标地址。
 window.checkUpdates = async (keep = false) => {
   const core = window.__TAURI__.core
@@ -1719,22 +1871,22 @@ window.checkUpdates = async (keep = false) => {
   try {
     await click('.show-settings')
     const button = '.check-update'
-    const toggle = '.updates input'
     const notice = '.about .notice'
     const version = '.about .version small'
     const releaseLink = '.about .version a'
     const normalColor = getComputedStyle(el(version)).color
     const installed = el(version).textContent
-    if (checks || opened.length || !el(toggle).checked) throw Error('打开设置时发生联网或开关默认值错误')
+    if (checks || opened.length || el('.updates input') || el(button).disabled) throw Error('打开设置时发生联网或检查更新状态错误')
     await el('.about img').decode()
     await click('.about a')
     await click('.about .details div:last-child a')
-    await click(toggle)
-    await click('.settings .primary')
+    await click('.settings .actions button')
+    settings = { ...settings, disableUpdateChecks: true }
     await click('.show-settings')
-    if (el(toggle).checked || !el(button).disabled) throw Error('关闭更新检查后仍可检查')
-    await click(toggle)
+    if (!el(button).disabled) throw Error('关闭更新检查后仍可检查')
     await click('.settings .primary')
+    if (!settings.disableUpdateChecks) throw Error('保存主设置改变了原先的更新偏好')
+    settings = { ...settings, disableUpdateChecks: false }
     await click('.show-settings')
     await click(button)
     await click(button)

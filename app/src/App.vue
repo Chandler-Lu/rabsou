@@ -153,7 +153,7 @@ function focusSearch() {
   }
 }
 const stopped = ref(false)
-const props = defineProps<{ warning?: string }>()
+const props = defineProps<{ warning?: string, hideDeepPrompt?: boolean }>()
 const notice = ref(props.warning ?? '')
 const { library, tools, expanded, temporary, parsing, reading, dragging, enter, exit, replay, publish,
   changeOption, layerLabel, refine, pop, toggleFacets, output, handleShortcut } = useWorkspace(search, input, projects, notice)
@@ -162,13 +162,18 @@ const building = computed(() => temporary.value ? undefined : status.value?.root
   .find(item => item && !item.stopped && item.done < item.total))
 const needsModel = ref(false)
 const deepBusy = ref(false)
+const promptHidden = ref(props.hideDeepPrompt)
+const manualPrompt = ref(false)
+watch([() => status.value?.projectId, () => status.value?.generation, temporary], () => { manualPrompt.value = false })
 const dismissed = ref(new Set<string>())
 const pendingFolders = computed(() => temporary.value ? [] : (status.value?.roots ?? []).filter(root => !root.offline && (root.images || root.scans)))
-const waiting = computed(() => pendingFolders.value.filter(root => !dismissed.value.has([root.id, root.images, root.scans].join('/'))))
+const waiting = computed(() => promptHidden.value && !manualPrompt.value ? [] :
+  pendingFolders.value.filter(root => !dismissed.value.has([root.id, root.images, root.scans].join('/'))))
 const waitingText = computed(() => f.deepCount(waiting.value.reduce((n, r) => n + (r.images || 0), 0),
   waiting.value.reduce((n, r) => n + (r.scans || 0), 0)))
 let rebuilding: number | null = null
 function showPending() {
+  manualPrompt.value = true
   for (const r of pendingFolders.value) dismissed.value.delete([r.id, r.images, r.scans].join('/'))
 }
 async function deep(allow: boolean) {
@@ -176,8 +181,14 @@ async function deep(allow: boolean) {
   const folders = waiting.value
   deepBusy.value = true
   try {
-    if (allow) await backend.deep(status.value.generation, folders.map(r => r.id))
-    for (const r of folders) dismissed.value.add([r.id, r.images, r.scans].join('/'))
+    if (allow) {
+      await backend.deep(status.value.generation, folders.map(r => r.id))
+      for (const r of folders) dismissed.value.add([r.id, r.images, r.scans].join('/'))
+    } else if (!promptHidden.value) {
+      await backend.saveSettings({ hideDeepPrompt: true })
+      promptHidden.value = true
+    }
+    manualPrompt.value = false
   } catch (e) { notice.value = typeof e === 'string' ? e : f.controlFailed }
   finally { deepBusy.value = false }
 }
@@ -232,7 +243,7 @@ async function monitor() {
       if (message.event === 'failed') { paused.value = false; return fail(message.data) }
       publish(message.data)
       if (rebuilding !== null) {
-        if (rebuilding === status.value?.projectId) showPending()
+        if (rebuilding === status.value?.projectId && !promptHidden.value) showPending()
         rebuilding = null
       }
     })
@@ -293,10 +304,11 @@ onMounted(() => {
   if (!navigator.platform.includes('Mac')) shortcut.value = 'Ctrl F'
   window.addEventListener('keydown', keyboard)
   window.addEventListener('rabsou-show', focusSearch)
+  // 隐藏的窗口可能暂停绘制，索引监听在挂载时就要启动。
+  if (window.__TAURI__) void monitor()
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     if (window.__TAURI__) {
       startup.value = await backend.ready()
-      await monitor()
     }
   }))
 })
@@ -392,7 +404,7 @@ onUnmounted(() => {
     <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
     <aside v-if="waiting.length && !indexing.running" class="deep-prompt" role="status">
       <div><strong>{{ f.deepQuestion }}</strong><span>{{ waitingText }} · {{ f.deepHint }}</span></div>
-      <button :disabled="deepBusy" @click="deep(false)">{{ f.later }}</button>
+      <button :disabled="deepBusy" @click="deep(false)">{{ f.dontAskAgain }}</button>
       <button class="primary" :disabled="deepBusy || paused" @click="deep(true)">{{ f.deep }}</button>
     </aside>
     <aside v-if="limited" role="status">{{ feedback('同义词展开超过 64 个词，本次只搜索原词') }}</aside>

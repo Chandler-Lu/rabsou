@@ -85,9 +85,9 @@ A temporary search keeps up to 20,000 of the most recently modified files and up
 
 **Images embedded in Office files.** This option is off by default. In **Manage projects**, open a folder and select **Search text in embedded images** to include text from images in Word, Excel, and PowerPoint files. More images usually mean a longer first indexing pass. If you turn the option off, the next index update removes the image text and keeps the document text.
 
-In **Settings → Data sharing → Images & PDFs**, choose **On-device OCR**, **Baidu General OCR**, **Custom HTTP**, or **Vision model** separately for **Image files** (such as PNG and JPEG) and **Office images**. Each can have its own endpoint, model, and key. Choose **Use image file settings** to share all three. For PDFs, **Use image OCR for scanned pages** uses the image file settings.
+In **Settings → Model settings → Images & PDFs**, choose **On-device OCR**, **Baidu General OCR**, **Custom HTTP**, or **Vision model** separately for **Image files** (such as PNG and JPEG) and **Office images**. Each can have its own endpoint, model, and key. Choose **Use image file settings** to share all three. For PDFs, **Use image OCR for scanned pages** uses the image file settings.
 
-**Local OCR** works with image files, scans, and embedded Office images. On first use, RabSou automatically downloads missing model files from GitHub. In **Settings → Local OCR**, choose **High accuracy** or **Lightweight**. Once the model is ready, OCR works offline. If you chose **Later** during initial indexing, click **Not indexed** in the status bar to run OCR.
+**Local OCR** works with image files, scans, and embedded Office images. On first use, RabSou automatically downloads missing model files from GitHub. In **Settings → Local OCR**, choose **High accuracy** or **Lightweight**. Once the model is ready, OCR works offline. Choose **Don’t ask again** to hide the initial OCR prompt for all projects on this device. You can still start OCR from **Not indexed** or **Partial** in the status bar.
 
 For example, after OCR finishes, search for `"Sample ID"`, select the image of the handover form, and click **Image** to see the field on the original form.
 
@@ -95,7 +95,7 @@ For example, after OCR finishes, search for `"Sample ID"`, select the image of t
 
 ## Smart search and Ask AI
 
-In **Settings → Model API**, enter the endpoint URL and API key. Click **List models** or enter a model name manually, then click **Save and test**. Chat models can use Chat Completions or Responses. Embedding models use the Embeddings API. Your provider may charge for usage.
+In **Settings → Model settings**, enter the endpoint URL and API key. Click **List models** or enter a model name manually, then click **Save and test**. Chat models can use Chat Completions or Responses. Embedding models use the Embeddings API. Your provider may charge for usage.
 
 | Feature | How it works | What the selected service receives |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ To compare two groups of samples, clear the filters, enter “How did the two gr
 
 RabSou includes a read-only Model Context Protocol (MCP) server. It’s off by default. Move the app to its permanent location and create a project for the files you want to share.
 
-1. In **Settings**, select **Enable MCP**. Under **Projects clients can read**, select one or more projects.
+1. In **Settings → MCP settings**, select **Enable MCP**. Under **Projects clients can read**, select one or more projects.
 2. Expand **Connect a client**. For [Codex CLI](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), copy the **Codex command**. For other clients that support stdio, copy the **JSON configuration**.
 3. Click **Save** in RabSou. Run the copied command in a terminal or merge the JSON into your client’s configuration. Reconnect the client to use the two tools below.
 
@@ -140,11 +140,12 @@ Cite the source using `projects`, `relative`, and `location`. Use `rootId` to di
 - **External OCR** supports Baidu General OCR, a custom HTTP endpoint, or a vision model. You can limit PDF OCR to scanned pages. Selecting [MinerU](https://github.com/opendatalab/MinerU) or [UniParser](https://uniparser.dp.tech/) for PDF processing uploads the entire file, including pages that already have text.
 - **Office images** are processed only in folders where embedded image search is on. With an external service, **Send automatically** sends images as needed. **Ask every time** shows the source document and waits for confirmation. **Off** logs the blocked request. RabSou reuses OCR results for the same image and engine.
 - **Use system proxy** is off by default. Once you enable it and save, API requests, uploads, result retrieval, model downloads, and update checks use the system proxy. Connections to the local machine are always direct.
-- **Search history** is on by default and stores the last 100 searches locally. RabSou records a search if you stay on the results for 3 seconds after it completes, inspect a result, export, save the search, or search within the results. Disable or clear history in **Settings → Search**. Saved searches are managed separately.
+- **Search history** is on by default and stores the last 100 searches locally. RabSou records a search if you stay on the results for 3 seconds after it completes, inspect a result, export, save the search, or search within the results. Turn off history in **Settings → Search** or clear it in **Manage searches**. Saved searches are managed separately.
 - **Local index.** The index contains extracted text. RabSou leaves it unencrypted and stores API keys in the system credential store.
 
 ## Everyday use
 
+- **Startup.** In **Settings**, turn on **Launch at login** and save. If macOS requests approval, allow RabSou in **System Settings → General → Login Items & Extensions**. After moving the Windows folder, turn off launch at login, save, then enable it from the new location. **Start silently** is independent. It hides the window while indexing continues. Click the menu bar or tray icon, open RabSou again, or use your global shortcut to show the window.
 - **Keep the index up to date.** RabSou updates the index as files change. Enable **Keep running when the window closes** to bring RabSou back with a custom global shortcut, from the menu bar, or from the system tray.
 - **Search offline.** When an external or network drive disconnects, you can still search its last indexed text.
 - **Troubleshoot missing files.** Click **Not indexed** in the status bar to see why files were skipped. Retry one file or click **Retry all** to retry every file that’s online. To rebuild the entire project index, choose **Clear cache and rebuild index** from the project menu.

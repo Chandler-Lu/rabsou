@@ -137,9 +137,9 @@ export const folderText = {
   controlFailed: 'Couldn’t complete the action. Try again later.', retrying: 'Retrying…', allDone: 'No unindexed files',
   list: 'Indexed files', listError: 'Couldn’t load the file list', listEmpty: 'No files indexed yet',
   partialFile: 'Partial text', next: 'Next page', prev: 'Previous page',
-  deep: 'Run OCR', later: 'Later', retryAll: 'Retry all', rebuild: 'Clear cache and rebuild index',
+  deep: 'Run OCR', dontAskAgain: 'Don’t ask again', retryAll: 'Retry all', rebuild: 'Clear cache and rebuild index',
   retryHint: 'Retry online files across all pages. Offline files will be skipped.',
-  rebuildHint: 'Reindex all online folders in this project, including shared folders. Original files stay intact. You’ll be asked again before OCR runs on images and scans.',
+  rebuildHint: 'Reindex all online folders in this project, including shared folders. Original files stay intact. Images and scans need your approval before OCR can run.',
   deepHint: 'Your OCR and sharing settings apply. Cloud providers may charge fees.',
   deepCount: (images: number, scans: number) => [images ? count(images, 'image') : '', scans ? count(scans, 'PDF') + ' with scanned pages' : ''].filter(Boolean).join(', '),
   deepQuestion: 'Initial indexing complete. Run OCR?', pendingTitle: 'Some files are waiting for OCR',
@@ -182,6 +182,7 @@ export const previewText = {
 }
 
 export const mcpText = {
+  title: 'MCP settings', loading: 'Loading MCP settings…',
   enable: 'Enable MCP', project: 'Projects clients can read', selected: (n: number) => n + ' selected',
   pick: 'Select at least one project or turn off MCP.',
   hint: 'Let AI clients on this computer search indexed files and read the original text and source locations.',
@@ -201,12 +202,17 @@ export const aboutText = {
   available: (tag: string) => 'Version ' + tag + ' is available',
   unpublished: 'No stable release found yet.', releases: 'View releases',
   failed: 'Couldn’t check for updates. Try again later.', openFailed: 'Couldn’t open the page. Check your default browser.',
-  disabled: 'Update checks are disabled.', saveFirst: 'Save your settings to check for updates.',
+  disabled: 'Update checks are disabled.',
 }
 
 export const settingsText = {
+  autoStart: 'Launch at login', silentStart: 'Start silently',
+  loginUnavailable: 'Couldn’t read login items. Check system settings and reopen Settings.',
+  loginApproval: 'Allow RabSou under Login Items in System Settings.',
+  silentMac: 'Start with the window hidden. Click the menu bar icon or open RabSou again to show it.',
+  silentWin: 'Start with the window hidden. Click the system tray icon or open RabSou again to show it.',
   searchSettings: 'Search', history: 'Keep search history', clearHistory: 'Clear search history', clearConfirm: 'Clear search history? Saved searches will be kept.', distance: 'Default NEAR distance',
-  language: 'Language', system: 'Use system language', allowUpdates: 'Allow manual update checks',
+  language: 'Language', system: 'Use system language',
   backup: 'Settings backup', import: 'Import settings', export: 'Export settings',
   title: 'Settings', background: 'Keep running when the window closes', shortcut: 'Global search shortcut',
   tray: 'Indexing continues in the background. Open or quit RabSou from the system tray.',
@@ -220,7 +226,7 @@ export const settingsText = {
 }
 
 export const privacyText = {
-  title: 'Data sharing', logs: 'Sharing history', close: 'Close', settings: 'Back to settings',
+  title: 'Model settings', logs: 'Sharing history', close: 'Close', settings: 'Back to settings',
   embedded: 'Office images', followImage: 'Use image file settings', embeddedHint: 'Enable text search in embedded Office images for each folder under Manage projects.',
   image: 'Image files', pdf: 'PDF processing', vision: 'Base URL or full vision endpoint URL',
   images: { local: 'On-device OCR', baidu: 'Baidu General OCR', http: 'Custom HTTP', vision: 'Vision model' },
@@ -231,7 +237,7 @@ export const privacyText = {
   uni: 'UniParser may charge for successfully processed files.',
   apply: 'If you decline or OCR fails, processing continues locally.',
   tabs: { ocr: 'Images & PDFs', chat: 'Chat model', embedding: 'Embedding model' },
-  modelApi: 'Model API', apiAddress: 'Endpoint URL', apiModel: 'Model name',
+  apiAddress: 'Endpoint URL', apiModel: 'Model name',
   protocol: 'Protocol', protocols: { chat: 'Chat Completions', responses: 'Responses' },
   chatHint: 'Used for smart search and Q&A. Enter a base URL or paste the full endpoint to select the protocol automatically.',
   embeddingHint: 'Enter a base URL or the full /embeddings URL. Saving this URL won’t upload folders or automatically enable embeddings.',

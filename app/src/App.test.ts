@@ -43,7 +43,7 @@ test('首页当前项目是下拉菜单入口，长项目名按纯文本显示',
 test('设置底部显示随应用打包的插图、版本、作者和开源仓库，关闭检查时禁用按钮', async () => {
   const { default: AboutSection } = await import('./AboutSection.vue')
   const { version } = await import('../package.json')
-  const render = (disabled: boolean) => renderToString(createSSRApp(AboutSection, { disabled, pendingEnable: false }))
+  const render = (disabled: boolean) => renderToString(createSSRApp(AboutSection, { disabled }))
   const html = await render(false)
   expect(html).toContain('settings-companions.png')
   expect(html).toContain('v' + version)
