@@ -7,7 +7,7 @@ import { useKeyStatus } from './keyStatus'
 import ModelName from './ModelName.vue'
 import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { backend, type ApiKind, type KeySlot, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
+import { backend, type ApiKind, type ImageSlot, type ImageSpec, type KeySlot, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
 import { locale, folderText as f, privacyText as t } from './messages'
 
 const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
@@ -16,8 +16,15 @@ const sheet = ref<HTMLDialogElement>()
 const consent = ref<HTMLDialogElement>()
 const rules = ref<Privacy>()
 const chatProtocol = ref<Protocol>('chat')
-const visionProtocol = ref<Protocol>('chat')
-const editVisionAddress = ref(false)
+const visionProtocol = ref<Record<ImageSlot, Protocol>>({ image: 'chat', embedded: 'chat' })
+const editVisionAddress = ref({ image: false, embedded: false })
+function profile(p: Privacy['policy'], slot: ImageSlot) {
+  return slot === 'image' ? p : p.embedded
+}
+const imageSlots = ['image', 'embedded'] as const
+const imageRows = computed(() => imageSlots.map(slot => ({
+  slot, spec: profile(rules.value!.policy, slot), kind: slot === 'image' ? 'vision' : 'embedded',
+} as const)))
 const opened = ref(false)
 const trusted = ref('')
 const savedRules = ref('')
@@ -34,27 +41,31 @@ const label = computed(() => {
 })
 const message = ref('')
 const empty = () => ({ key: '', secret: '', remove: false })
-const emptyKeys = () => ({ image: empty(), pdf: empty(), chat: empty(), embedding: empty() })
+const emptyKeys = () => ({ image: empty(), embedded: empty(), pdf: empty(), chat: empty(), embedding: empty() })
 const keys = ref(emptyKeys())
 const tab = ref<keyof typeof t.tabs>('ocr')
-const probeKind = computed<ApiKind | null>(() => tab.value !== 'ocr' ? tab.value
-  : rules.value?.policy.image === 'vision' ? 'vision' : null)
+const tested = ref<ApiKind>()
 const probing = ref(false)
 const result = ref('')
 const hasApi = (p: Privacy['policy']) => !!(p.chat.endpoint.trim() || p.embedding.endpoint.trim())
 watch(tab, () => { result.value = ''; message.value = '' })
-const custom = computed(() => ['http', 'vision'].includes(rules.value?.policy.image ?? ''))
+const custom = (spec: ImageSpec) => spec.image === 'http' || spec.image === 'vision'
 const whole = computed(() => ['mineru', 'uniparser'].includes(rules.value?.policy.pdf ?? ''))
-const enabled = computed(() => rules.value && (hasApi(rules.value.policy) || whole.value || rules.value.policy.image === 'baidu'
-  || (custom.value && !!rules.value.policy.endpoint.trim())))
+const enabled = computed(() => rules.value && (hasApi(rules.value.policy) || whole.value ||
+  imageRows.value.some(({ spec }) => spec && (spec.image === 'baidu' || (custom(spec) && !!spec.endpoint.trim())))))
+function imageAddress(spec: ImageSpec, slot: ImageSlot) {
+  // 旧版允许自定义视觉请求路径，未编辑时保留原地址。
+  return spec.image === 'vision' && editVisionAddress.value[slot]
+    ? protocolEndpoint(spec.endpoint, visionProtocol.value[slot]) : spec.endpoint
+}
 const history = ref<Log[] | null>(null)
 const draftPolicy = computed(() => {
   const p = rules.value!.policy
   return {
     ...p,
     chat: { ...p.chat, endpoint: protocolEndpoint(p.chat.endpoint, chatProtocol.value) },
-    // 旧版允许自定义视觉请求路径，未编辑时保留原地址。
-    endpoint: p.image === 'vision' && editVisionAddress.value ? protocolEndpoint(p.endpoint, visionProtocol.value) : p.endpoint,
+    endpoint: imageAddress(p, 'image'),
+    embedded: p.embedded ? { ...p.embedded, endpoint: imageAddress(p.embedded, 'embedded') } : null,
   }
 })
 const { states, stored } = useKeyStatus(slot => {
@@ -63,8 +74,10 @@ const { states, stored } = useKeyStatus(slot => {
   const policy = draftPolicy.value
   if (slot === 'chat' || slot === 'embedding') return policy[slot].endpoint.trim()
   if (slot === 'pdf') return whole.value ? policy.pdf : ''
-  if (policy.image === 'baidu') return policy.image
-  return custom.value && policy.endpoint.trim() ? policy.image + ' ' + policy.endpoint.trim() : ''
+  const spec = profile(policy, slot)
+  if (!spec || spec.image === 'local') return ''
+  if (spec.image === 'baidu') return spec.image
+  return spec.endpoint.trim() ? spec.image + ' ' + spec.endpoint.trim() : ''
 }, () => draftPolicy.value)
 
 function keyHint(slot: KeySlot) {
@@ -73,7 +86,8 @@ function keyHint(slot: KeySlot) {
   if (state === 'saved') return t.keySaved
   if (state === 'checking') return t.keyLoading
   if (state === 'unknown') return t.keyUnavailable
-  return slot === 'pdf' || (slot === 'image' && !custom.value) ? t.keyMissing : t.keyAbsent
+  const required = slot === 'pdf' || ((slot === 'image' || slot === 'embedded') && profile(draftPolicy.value, slot)?.image === 'baidu')
+  return required ? t.keyMissing : t.keyAbsent
 }
 const busy = ref(false)
 const more = ref(false)
@@ -85,7 +99,8 @@ const folders = computed(() => (props.status?.roots ?? []).flatMap(folder => {
 }))
 let version = 0
 function summary(data: Privacy) {
-  mode.value = data.policy.image === 'local' && data.policy.pdf === 'local' && !hasApi(data.policy) ? 'local' : data.bypass ? 'bypass' : data.policy.global
+  mode.value = data.policy.image === 'local' && (data.policy.embedded?.image ?? 'local') === 'local'
+    && data.policy.pdf === 'local' && !hasApi(data.policy) ? 'local' : data.bypass ? 'bypass' : data.policy.global
 }
 
 async function refresh() {
@@ -132,8 +147,10 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
     savedRules.value = signature(data)
     rules.value = data
     chatProtocol.value = detectProtocol(data.policy.chat.endpoint) ?? 'chat'
-    visionProtocol.value = detectProtocol(data.policy.endpoint) ?? 'chat'
-    editVisionAddress.value = false
+    for (const slot of imageSlots) {
+      visionProtocol.value[slot] = detectProtocol(profile(data.policy, slot)?.endpoint ?? '') ?? 'chat'
+      editVisionAddress.value[slot] = false
+    }
     trusted.value = data.policy.trusted.join('\n')
     message.value = ''
     history.value = null
@@ -144,31 +161,42 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
   finally { busy.value = false }
 }
 
-function changed(service: 'image' | 'pdf') {
+function selectImage(slot: ImageSlot, event: Event) {
+  const value = (event.target as HTMLSelectElement).value as ImageSpec['image'] | 'follow'
   const policy = rules.value!.policy
-  keys.value[service] = empty()
-  if (service === 'image') {
-    if (policy.image === 'local' && policy.pdf === 'pages') policy.pdf = 'local'
-    if (!custom.value) policy.endpoint = ''
-    if (policy.image !== 'vision') {
-      policy.model = ''
-      visionProtocol.value = 'chat'
+  if (value === 'follow') policy.embedded = null
+  else if (slot === 'image') policy.image = value
+  else policy.embedded = { endpoint: '', model: '', ...policy.embedded, image: value }
+  changed(slot)
+}
+
+function changed(slot: ImageSlot | 'pdf') {
+  const policy = rules.value!.policy
+  keys.value[slot] = empty()
+  if (slot !== 'pdf') {
+    if (slot === 'image' && policy.image === 'local' && policy.pdf === 'pages') policy.pdf = 'local'
+    const spec = profile(policy, slot)
+    if (spec && !custom(spec)) spec.endpoint = ''
+    if (spec?.image === 'vision') {
+      editVisionAddress.value[slot] = true
+      visionProtocol.value[slot] = detectProtocol(spec.endpoint) ?? visionProtocol.value[slot]
     } else {
-      editVisionAddress.value = true
-      visionProtocol.value = detectProtocol(policy.endpoint) ?? visionProtocol.value
+      if (spec) spec.model = ''
+      visionProtocol.value[slot] = 'chat'
     }
   }
   policy.global = enabled.value ? 'manual' : 'off'
 }
 
-function switchProtocol(kind: 'chat' | 'vision') {
+function switchProtocol(kind: 'chat' | ImageSlot) {
   const policy = rules.value!.policy
   if (kind === 'chat') {
     policy.chat.endpoint = protocolEndpoint(policy.chat.endpoint, chatProtocol.value)
     changeApi('chat', true)
   } else {
-    policy.endpoint = protocolEndpoint(policy.endpoint, visionProtocol.value)
-    changed('image')
+    const spec = profile(policy, kind)!
+    spec.endpoint = protocolEndpoint(spec.endpoint, visionProtocol.value[kind])
+    changed(kind)
   }
 }
 
@@ -194,12 +222,13 @@ async function credentials(draft: Privacy) {
     stored(kind, !remove)
     keys.value[kind] = empty()
   }
-  for (const kind of ['image', 'pdf'] as const) {
-    if (kind === 'pdf' ? !whole.value : draft.policy.image === 'local') continue
+  for (const kind of [...imageSlots, 'pdf'] as const) {
+    const spec = kind === 'pdf' ? null : profile(draft.policy, kind)
+    if (kind === 'pdf' ? !whole.value : !spec || spec.image === 'local') continue
     const { key, secret, remove } = keys.value[kind]
     if (!remove && !key && !secret) continue
-    if (!remove && (!key.trim() || (kind === 'image' && draft.policy.image === 'baidu' && !secret.trim()))) throw t.incomplete
-    await backend.credential(draft.policy, kind === 'pdf', remove ? null : { key: key.trim(), secret: secret.trim() })
+    if (!remove && (!key.trim() || (spec?.image === 'baidu' && !secret.trim()))) throw t.incomplete
+    await backend.credential(draft.policy, kind, remove ? null : { key: key.trim(), secret: secret.trim() })
     stored(kind, !remove)
     keys.value[kind] = empty()
   }
@@ -208,6 +237,7 @@ async function credentials(draft: Privacy) {
 async function save(test?: ApiKind) {
   if (!rules.value || busy.value) return
   busy.value = true
+  tested.value = test
   probing.value = !!test
   result.value = ''
   message.value = ''
@@ -276,41 +306,54 @@ defineExpose({ show, refresh })
           </label>
         </div>
         <fieldset v-if="tab === 'ocr'" :disabled="busy" class="providers stack">
-          <label class="line">{{ t.image }}
-            <select id="image-service" v-model="rules.policy.image" @change="changed('image')">
-              <option v-for="(text, code) in t.images" :key="code" :value="code">{{ text }}</option>
-            </select>
-          </label>
-          <!-- <p v-if="rules.policy.image === 'baidu'">{{ t.baidu }}</p> -->
-          <template v-if="custom">
-            <label v-if="rules.policy.image === 'vision'" class="line">{{ t.protocol }}
-              <select id="vision-protocol" v-model="visionProtocol" @change="switchProtocol('vision')">
-                <option v-for="(name, code) in t.protocols" :key="code" :value="code">{{ name }}</option>
+          <section v-for="{ slot, spec, kind } in imageRows" :key="slot" class="stack" :class="{ divider: slot === 'embedded' }">
+            <label class="line">{{ t[slot] }}
+              <select :id="slot + '-service'" :value="spec?.image ?? 'follow'" @change="selectImage(slot, $event)">
+                <option v-if="slot === 'embedded'" value="follow">{{ t.followImage }}</option>
+                <option v-for="(text, code) in t.images" :key="code" :value="code">{{ text }}</option>
               </select>
             </label>
-            <label class="line">{{ t.apiAddress }}
-              <input id="ocr-address" type="url" v-model="rules.policy.endpoint" :aria-label="t.endpoint"
-                :placeholder="rules.policy.image === 'vision' ? t.vision : t.placeholder" spellcheck="false" autocomplete="off" @input="changed('image')" />
-            </label>
-            <p v-if="/^http:/i.test(rules.policy.endpoint.trim())" class="caution">{{ t.insecure }}</p>
-          </template>
-          <div v-if="rules.policy.image !== 'local'" class="keys stack">
-            <label class="line">{{ t.api }}
-              <input type="password" autocomplete="new-password" v-model="keys.image.key" :disabled="keys.image.remove"
-                :placeholder="keyHint('image')" />
-            </label>
-            <label v-if="rules.policy.image === 'baidu'" class="line">{{ t.secret }}
-              <input type="password" autocomplete="new-password" v-model="keys.image.secret" :disabled="keys.image.remove"
-                :placeholder="keyHint('image')" />
-            </label>
-            <ModelName v-if="rules.policy.image === 'vision'" kind="vision" :endpoint="draftPolicy.endpoint"
-              v-model="rules.policy.model" :mode="rules.policy.global" :token="keys.image.key" :removing="keys.image.remove"
-              @update:model-value="rules.policy.global = 'manual'" />
-            <div class="key-note">
-              <p>{{ t.keep }}</p>
-              <label class="remove"><input type="checkbox" v-model="keys.image.remove" />{{ t.remove }}</label>
+            <p v-if="slot === 'embedded'">{{ t.embeddedHint }}</p>
+            <template v-if="spec && custom(spec)">
+              <label v-if="spec.image === 'vision'" class="line">{{ t.protocol }}
+                <select :id="kind + '-protocol'" v-model="visionProtocol[slot]" @change="switchProtocol(slot)">
+                  <option v-for="(name, code) in t.protocols" :key="code" :value="code">{{ name }}</option>
+                </select>
+              </label>
+              <label class="line">{{ t.apiAddress }}
+                <input :id="slot === 'image' ? 'ocr-address' : 'embedded-address'" type="url" v-model="spec.endpoint"
+                  :aria-label="t[slot] + ' · ' + t.endpoint" :placeholder="spec.image === 'vision' ? t.vision : t.placeholder"
+                  spellcheck="false" autocomplete="off" @input="changed(slot)" />
+              </label>
+              <p v-if="/^http:/i.test(spec.endpoint.trim())" class="caution">{{ t.insecure }}</p>
+            </template>
+            <div v-if="spec && spec.image !== 'local'" class="keys stack">
+              <label class="line">{{ t.api }}
+                <input type="password" autocomplete="new-password" v-model="keys[slot].key" :disabled="keys[slot].remove"
+                  :placeholder="keyHint(slot)" />
+              </label>
+              <label v-if="spec.image === 'baidu'" class="line">{{ t.secret }}
+                <input type="password" autocomplete="new-password" v-model="keys[slot].secret" :disabled="keys[slot].remove"
+                  :placeholder="keyHint(slot)" />
+              </label>
+              <ModelName v-if="spec.image === 'vision'" :kind="kind" :endpoint="imageAddress(spec, slot)"
+                v-model="spec.model" :mode="rules.policy.global" :token="keys[slot].key" :removing="keys[slot].remove"
+                @update:model-value="rules.policy.global = 'manual'" />
+              <div class="key-note">
+                <p>{{ t.keep }}</p>
+                <label class="remove"><input type="checkbox" v-model="keys[slot].remove" />{{ t.remove }}</label>
+              </div>
+              <template v-if="spec.image === 'vision'">
+                <div class="line">
+                  <button class="probe link" :aria-label="t[slot] + ' · ' + t.probe" @click="save(kind)">
+                    {{ probing && tested === kind ? t.probing : t.probe }}
+                  </button>
+                  <small v-if="result && tested === kind" class="connected" role="status">{{ result }}</small>
+                </div>
+                <p>{{ t.visionProbe }}</p>
+              </template>
             </div>
-          </div>
+          </section>
           <label class="line divider pdf-select">{{ t.pdf }}
             <select id="pdf-service" v-model="rules.policy.pdf" @change="changed('pdf')">
               <option v-for="(text, code) in t.pdfs" :key="code" :value="code"
@@ -355,12 +398,12 @@ defineExpose({ show, refresh })
             <label class="remove"><input type="checkbox" v-model="keys[tab].remove" />{{ t.remove }}</label>
           </div>
         </fieldset>
-        <div v-if="probeKind" class="stack">
+        <div v-if="tab !== 'ocr'" class="stack">
           <div class="line">
-            <button class="probe link" :disabled="busy" @click="save(probeKind)">{{ probing ? t.probing : t.probe }}</button>
+            <button class="probe link" :disabled="busy" @click="save(tab)">{{ probing ? t.probing : t.probe }}</button>
             <small v-if="result" class="connected" role="status">{{ result }}</small>
           </div>
-          <p>{{ probeKind === 'vision' ? t.visionProbe : t.probeNote }}</p>
+          <p>{{ t.probeNote }}</p>
         </div>
         <div class="stack divider">
           <div class="modes segmented" role="group" :aria-label="t.global">
@@ -422,6 +465,7 @@ defineExpose({ show, refresh })
 .local.automatic, .caution { color: var(--warning); }
 .local.automatic i { background: currentColor; }
 .scroll button { color: var(--green); }
+.providers { --field-width: min(70%, calc(100% - 110px)); }
 .providers .line, .api-fields .line { white-space: nowrap; }
 :is(.providers, .api-fields) label.line > :is(input, select) { width: var(--field-width); text-overflow: ellipsis; }
 .key-note { display: flex; flex-wrap: wrap; gap: var(--row-gap); align-items: flex-start; }

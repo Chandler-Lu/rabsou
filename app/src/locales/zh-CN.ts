@@ -272,10 +272,11 @@ export const settingsText = {
 
 export const privacyText = {
   title: '内容外发', logs: '外发记录', close: '关闭', settings: '返回设置',
-  image: '图片 OCR', pdf: 'PDF 解析', vision: '基础地址或完整的视觉接口地址',
+  embedded: 'Office 内嵌图片', followImage: '跟随独立图片', embeddedHint: '在「管理项目」中为文件夹开启「搜索文档内嵌图片中的文字」后生效。',
+  image: '独立图片', pdf: 'PDF 解析', vision: '基础地址或完整的视觉接口地址',
   images: { local: '本地识别', baidu: '百度通用文字识别', http: '通用 HTTP', vision: '视觉大模型' },
   pdfs: { local: '本地解析', pages: '扫描页使用图片 OCR', mineru: 'MinerU', uniparser: 'UniParser' },
-  baidu: '仅发送图片，百度标准版的结果定位到页。', page: '先在本机提取文字，仅发送需要识别的页面。',
+  baidu: '仅发送图片，百度标准版的结果定位到页。', page: '扫描页使用独立图片的识别设置。先在本机提取文字，仅发送需要识别的页面。',
   entire: '将上传整份 PDF，包括已有文字的页面。服务商可能按页计费。', whole: (n: number) => '整份 PDF · ' + n + ' 页',
   mineru: 'MinerU 通过阿里云临时地址接收文件，再从结果地址下载解析包。', uni: 'UniParser 解析成功后可能扣费。',
   apply: 'OCR 被拒绝或失败后转为本地处理。',

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 服务选择与钥匙串。自定义地址的凭据不可带到其他路径。
-use crate::{Mode, Policy, Result, exempt, parse};
+use crate::{Mode, Policy, Result, api::KeySlot, exempt, parse};
 use serde::{Deserialize, Serialize};
 use store::egress::Plan;
 
@@ -28,34 +28,72 @@ pub(crate) const BAIDU: &str = "https://aip.baidubce.com/rest/2.0/ocr/v1/general
 pub(crate) const MINERU: &str = "https://mineru.net/api/v4/file-urls/batch";
 pub(crate) const UNI: &str = "https://uniparser.dp.tech/trigger-file-async";
 
+/// 计划、凭据和请求使用同一份服务选择结果。
+#[derive(Clone, Copy)]
+pub(crate) struct Service<'a> {
+    pub slot: KeySlot,
+    pub image: Image,
+    pub endpoint: &'a str,
+    pub model: &'a str,
+}
+
 impl Policy {
-    pub(crate) fn endpoint_for(&self, whole: bool) -> Result<&str> {
-        if whole {
-            return match self.pdf {
-                Pdf::Mineru => Ok(MINERU),
-                Pdf::Uniparser => Ok(UNI),
-                _ => Err("没有选择整份 PDF 解析服务"),
-            };
-        }
-        match self.image {
-            Image::Local => Err("未配置图片识别服务"),
-            Image::Baidu => Ok(BAIDU),
-            Image::Http | Image::Vision => Ok(&self.endpoint),
+    pub(crate) fn service(&self, slot: KeySlot) -> Option<Service<'_>> {
+        let (image, address, model) = match slot {
+            KeySlot::Image => (self.image, &self.endpoint, &self.model),
+            KeySlot::Embedded => {
+                let config = self.embedded.as_ref()?;
+                (config.image, &config.endpoint, &config.model)
+            }
+            KeySlot::Pdf => {
+                let endpoint = match self.pdf {
+                    Pdf::Mineru => MINERU,
+                    Pdf::Uniparser => UNI,
+                    _ => return None,
+                };
+                return Some(Service {
+                    slot,
+                    image: Image::Local,
+                    endpoint,
+                    model: "",
+                });
+            }
+            _ => return None,
+        };
+        let endpoint = match image {
+            Image::Local => return None,
+            Image::Baidu => BAIDU,
+            Image::Http | Image::Vision => address,
+        };
+        Some(Service {
+            slot,
+            image,
+            endpoint,
+            model,
+        })
+    }
+
+    pub(crate) fn image_slot(&self, embedded: bool) -> KeySlot {
+        if embedded && self.embedded.is_some() {
+            KeySlot::Embedded
+        } else {
+            KeySlot::Image
         }
     }
 
     pub fn plan(&self) -> Plan {
-        let engine = |whole, embedded: bool| {
-            let url = self.endpoint_for(whole).ok()?;
+        let engine = |slot, embedded: bool| {
+            let service = self.service(slot)?;
+            let url = service.endpoint;
             if !embedded && self.global == Mode::Off && !exempt(&parse(url).ok()?, &self.trusted) {
                 return None;
             }
-            Some(match url {
-                MINERU if whole => "mineru-vlm".to_owned(),
-                UNI if whole => "uniparser".to_owned(),
-                BAIDU if self.image == Image::Baidu => "baidu-basic".to_owned(),
+            Some(match slot {
+                KeySlot::Pdf if url == MINERU => "mineru-vlm".to_owned(),
+                KeySlot::Pdf => "uniparser".to_owned(),
+                _ if service.image == Image::Baidu => "baidu-basic".to_owned(),
                 _ => {
-                    let variant = if self.image == Image::Vision {
+                    let variant = if service.image == Image::Vision {
                         "vision"
                     } else {
                         "http"
@@ -63,20 +101,20 @@ impl Policy {
                     format!(
                         "{}-{}",
                         variant,
-                        blake3::hash(format!("{url}\0{}", self.model).as_bytes()).to_hex()
+                        blake3::hash(format!("{url}\0{}", service.model).as_bytes()).to_hex()
                     )
                 }
             })
         };
-        let image = engine(false, false);
+        let image = engine(KeySlot::Image, false);
         let pdf = if self.pdf == Pdf::Pages {
             image.clone()
         } else {
-            engine(true, false)
+            engine(KeySlot::Pdf, false)
         };
         Plan {
             // 关闭时仍需在主进程登记零发送量。
-            embedded: engine(false, true),
+            embedded: engine(self.image_slot(true), true),
             image,
             pdf,
             whole: matches!(self.pdf, Pdf::Mineru | Pdf::Uniparser),
@@ -96,23 +134,28 @@ pub struct Credential {
     pub secret: String,
 }
 
-pub(super) fn credential_account(policy: &Policy, whole: bool) -> Result<String> {
-    let address = policy.endpoint_for(whole)?;
-    let kind = if whole {
-        "pdf"
-    } else {
-        match policy.image {
-            Image::Baidu => "baidu",
-            Image::Vision => "vision",
-            Image::Http => "http",
-            _ => return Err(MISSING),
-        }
-    };
-    Ok(format!(
-        "{}-{}",
-        kind,
-        blake3::hash(address.as_bytes()).to_hex()
-    ))
+impl Service<'_> {
+    pub(crate) fn account(self) -> Result<String> {
+        let kind = match self.slot {
+            KeySlot::Pdf => "pdf",
+            _ => match self.image {
+                Image::Baidu => "baidu",
+                Image::Vision => "vision",
+                Image::Http => "http",
+                _ => return Err(MISSING),
+            },
+        };
+        let prefix = if self.slot == KeySlot::Embedded {
+            "embedded-"
+        } else {
+            ""
+        };
+        let address = parse(self.endpoint.trim())?;
+        Ok(format!(
+            "{prefix}{kind}-{}",
+            blake3::hash(address.as_str().as_bytes()).to_hex()
+        ))
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -134,9 +177,9 @@ pub(super) fn contains(account: &str) -> Result<bool> {
 }
 
 impl Credential {
-    pub(super) fn validate(&self, policy: &Policy, whole: bool) -> Result<()> {
+    pub(super) fn validate(&self, service: Service<'_>) -> Result<()> {
         if self.key.trim().is_empty()
-            || (!whole && policy.image == Image::Baidu && self.secret.trim().is_empty())
+            || (service.image == Image::Baidu && self.secret.trim().is_empty())
             || self.key.contains(['\n', '\r'])
             || self.secret.contains(['\n', '\r'])
         {
@@ -146,11 +189,12 @@ impl Credential {
     }
 }
 
-pub fn set_credential(mut policy: Policy, whole: bool, value: Option<Credential>) -> Result<()> {
+pub fn set_credential(mut policy: Policy, slot: KeySlot, value: Option<Credential>) -> Result<()> {
     policy.normalize()?;
-    let account = credential_account(&policy, whole)?;
+    let service = policy.service(slot).ok_or(MISSING)?;
+    let account = service.account()?;
     let encoded = if let Some(value) = value {
-        value.validate(&policy, whole)?;
+        value.validate(service)?;
         serde_json::to_string(&value).map_err(|_| VAULT)?
     } else {
         String::new()
@@ -159,12 +203,10 @@ pub fn set_credential(mut policy: Policy, whole: bool, value: Option<Credential>
     Ok(())
 }
 
-pub(super) fn credential(policy: &Policy, whole: bool) -> Result<Credential> {
-    match vault(&credential_account(policy, whole)?, None)? {
+pub(super) fn credential(service: Service<'_>) -> Result<Credential> {
+    match vault(&service.account()?, None)? {
         Some(s) => serde_json::from_str(&zeroize::Zeroizing::new(s)).map_err(|_| VAULT),
-        None if !whole && matches!(policy.image, Image::Http | Image::Vision) => {
-            Ok(Credential::default())
-        }
+        None if matches!(service.image, Image::Http | Image::Vision) => Ok(Credential::default()),
         None => Err(MISSING),
     }
 }

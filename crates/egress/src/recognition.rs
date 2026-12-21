@@ -3,8 +3,8 @@
 mod page;
 mod pdf;
 use crate::{
-    Confirmations, Credential, Item, Payload, Policy, Purpose, Response, Result, db, parse, send,
-    service, settings,
+    Confirmations, Credential, Item, Payload, Purpose, Response, Result, db, parse, send, service,
+    settings,
 };
 use reqwest::blocking::{Client, RequestBuilder};
 use serde_json::Value;
@@ -32,8 +32,8 @@ pub struct Picture {
 type Pages = Vec<Vec<OcrLine>>;
 
 trait Transport {
-    fn credentials(&self, policy: &Policy, whole: bool) -> Result<Credential> {
-        service::credential(policy, whole)
+    fn credentials(&self, service: service::Service<'_>) -> Result<Credential> {
+        service::credential(service)
     }
     fn execute(
         &mut self,
@@ -150,7 +150,13 @@ fn run(
     {
         return Err(CHANGED);
     }
-    let endpoint = parse(policy.endpoint_for(whole)?)?;
+    let slot = if whole {
+        crate::api::KeySlot::Pdf
+    } else {
+        policy.image_slot(job.embedded)
+    };
+    let service = policy.service(slot).ok_or(CHANGED)?;
+    let endpoint = parse(service.endpoint)?;
     let purpose = if whole { Purpose::Pdf } else { Purpose::Ocr };
     let name = path
         .file_name()
@@ -204,7 +210,7 @@ fn run(
         &mut items,
         job.embedded,
     )?;
-    let credential = transport.credentials(policy, whole)?;
+    let credential = transport.credentials(service)?;
     let mut session = Session {
         dir,
         snapshot,
@@ -216,7 +222,12 @@ fn run(
     let pages = if whole {
         pdf::process(&mut session, job, policy.pdf, path, &credential.key)?
     } else {
-        vec![page::process(&mut session, policy, &credential, render()?)?]
+        vec![page::process(
+            &mut session,
+            service,
+            &credential,
+            render()?,
+        )?]
     };
     if pages
         .iter()

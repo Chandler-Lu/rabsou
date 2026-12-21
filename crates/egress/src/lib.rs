@@ -50,7 +50,17 @@ pub enum Decision {
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
+pub struct ImageSettings {
+    pub image: Image,
+    pub endpoint: String,
+    pub model: String,
+}
+
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Policy {
+    /// 旧配置沿用独立图片的接口与凭据。
+    pub embedded: Option<ImageSettings>,
     pub endpoint: String,
     pub image: Image,
     pub pdf: Pdf,
@@ -120,6 +130,27 @@ pub fn decide(endpoint: &Url, global: Mode, root: Option<Mode>, trusted: &[Strin
     }
 }
 
+fn normalize_image(image: Image, address: &mut String, model: &mut String) -> Result<()> {
+    *address = address.trim().to_owned();
+    *model = model.trim().to_owned();
+    if image == Image::Vision && model.is_empty() {
+        return Err("请填写视觉模型名称");
+    }
+    if !address.is_empty() || matches!(image, Image::Http | Image::Vision) {
+        let endpoint = parse(address)?;
+        if image == Image::Vision
+            && endpoint
+                .path()
+                .trim_end_matches('/')
+                .ends_with("/embeddings")
+        {
+            return Err("接口地址与模型类型不符");
+        }
+        *address = endpoint.to_string();
+    }
+    Ok(())
+}
+
 impl Policy {
     fn normalize(&mut self) -> Result<bool> {
         for value in &mut self.trusted {
@@ -131,25 +162,12 @@ impl Policy {
         }
         self.trusted.sort();
         self.trusted.dedup();
-        self.endpoint = self.endpoint.trim().to_string();
-        self.model = self.model.trim().to_string();
-        if self.image == Image::Vision && self.model.is_empty() {
-            return Err("请填写视觉模型名称");
+        normalize_image(self.image, &mut self.endpoint, &mut self.model)?;
+        if let Some(config) = &mut self.embedded {
+            normalize_image(config.image, &mut config.endpoint, &mut config.model)?;
         }
         if self.pdf == Pdf::Pages && self.image == Image::Local {
             return Err("请先选择图片识别服务");
-        }
-        if !self.endpoint.is_empty() || matches!(self.image, Image::Http | Image::Vision) {
-            let endpoint = parse(&self.endpoint)?;
-            if self.image == Image::Vision
-                && endpoint
-                    .path()
-                    .trim_end_matches('/')
-                    .ends_with("/embeddings")
-            {
-                return Err("接口地址与模型类型不符");
-            }
-            self.endpoint = endpoint.to_string();
         }
         let mut active = Vec::new();
         for (kind, spec) in [
@@ -160,9 +178,13 @@ impl Policy {
                 active.push(exempt(&url, &self.trusted));
             }
         }
-        for whole in [false, true] {
-            if let Ok(url) = self.endpoint_for(whole) {
-                active.push(exempt(&parse(url)?, &self.trusted));
+        for slot in [
+            api::KeySlot::Image,
+            api::KeySlot::Embedded,
+            api::KeySlot::Pdf,
+        ] {
+            if let Some(service) = self.service(slot) {
+                active.push(exempt(&parse(service.endpoint)?, &self.trusted));
             }
         }
         if active.is_empty() {
@@ -184,7 +206,10 @@ fn settings(snapshot: &Snapshot) -> Result<Settings> {
         .map(serde_json::from_str)
         .transpose()
         .map_err(|_| READ)?
-        .unwrap_or_default();
+        .unwrap_or_else(|| Policy {
+            embedded: Some(ImageSettings::default()),
+            ..Default::default()
+        });
     let bypass = policy.normalize()?;
     let roots = snapshot
         .roots

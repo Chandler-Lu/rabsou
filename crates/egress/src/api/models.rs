@@ -3,40 +3,34 @@
 use super::*;
 use crate::Mode;
 
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum KeySlot {
     Chat,
     Embedding,
     Image,
+    Embedded,
     Pdf,
 }
 
 pub fn credential_saved(slot: KeySlot, policy: Policy) -> Result<bool> {
-    match key_account(slot, policy)? {
+    match key_account(slot, &policy)? {
         Some(account) => service::contains(&account),
         None => Ok(false),
     }
 }
 
 // 与写入和实际请求共用服务、用途、完整地址的计算规则。这里不读取密钥内容。
-pub(crate) fn key_account(slot: KeySlot, mut policy: Policy) -> Result<Option<String>> {
+pub(crate) fn key_account(slot: KeySlot, policy: &Policy) -> Result<Option<String>> {
     let (kind, endpoint) = match slot {
         KeySlot::Chat => (Kind::Chat, &policy.chat.endpoint),
         KeySlot::Embedding => (Kind::Embedding, &policy.embedding.endpoint),
-        KeySlot::Pdf if matches!(policy.pdf, crate::Pdf::Local | crate::Pdf::Pages) => {
-            return Ok(None);
-        }
-        KeySlot::Pdf => return service::credential_account(&policy, true).map(Some),
-        KeySlot::Image if policy.image == Image::Local => return Ok(None),
-        KeySlot::Image => {
-            if matches!(policy.image, Image::Http | Image::Vision) {
-                if policy.endpoint.trim().is_empty() {
-                    return Ok(None);
-                }
-                policy.endpoint = parse(policy.endpoint.trim())?.to_string();
-            }
-            return service::credential_account(&policy, false).map(Some);
+        KeySlot::Pdf | KeySlot::Image | KeySlot::Embedded => {
+            return policy
+                .service(slot)
+                .filter(|s| !s.endpoint.trim().is_empty())
+                .map(|s| s.account())
+                .transpose();
         }
     };
     if endpoint.trim().is_empty() {
@@ -67,10 +61,18 @@ fn list_with(dir: &Path, request: ModelRequest, transport: &dyn Transport) -> Re
     } = request;
     let snapshot = db::load(dir).map_err(|_| crate::READ)?;
     let mut policy = settings(&snapshot)?.policy;
-    let url = if kind == Kind::Vision {
+    let url = if let Some(slot) = kind.vision_slot() {
         let url = parse(endpoint.trim())?;
-        policy.image = Image::Vision;
-        policy.endpoint = url.to_string();
+        if slot == KeySlot::Embedded {
+            policy.embedded = Some(crate::ImageSettings {
+                image: Image::Vision,
+                endpoint: url.to_string(),
+                model: String::new(),
+            });
+        } else {
+            policy.image = Image::Vision;
+            policy.endpoint = url.to_string();
+        }
         url
     } else {
         api_url(&endpoint, kind)?
@@ -178,16 +180,15 @@ mod tests {
             KeySlot::Chat,
             KeySlot::Embedding,
             KeySlot::Image,
+            KeySlot::Embedded,
             KeySlot::Pdf,
         ] {
-            assert!(key_account(slot, policy.clone()).unwrap().is_none());
+            assert!(key_account(slot, &policy).unwrap().is_none());
         }
         policy.chat.endpoint = "https://EXAMPLE.test/v1/".into();
         policy.embedding.endpoint = policy.chat.endpoint.clone();
-        let chat = key_account(KeySlot::Chat, policy.clone()).unwrap().unwrap();
-        let embedding = key_account(KeySlot::Embedding, policy.clone())
-            .unwrap()
-            .unwrap();
+        let chat = key_account(KeySlot::Chat, &policy).unwrap().unwrap();
+        let embedding = key_account(KeySlot::Embedding, &policy).unwrap().unwrap();
         assert_eq!(
             chat,
             account(
@@ -206,22 +207,23 @@ mod tests {
         policy.endpoint = policy.chat.endpoint.clone();
         policy.image = Image::Vision;
         policy.pdf = crate::Pdf::Mineru;
-        let other = key_account(KeySlot::Chat, policy.clone()).unwrap().unwrap();
+        let other = key_account(KeySlot::Chat, &policy).unwrap().unwrap();
         assert_ne!(other, chat);
-        let vision = key_account(KeySlot::Image, policy.clone())
-            .unwrap()
-            .unwrap();
-        assert_eq!(vision, service::credential_account(&policy, false).unwrap());
+        let vision = key_account(KeySlot::Image, &policy).unwrap().unwrap();
+        assert_eq!(
+            vision,
+            policy.service(KeySlot::Image).unwrap().account().unwrap()
+        );
         assert_ne!(vision, other);
-        let pdf = key_account(KeySlot::Pdf, policy.clone()).unwrap().unwrap();
-        assert_eq!(pdf, service::credential_account(&policy, true).unwrap());
+        let pdf = key_account(KeySlot::Pdf, &policy).unwrap().unwrap();
+        assert_eq!(
+            pdf,
+            policy.service(KeySlot::Pdf).unwrap().account().unwrap()
+        );
         policy.image = Image::Baidu;
         policy.pdf = crate::Pdf::Uniparser;
-        assert_ne!(
-            Some(vision),
-            key_account(KeySlot::Image, policy.clone()).unwrap()
-        );
-        assert_ne!(Some(pdf), key_account(KeySlot::Pdf, policy).unwrap());
+        assert_ne!(Some(vision), key_account(KeySlot::Image, &policy).unwrap());
+        assert_ne!(Some(pdf), key_account(KeySlot::Pdf, &policy).unwrap());
     }
 
     struct Mock {
@@ -236,9 +238,10 @@ mod tests {
         fn key(&self, kind: Kind, url: &Url, policy: &Policy) -> Result<String> {
             assert!(self.saved);
             assert_eq!(url.path(), self.expected);
-            if kind == Kind::Vision {
-                assert_eq!(policy.endpoint, url.as_str());
-                assert!(policy.image == Image::Vision);
+            if let Some(slot) = kind.vision_slot() {
+                let service = policy.service(slot).unwrap();
+                assert_eq!(service.endpoint, url.as_str());
+                assert!(service.image == Image::Vision);
             }
             Ok(self.token.clone())
         }
@@ -273,6 +276,7 @@ mod tests {
             (Kind::Chat, "/responses", true, "/relay/v1/responses"),
             (Kind::Embedding, "/", true, "/relay/v1/embeddings"),
             (Kind::Vision, "/responses", true, "/relay/v1/responses"),
+            (Kind::Embedded, "/responses", true, "/relay/v1/responses"),
         ] {
             let req = ModelRequest {
                 kind,
@@ -291,7 +295,7 @@ mod tests {
             assert_eq!(fake.calls.get(), 1);
         }
         let logs = db::list(p, None).unwrap();
-        assert_eq!(logs.len(), 5);
+        assert_eq!(logs.len(), 6);
         assert!(
             logs.iter()
                 .all(|row| row.ok && row.chars == 0 && row.mode == "manual")

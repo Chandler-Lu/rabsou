@@ -85,3 +85,37 @@ fn absent_endpoint_disables_sending_and_reused_root_ids_cannot_change_policy() {
     assert!(fresh.policy.endpoint.is_empty());
     assert_eq!(fresh.roots[0].mode, None);
 }
+
+#[test]
+fn persisted_image_policies_survive_loading_and_saving_other_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    store::create(path, []).unwrap();
+    // 直接写入各版已保存的 JSON，覆盖字段缺失、跟随独立图片和独立配置。
+    for (extra, independent) in [
+        ("", false),
+        (r#","embedded":null"#, false),
+        (
+            r#","embedded":{"image":"local","endpoint":"","model":""}"#,
+            true,
+        ),
+    ] {
+        let json = format!(
+            r#"{{"global":"manual","image":"http","endpoint":"https://ocr.example.test/image"{extra}}}"#
+        );
+        db::save(path, &json, &[]).unwrap();
+        let mut edit = load(path).unwrap();
+        assert_eq!(
+            db::load(path).unwrap().config.as_deref(),
+            Some(json.as_str())
+        );
+        assert_eq!(edit.policy.global, Manual);
+        assert_eq!(edit.policy.embedded.is_some(), independent);
+        edit.policy.global = Off;
+        let saved = save(path, edit).unwrap();
+        assert_eq!(saved.policy.global, Off);
+        assert_eq!(saved.policy.endpoint, "https://ocr.example.test/image");
+        assert_eq!(saved.policy.embedded.is_some(), independent);
+        assert_eq!(saved.policy.plan().embedded.is_none(), independent);
+    }
+}

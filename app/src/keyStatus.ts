@@ -6,9 +6,9 @@ type State = 'saved' | 'empty' | 'checking' | 'unknown'
 
 // 同一窗口内仅在接口变化时重查状态。更换地址、关闭或保存后丢弃迟到的回复。
 export function useKeyStatus(addressOf: (slot: KeySlot) => string, policy: () => Privacy['policy']) {
-  const states = reactive<Record<KeySlot, State>>({ chat: 'empty', embedding: 'empty', image: 'empty', pdf: 'empty' })
-  const versions = { chat: 0, embedding: 0, image: 0, pdf: 0 }
-  for (const slot of ['chat', 'embedding', 'image', 'pdf'] as const) {
+  const states = reactive<Record<KeySlot, State>>({ chat: 'empty', embedding: 'empty', image: 'empty', embedded: 'empty', pdf: 'empty' })
+  const versions = { chat: 0, embedding: 0, image: 0, embedded: 0, pdf: 0 }
+  for (const slot of ['chat', 'embedding', 'image', 'embedded', 'pdf'] as const) {
     watch(() => addressOf(slot), (address, _, cleanup) => {
       const current = ++versions[slot]
       states[slot] = address ? 'checking' : 'empty'

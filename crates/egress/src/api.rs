@@ -23,14 +23,23 @@ pub enum Kind {
     Chat,
     Embedding,
     Vision,
+    Embedded,
 }
 
 impl Kind {
+    fn vision_slot(self) -> Option<KeySlot> {
+        match self {
+            Self::Vision => Some(KeySlot::Image),
+            Self::Embedded => Some(KeySlot::Embedded),
+            _ => None,
+        }
+    }
+
     fn purpose(self) -> Purpose {
         match self {
             Self::Chat => Purpose::Chat,
             Self::Embedding => Purpose::Embedding,
-            Self::Vision => Purpose::Ocr,
+            Self::Vision | Self::Embedded => Purpose::Ocr,
         }
     }
 }
@@ -90,7 +99,7 @@ fn account(kind: Kind, url: &Url) -> String {
 }
 
 pub fn set_key(kind: Kind, mut spec: Spec, key: Option<String>) -> Result<()> {
-    if kind == Kind::Vision {
+    if kind.vision_slot().is_some() {
         return Err("请从视觉识别设置管理密钥");
     }
     let url = spec.normalize(kind)?.ok_or(INVALID)?;
@@ -108,10 +117,18 @@ pub fn set_key(kind: Kind, mut spec: Spec, key: Option<String>) -> Result<()> {
 
 fn config(policy: &Policy, kind: Kind) -> Result<(Url, &str)> {
     let (url, model) = match kind {
-        Kind::Chat => (&policy.chat.endpoint, &policy.chat.model),
-        Kind::Embedding => (&policy.embedding.endpoint, &policy.embedding.model),
-        Kind::Vision if policy.image == Image::Vision => (&policy.endpoint, &policy.model),
-        Kind::Vision => return Err("请先选择视觉大模型"),
+        Kind::Chat => (policy.chat.endpoint.as_str(), policy.chat.model.as_str()),
+        Kind::Embedding => (
+            policy.embedding.endpoint.as_str(),
+            policy.embedding.model.as_str(),
+        ),
+        Kind::Vision | Kind::Embedded => {
+            let service = policy
+                .service(kind.vision_slot().ok_or(INVALID)?)
+                .filter(|s| s.image == Image::Vision)
+                .ok_or("请先选择视觉大模型")?;
+            (service.endpoint, service.model)
+        }
     };
     if url.is_empty() || model.is_empty() {
         return Err(INVALID);
@@ -121,8 +138,8 @@ fn config(policy: &Policy, kind: Kind) -> Result<(Url, &str)> {
 
 trait Transport {
     fn key(&self, kind: Kind, url: &Url, policy: &Policy) -> Result<String> {
-        if kind == Kind::Vision {
-            return Ok(service::credential(policy, false)?.key);
+        if let Some(slot) = kind.vision_slot() {
+            return Ok(service::credential(policy.service(slot).ok_or(INVALID)?)?.key);
         }
         Ok(service::vault(&account(kind, url), None)?.unwrap_or_default())
     }
@@ -301,7 +318,7 @@ fn call(
     } else {
         kind.purpose()
     };
-    let vision = kind == Kind::Vision;
+    let vision = kind.vision_slot().is_some();
     // 用户已点击“保存并测试”。只有固定测试短句和合成图片无需再次确认。
     if manual
         && !matches!(task, Task::Probe(_))
@@ -323,7 +340,7 @@ fn call(
     let protocol = Protocol::from_url(&url);
     let body = match kind {
         Kind::Embedding => json!({"model":model,"input":[question],"encoding_format":"float"}),
-        Kind::Chat | Kind::Vision => match task {
+        Kind::Chat | Kind::Vision | Kind::Embedded => match task {
             Task::Rewrite(system, _) => protocol.grounded(model, system, question),
             _ => protocol.request(model, None, question, vision.then_some(PIXEL)),
         },

@@ -221,10 +221,11 @@ export const settingsText = {
 
 export const privacyText = {
   title: 'Data sharing', logs: 'Sharing history', close: 'Close', settings: 'Back to settings',
-  image: 'Image OCR', pdf: 'PDF processing', vision: 'Base URL or full vision endpoint URL',
+  embedded: 'Office images', followImage: 'Use image file settings', embeddedHint: 'Enable text search in embedded Office images for each folder under Manage projects.',
+  image: 'Image files', pdf: 'PDF processing', vision: 'Base URL or full vision endpoint URL',
   images: { local: 'On-device OCR', baidu: 'Baidu General OCR', http: 'Custom HTTP', vision: 'Vision model' },
   pdfs: { local: 'Process locally', pages: 'Use image OCR for scanned pages', mineru: 'MinerU', uniparser: 'UniParser' },
-  baidu: 'Only images are sent. Baidu Standard locates matches at page level.', page: 'Text is extracted locally first. Only pages that need OCR are sent.',
+  baidu: 'Only images are sent. Baidu Standard locates matches at page level.', page: 'Scanned pages use the image file settings. Text is extracted locally first. Only pages that need OCR are sent.',
   entire: 'The entire PDF will be uploaded, including pages with text. The provider may charge per page.', whole: (n: number) => 'Entire PDF · ' + count(n, 'page'),
   mineru: 'MinerU receives the file through a temporary Alibaba Cloud URL. RabSou downloads the processed archive from the results URL.',
   uni: 'UniParser may charge for successfully processed files.',
