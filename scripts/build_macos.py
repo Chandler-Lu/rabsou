@@ -56,6 +56,25 @@ def sign_bundle(package, identity):
     print("已验证临时签名" if identity == "-" else "已验证应用、MCP 程序及两份动态库的指定证书签名")
 
 
+def verify_deployment_target(path, minimum):
+    """核对 arm64 的实际部署目标，防止旧构建缓存或预编译库抬高系统要求。"""
+    def version(value):
+        parts = tuple(map(int, value.split(".")))
+        return parts + (0,) * (3 - len(parts))
+
+    run("lipo", "-verify_arch", "arm64", path)
+    output = subprocess.check_output(
+        ["xcrun", "vtool", "-arch", "arm64", "-show-build", path], text=True
+    )
+    match = re.search(r"platform\s+MACOS\s+minos\s+([\d.]+)", output)
+    if not match:
+        raise ValueError(f"无法确认 {path.name} 的 arm64 macOS 最低版本")
+    required = match.group(1)
+    if version(required) > version(minimum):
+        raise ValueError(f"{path.name} 要求 macOS {required}，高于发布目标 {minimum}")
+    print(f"{path.name} 最低 macOS {required}")
+
+
 def compact_library(source, resources):
     def exports(path):
         return sorted(subprocess.check_output(["nm", "-gUj", path]).splitlines())
@@ -81,11 +100,12 @@ def main():
     ort = runtime / "lib/libonnxruntime.dylib"
     if not ort.is_file() or (runtime / "VERSION_NUMBER").read_text().strip() != "1.31.0":
         parser.error("请提供 ONNX Runtime 1.31.0")
-    run("lipo", "-verify_arch", "arm64", ort)
     library = args.pdfium.resolve()
     licenses = args.licenses.resolve()
     if library.name != "libpdfium.dylib" or not library.is_file() or not licenses.is_dir():
         parser.error("缺少 PDFium 动态库或许可目录")
+    if not any(item.is_file() and item.stat().st_size for item in licenses.rglob("*")):
+        parser.error("PDFium 许可目录中没有有效文件")
 
     os.chdir(Path(__file__).resolve().parents[1])
     config = json.loads(Path("app/src-tauri/tauri.conf.json").read_text())
@@ -94,12 +114,16 @@ def main():
     target = "aarch64-apple-darwin"
     prepare_build(target)
     os.environ["MACOSX_DEPLOYMENT_TARGET"] = minimum
-    run("lipo", "-verify_arch", "arm64", library)
+    for item in (library, ort):
+        verify_deployment_target(item, minimum)
     run("npm", "run", "build", cwd="app")
     run("cargo", "build", "--release", "--locked", "--workspace", "--target", target,
         "--features", "tauri/custom-protocol")
 
     source = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / target / "release"
+    binary = config["mainBinaryName"]
+    for name in (binary, "rabsou-mcp", "rabsou-cli"):
+        verify_deployment_target(source / name, minimum)
     release = Path("target/release")
     output = BUNDLE / "macos"
     output.mkdir(exist_ok=True, parents=True)
@@ -108,7 +132,6 @@ def main():
         package = Path(stage) / destination.name
         contents = package / "Contents"
         resources = contents / "Resources"
-        binary = config["mainBinaryName"]
         (contents / "MacOS").mkdir(parents=True)
         resources.mkdir()
         shutil.copy(source / binary, contents / "MacOS" / binary)

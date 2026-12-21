@@ -8,6 +8,15 @@
 
 ![搜索“高温 电解液”并筛选 PDF，左栏显示结果分布，中栏列出 6 份文件，右栏在报告原页高亮两个关键词](assets/screenshots/search-pdf.png)
 
+## 系统版本与运行库
+
+| 系统 | 版本与处理器 | 运行库 |
+| --- | --- | --- |
+| macOS | macOS 15.0 Sequoia 及以上，限 Apple 芯片（arm64） | 界面使用系统自带的 WebKit，无需另装运行库 |
+| Windows | Windows 11，x64（Intel 或 AMD） | 界面需要 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)，Windows 11 通常已预装。本地 OCR 还需要 [Microsoft Visual C++ v14 运行库（x64）](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist) |
+
+两个平台的发行包均包含 PDFium 和 ONNX Runtime。Windows 版请完整解压，再运行文件夹里的 `rabsou.exe`。首次使用本地 OCR 时，兔搜会另行下载识别模型。
+
 ## 第一次搜索
 
 1. **新建项目**。首次启动时点击「新建项目」，给它起个名字。之后点击搜索框右下方的项目名，用 ↑ 和 ↓ 选择项目，按 Enter 切换，按 Esc 收起菜单。选择「管理项目」可编辑项目和文件夹。

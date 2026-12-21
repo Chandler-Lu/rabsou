@@ -8,6 +8,15 @@ Suppose you remember reading a report about electrolytes at high temperatures bu
 
 ![Search results for temperature electrolyte filtered to PDFs. The left panel shows a breakdown, the middle lists six files, and the right highlights both terms on the original page.](assets/screenshots/en/search-pdf.png)
 
+## System requirements and runtimes
+
+| System | Version and processor | Runtimes |
+| --- | --- | --- |
+| macOS | macOS 15.0 Sequoia or later, Apple silicon (arm64) only | The interface uses the built-in WebKit framework. No additional runtime is required. |
+| Windows | Windows 11, x64 (Intel or AMD) | The interface requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section), usually preinstalled on Windows 11. Local OCR also requires the [Microsoft Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). |
+
+Both packages include PDFium and ONNX Runtime. On Windows, extract the entire archive and run `rabsou.exe` from the extracted folder. RabSou downloads the recognition models separately the first time you use local OCR.
+
 ## Your first search
 
 1. **Create a project.** On first launch, click **New project** and give it a name. To switch projects later, click the project name below the search box on the right. Use ↑ and ↓ to select a project, Enter to switch, or Esc to close the menu. Choose **Manage projects** to edit projects and folders.

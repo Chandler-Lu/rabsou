@@ -8,6 +8,15 @@ RabSou は macOS と Windows で使えるローカル全文検索アプリです
 
 ![「高温 電解液」の検索結果を PDF に絞り込んだ画面。左に結果の内訳、中央に 6 件のファイル、右に両方の検索語を強調表示した報告書のページが並びます。](assets/screenshots/ja/search-pdf.png)
 
+## 動作環境とランタイム
+
+| OS | バージョンとプロセッサ | 必要なランタイム |
+| --- | --- | --- |
+| macOS | macOS 15.0 Sequoia 以降、Apple シリコン（arm64）搭載機のみ | 画面表示には macOS 標準の WebKit を使います。ランタイムの追加インストールは不要です。 |
+| Windows | Windows 11、x64（Intel または AMD） | 画面表示には [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section) が必要です。通常は Windows 11 にプリインストールされています。ローカル OCR には [Microsoft Visual C++ v14 再頒布可能パッケージ（x64）](https://learn.microsoft.com/ja-jp/cpp/windows/latest-supported-vc-redist) も必要です。 |
+
+どちらの配布パッケージにも PDFium と ONNX Runtime が含まれています。Windows では、アーカイブ全体を展開し、展開先のフォルダーから `rabsou.exe` を起動してください。ローカル OCR を初めて使うときに、RabSou が認識モデルを別途ダウンロードします。
+
 ## はじめての検索
 
 1. **プロジェクトを作成する**　初回起動時に「新規プロジェクト」をクリックし、名前を付けます。プロジェクトを切り替えるには、検索欄の右下にあるプロジェクト名をクリックします。↑ と ↓ で選び、Enter で切り替えます。Esc でメニューを閉じます。「プロジェクトを管理」からプロジェクトやフォルダーを編集できます。
