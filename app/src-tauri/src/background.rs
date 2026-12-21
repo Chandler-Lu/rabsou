@@ -3,6 +3,8 @@ use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
     hotkey::{HotKey, Modifiers},
 };
+#[cfg(target_os = "macos")]
+use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy as Policy};
 use serde::{Deserialize, Serialize};
 use std::{
     cell::RefCell,
@@ -289,12 +291,46 @@ fn tray(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
+fn apply_dock_policy(
+    hidden: bool,
+    current: Policy,
+    set: impl FnOnce(Policy) -> bool,
+) -> Result<(), &'static str> {
+    let (target, error) = if hidden {
+        (Policy::Accessory, "无法隐藏 Dock 图标")
+    } else {
+        (Policy::Regular, "无法恢复 Dock 图标")
+    };
+    if current == target || set(target) {
+        Ok(())
+    } else {
+        Err(error)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn sync_dock(hidden: bool) -> Result<(), &'static str> {
+    // tao 0.38 会跳过显示后一秒内的隐藏请求。直接核对并更新 AppKit 的实际策略。
+    let main = objc2::MainThreadMarker::new().ok_or("无法更新菜单栏或托盘图标")?;
+    let app = NSApplication::sharedApplication(main);
+    apply_dock_policy(hidden, app.activationPolicy(), |policy| {
+        app.setActivationPolicy(policy)
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn sync_saved_dock(app: &AppHandle) {
+    let state = app.state::<Mutex<Background>>();
+    let hidden = state.lock().unwrap().settings.hide_dock;
+    let _ = sync_dock(hidden);
+}
+
 fn apply_icons(app: &AppHandle, old: &Settings, new: &Settings) -> Result<(), &'static str> {
     // 隐藏 Dock 前确保菜单栏可用，反向切换时先恢复 Dock。
     #[cfg(target_os = "macos")]
     if old.hide_dock && !new.hide_dock {
-        app.set_dock_visibility(true)
-            .map_err(|_| "无法恢复 Dock 图标")?;
+        sync_dock(false)?;
     }
     let changed = old.locale() != new.locale();
     if changed && let Some(window) = app.get_webview_window("main") {
@@ -306,9 +342,8 @@ fn apply_icons(app: &AppHandle, old: &Settings, new: &Settings) -> Result<(), &'
         tray(app, new).map_err(|_| "无法更新菜单栏或托盘图标")?;
     }
     #[cfg(target_os = "macos")]
-    if !old.hide_dock && new.hide_dock {
-        app.set_dock_visibility(false)
-            .map_err(|_| "无法隐藏 Dock 图标")?;
+    if new.hide_dock {
+        sync_dock(true)?;
     }
     Ok(())
 }
@@ -317,7 +352,10 @@ pub(super) fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         *app.state::<super::Desktop>().wake.lock().unwrap() = Some(std::time::Instant::now());
         #[cfg(target_os = "macos")]
-        let _ = app.show();
+        {
+            sync_saved_dock(app);
+            let _ = app.show();
+        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
@@ -415,14 +453,12 @@ pub(super) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         }
     }
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-        let background = window
-            .state::<Mutex<Background>>()
-            .lock()
-            .unwrap()
-            .settings
-            .background;
+        let state = window.state::<Mutex<Background>>();
+        let background = state.lock().unwrap().settings.background;
         if background && window.hide().is_ok() {
             api.prevent_close();
+            #[cfg(target_os = "macos")]
+            sync_saved_dock(window.app_handle());
             if let Ok(session) = window.state::<super::Desktop>().display_session() {
                 std::thread::spawn(move || session.release_pages());
             }
@@ -674,6 +710,38 @@ mod tests {
         assert!(next.system_proxy && hidden.system_proxy);
         assert_eq!(hidden.tray_visible(), cfg!(target_os = "macos"));
         assert!(!Settings::default().tray_visible());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn dock_follows_preferences_after_rapid_changes_and_external_reset() {
+        let mut current = Policy::Accessory;
+        for hidden in [false, true] {
+            apply_dock_policy(hidden, current, |target| {
+                current = target;
+                true
+            })
+            .unwrap();
+            assert_eq!(
+                current,
+                if hidden {
+                    Policy::Accessory
+                } else {
+                    Policy::Regular
+                }
+            );
+        }
+        apply_dock_policy(true, current, |_| panic!("重复切换策略")).unwrap();
+        // 保存的偏好仍为隐藏，系统策略已恢复为普通应用。
+        apply_dock_policy(true, Policy::Regular, |target| target == Policy::Accessory).unwrap();
+        assert_eq!(
+            apply_dock_policy(true, Policy::Regular, |_| false),
+            Err("无法隐藏 Dock 图标")
+        );
+        assert_eq!(
+            apply_dock_policy(false, Policy::Accessory, |_| false),
+            Err("无法恢复 Dock 图标")
+        );
     }
 
     #[cfg(target_os = "macos")]
