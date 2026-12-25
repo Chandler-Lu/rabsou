@@ -39,6 +39,8 @@ mod tests {
             "https://api.example.test/v1/models",
             "http://192.168.1.2/ocr",
             crate::service::BAIDU,
+            crate::service::TENCENT,
+            crate::service::DEEPSEEK,
             crate::service::MINERU,
             crate::service::UNI,
             "https://mineru.oss-cn-shanghai.aliyuncs.com/upload",

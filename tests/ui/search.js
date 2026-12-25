@@ -971,6 +971,77 @@ window.checkProviders = async () => {
   } finally { core.invoke = original }
 }
 
+window.checkCloudOcr = async () => {
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const set = async (s, value) => {
+    const field = el(s)
+    field.value = value
+    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await nextFrame()
+  }
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const before = structuredClone(privacy)
+  const tokens = { image: crypto.randomUUID(), embedded: crypto.randomUUID(), pdf: crypto.randomUUID(), secret: crypto.randomUUID() }
+  const saved = []
+  core.invoke = async (command, args) => {
+    if (command === 'set_credential') {
+      const { slot, value } = args
+      if (value?.key !== tokens[slot] || value.secret !== (slot === 'embedded' ? tokens.secret : '')) throw Error('服务凭据串用')
+      saved.push(slot)
+      return
+    }
+    if (command === 'credential_saved') return saved.includes(args.slot)
+    if (command === 'set_egress' && Object.values(tokens).some(token => JSON.stringify(args).includes(token))) throw Error('密钥写入普通设置')
+    return original(command, args)
+  }
+  try {
+    await click('footer .local')
+    for (const slot of ['image', 'embedded']) {
+      const select = el('#' + slot + '-service')
+      if (select.querySelector('[value=tencent]').label !== '腾讯通用文字识别'
+        || select.querySelector('[value=deepseek]').label !== 'DeepSeek 文字识别') throw Error('识别服务名称错误')
+    }
+    await set('#image-service', 'tencent')
+    await set('#image-key', tokens.embedded)
+    await set('#image-secret', tokens.secret)
+    await click('.modes [value=auto]')
+    await set('#image-service', 'deepseek')
+    if (el('#image-key').value || el('#image-secret') || el('#ocr-address') || !el('.modes [value=manual]').checked) throw Error('切换服务未清空凭据或重置规则')
+    await set('#image-key', tokens.image)
+    await set('#pdf-service', 'pages')
+    if (el('#pdf-key') || !el('.providers').innerText.includes('仅发送需要识别的页面')) throw Error('扫描页未沿用图片配置')
+    await set('#embedded-service', 'tencent')
+    if (!el('#embedded-key').parentElement.innerText.includes('SecretId')
+      || !el('#embedded-secret').parentElement.innerText.includes('SecretKey')) throw Error('腾讯凭据说明错误')
+    await set('#embedded-key', tokens.embedded)
+    await click('.privacy .primary')
+    if (saved.length || !el('.privacy [role=alert]')?.textContent.includes('请填写完整的密钥')) throw Error('缺少密钥仍写入设置')
+    await set('#embedded-secret', tokens.secret)
+    await set('#pdf-service', 'deepseek')
+    if (el('#pdf-key').value || !el('.providers .caution').innerText.includes('整份 PDF')) throw Error('整份 PDF 缺少单独确认')
+    await set('#pdf-key', tokens.pdf)
+    checkInsets('.privacy')
+    await click('.privacy .primary')
+    if (String(saved) !== 'image,embedded,pdf' || privacy.policy.image !== 'deepseek'
+      || privacy.policy.embedded?.image !== 'tencent' || privacy.policy.pdf !== 'deepseek') throw Error('保存识别服务失败')
+    await click('footer .local')
+    await new Promise(resolve => setTimeout(resolve, 250))
+    const inputs = [...document.querySelectorAll('.providers input[type=password]')]
+    if (inputs.length !== 4 || inputs.some(input => input.value || !input.placeholder.includes('已保存'))) throw Error('重开时密钥状态错误')
+    await click('.privacy .actions button')
+    pushNotice({ requestId: 23, endpoint: 'https://api.deepseek.com/v1/tools/ocr', purpose: 'pdf',
+      files: [{ name: '合成.pdf', pages: [8], text: null }] })
+    await nextFrame()
+    const notice = el('.consent').innerText
+    if (!notice.includes('整份 PDF · 8 页') || !notice.includes('DeepSeek') || notice.includes('UniParser')) throw Error('外发确认的服务商或页数错误')
+    await click('.consent .actions button')
+    if (String(decisions.at(-1)) !== '23,false') throw Error('拒绝整份上传失败')
+    return { saved, isolated: true, rejected: true }
+  } finally { core.invoke = original; privacy = before }
+}
+
 window.checkDepth = async () => {
   const core = window.__TAURI__.core
   const invoke = core.invoke

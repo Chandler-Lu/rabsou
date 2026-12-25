@@ -85,7 +85,10 @@ A temporary search keeps up to 20,000 of the most recently modified files and up
 
 **Images embedded in Office files.** This option is off by default. In **Manage projects**, open a folder and select **Search text in embedded images** to include text from images in Word, Excel, and PowerPoint files. More images usually mean a longer first indexing pass. If you turn the option off, the next index update removes the image text and keeps the document text.
 
-In **Settings → Model settings → Images & PDFs**, choose **On-device OCR**, **Baidu General OCR**, **Custom HTTP**, or **Vision model** separately for **Image files** (such as PNG and JPEG) and **Office images**. Each can have its own endpoint, model, and key. Choose **Use image file settings** to share all three. For PDFs, **Use image OCR for scanned pages** uses the image file settings.
+In **Settings → Model settings → Images & PDFs**, choose **On-device OCR**, **Baidu General OCR**, **Tencent General OCR**, **DeepSeek OCR**, **Custom HTTP**, or **Vision model** separately for **Image files** and **Office images**. Choose **Use image file settings** to share the configuration. **Use image OCR for scanned pages** also uses the image file settings.
+
+- [Tencent General OCR](https://cloud.tencent.com/document/product/866/34937) uses the high-accuracy service. Enter your Tencent Cloud `SecretId` and `SecretKey`.
+- [DeepSeek OCR](https://api-docs.deepseek.com/api/ocr/) requires an API key. You can save separate keys for image files, Office images, and entire PDFs. DeepSeek accepts [up to 100 MiB and 1,000 pages per PDF](https://api-docs.deepseek.com/guides/ocr/).
 
 **Local OCR** works with image files, scans, and embedded Office images. On first use, RabSou automatically downloads missing model files from GitHub. In **Settings → Local OCR**, choose **High accuracy** or **Lightweight**. Once the model is ready, OCR works offline. Choose **Don’t ask again** to hide the initial OCR prompt for all projects on this device. You can still start OCR from **Not indexed** or **Partial** in the status bar.
 
@@ -137,7 +140,7 @@ Cite the source using `projects`, `relative`, and `location`. Use `rootId` to di
 ## Data and privacy
 
 - **Data sharing** has three settings — **Off**, **Ask every time**, and **Send automatically**. RabSou applies the stricter of the global and folder rules.
-- **External OCR** supports Baidu General OCR, a custom HTTP endpoint, or a vision model. You can limit PDF OCR to scanned pages. Selecting [MinerU](https://github.com/opendatalab/MinerU) or [UniParser](https://uniparser.dp.tech/) for PDF processing uploads the entire file, including pages that already have text.
+- **External OCR** asks before sending by default. You can limit PDF OCR to scanned pages. Selecting DeepSeek OCR, [MinerU](https://github.com/opendatalab/MinerU), or [UniParser](https://uniparser.dp.tech/) for PDF processing uploads the entire file, including pages that already have text.
 - **Office images** are processed only in folders where embedded image search is on. With an external service, **Send automatically** sends images as needed. **Ask every time** shows the source document and waits for confirmation. **Off** logs the blocked request. RabSou reuses OCR results for the same image and engine.
 - **Use system proxy** is off by default. Once you enable it and save, API requests, uploads, result retrieval, model downloads, and update checks use the system proxy. Connections to the local machine are always direct.
 - **Search history** is on by default and stores the last 100 searches locally. RabSou records a search if you stay on the results for 3 seconds after it completes, inspect a result, export, save the search, or search within the results. Turn off history in **Settings → Search** or clear it in **Manage searches**. Saved searches are managed separately.

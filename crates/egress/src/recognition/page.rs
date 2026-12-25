@@ -6,6 +6,18 @@ use url::form_urlencoded::Serializer;
 
 const FORM: &str = "application/x-www-form-urlencoded";
 
+impl Image {
+    pub fn png_limit(self) -> Option<usize> {
+        match self {
+            // 百度需为 Base64 和表单转义留出空间。
+            Self::Baidu => Some(5 * 1024 * 1024 - 1),
+            Self::Tencent => Some(tencent::MAX_PNG),
+            Self::Deepseek => Some(deepseek::MAX_FILE),
+            _ => None,
+        }
+    }
+}
+
 fn baidu(s: &mut Session<'_>, key: &Credential, img: Picture) -> Result<Vec<OcrLine>> {
     if img.width.min(img.height) < 15
         || img.width.max(img.height) > 4096
@@ -74,8 +86,15 @@ pub(super) fn process(
     if img.width == 0 || img.height == 0 || img.png.is_empty() {
         return Err(BAD);
     }
-    if provider.image == Image::Baidu {
-        return baidu(s, key, img);
+    match provider.image {
+        Image::Baidu => return baidu(s, key, img),
+        Image::Tencent => return tencent::recognize(s, key, img),
+        Image::Deepseek => {
+            return deepseek::recognize(s, &key.key, img.png, None)?
+                .pop()
+                .ok_or(BAD);
+        }
+        _ => {}
     }
     let mut request = s.client.post(provider.endpoint);
     if !key.key.is_empty() {

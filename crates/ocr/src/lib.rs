@@ -207,8 +207,8 @@ fn merge_preserves_page_order_notes_and_ocr_boxes() {
     );
 }
 
-/// 渲染进程输出的白底 WebP 转成识别用 PNG。百度需为 Base64 和表单转义留出空间。
-pub fn page_png(webp: &[u8], baidu: bool) -> models::Result<(Vec<u8>, u32, u32)> {
+/// 将渲染后的白底 WebP 转成 PNG，按接口给出的字节上限等比缩放。
+pub fn page_png(webp: &[u8], max_bytes: Option<usize>) -> models::Result<(Vec<u8>, u32, u32)> {
     use image::{ImageFormat, imageops::FilterType};
     let mut image = image::load_from_memory_with_format(webp, ImageFormat::WebP)
         .map_err(|_| "无法读取识别图像")?
@@ -219,9 +219,32 @@ pub fn page_png(webp: &[u8], baidu: bool) -> models::Result<(Vec<u8>, u32, u32)>
             .write_to(&mut bytes, ImageFormat::Png)
             .map_err(|_| "无法转换识别图像")?;
         let (w, h) = image.dimensions();
-        if !baidu || bytes.position() < 5 * 1024 * 1024 || w.min(h) <= 20 {
+        if max_bytes.is_none_or(|limit| bytes.get_ref().len() <= limit) {
             return Ok((bytes.into_inner(), w, h));
+        }
+        if w.min(h) <= 20 {
+            return Err("文件超过识别服务限制");
         }
         image = image::imageops::resize(&image, w * 3 / 4, h * 3 / 4, FilterType::Triangle);
     }
+}
+
+#[test]
+fn encoded_page_respects_the_byte_limit_and_reports_the_actual_pixel_size() {
+    use image::{ImageFormat, Rgb, RgbImage};
+    let source = RgbImage::from_fn(192, 128, |x, y| Rgb([x as u8, y as u8, (x * y) as u8]));
+    let mut webp = std::io::Cursor::new(Vec::new());
+    source.write_to(&mut webp, ImageFormat::WebP).unwrap();
+    let (full, w, h) = page_png(webp.get_ref(), None).unwrap();
+    assert_eq!((w, h), (192, 128));
+    assert_eq!(page_png(webp.get_ref(), Some(full.len())).unwrap().0, full);
+    let limit = full.len() - 1;
+    let (small, w, h) = page_png(webp.get_ref(), Some(limit)).unwrap();
+    let image = image::load_from_memory(&small).unwrap();
+    assert!(small.len() <= limit && w < 192 && h < 128);
+    assert_eq!((w, h), (image.width(), image.height()));
+    assert_eq!(
+        page_png(webp.get_ref(), Some(1)).unwrap_err(),
+        "文件超过识别服务限制"
+    );
 }

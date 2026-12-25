@@ -65,7 +65,7 @@ pub fn recognize(
     job: &store::egress::Document,
 ) -> egress::Result<indexer::Pages> {
     let path = indexer::document_path(dir, job).map_err(|_| "识别文件已变更或离线")?;
-    egress::recognition::recognize(dir, prompts, job, &path, || {
+    egress::recognition::recognize(dir, prompts, job, &path, |png_limit| {
         // 手动确认期间可能关闭文件夹的内嵌图片搜索。
         if job.embedded && indexer::document_path(dir, job).ok().as_ref() != Some(&path) {
             return Err("文档图片识别已停用或文件已变更");
@@ -80,7 +80,7 @@ pub fn recognize(
                 scale: 200. / 72.,
             })
             .map_err(|_| "无法渲染待识别页面")?;
-        let (png, width, height) = ocr::page_png(&image.webp, job.engine == "baidu-basic")?;
+        let (png, width, height) = ocr::page_png(&image.webp, png_limit)?;
         Ok(egress::recognition::Picture { png, width, height })
     })
 }

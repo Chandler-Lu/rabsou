@@ -201,6 +201,7 @@ const messages: Record<string, Translation> = {
   '外部识别失败': ['外部文字辨識失敗', 'External OCR failed.', '外部 OCR に失敗しました。'],
   '文件超过识别服务限制': ['檔案超過辨識服務的限制', 'The file exceeds the OCR service limits.', 'ファイルが文字認識サービスの上限を超えています。'],
   '识别服务未返回文字': ['辨識服務未回傳文字', 'The OCR service returned no text.', '文字認識サービスからテキストが返されませんでした。'],
+  '识别结果已截断，未返回完整文字': ['辨識結果已截斷，未回傳完整文字。', 'The OCR result was truncated. Some text is missing.', '文字認識の結果が途中で切れており、全文を取得できませんでした。'],
   '识别服务返回的数据格式不正确': ['辨識服務回傳的資料格式有誤', 'Invalid OCR response format.', '文字認識サービスの応答形式が無効です。'],
   '识别服务鉴权失败，请检查密钥和权限': ['辨識服務驗證失敗，請檢查金鑰和權限。', 'OCR authentication failed. Check the key and permissions.', '文字認識サービスの認証に失敗しました。キーと権限を確認してください。'],
   '识别服务限流或额度不足，请稍后手动重试': ['已達辨識服務速率限制或額度不足，請稍後手動重試。', 'OCR rate limit or quota reached. Retry manually later.', '文字認識のレート制限または利用上限に達しました。後で手動で再試行してください。'],

@@ -10,6 +10,8 @@ pub enum Image {
     #[default]
     Local,
     Baidu,
+    Tencent,
+    Deepseek,
     Http,
     Vision,
 }
@@ -20,11 +22,14 @@ pub enum Pdf {
     #[default]
     Local,
     Pages,
+    Deepseek,
     Mineru,
     Uniparser,
 }
 
 pub(crate) const BAIDU: &str = "https://aip.baidubce.com/rest/2.0/ocr/v1/general_basic";
+pub(crate) const TENCENT: &str = "https://ocr.tencentcloudapi.com/";
+pub(crate) const DEEPSEEK: &str = "https://api.deepseek.com/v1/tools/ocr";
 pub(crate) const MINERU: &str = "https://mineru.net/api/v4/file-urls/batch";
 pub(crate) const UNI: &str = "https://uniparser.dp.tech/trigger-file-async";
 
@@ -47,6 +52,7 @@ impl Policy {
             }
             KeySlot::Pdf => {
                 let endpoint = match self.pdf {
+                    Pdf::Deepseek => DEEPSEEK,
                     Pdf::Mineru => MINERU,
                     Pdf::Uniparser => UNI,
                     _ => return None,
@@ -63,6 +69,8 @@ impl Policy {
         let endpoint = match image {
             Image::Local => return None,
             Image::Baidu => BAIDU,
+            Image::Tencent => TENCENT,
+            Image::Deepseek => DEEPSEEK,
             Image::Http | Image::Vision => address,
         };
         Some(Service {
@@ -89,9 +97,16 @@ impl Policy {
                 return None;
             }
             Some(match slot {
-                KeySlot::Pdf if url == MINERU => "mineru-vlm".to_owned(),
-                KeySlot::Pdf => "uniparser".to_owned(),
+                KeySlot::Pdf => match self.pdf {
+                    Pdf::Deepseek => "deepseek-ocr-pdf",
+                    Pdf::Mineru => "mineru-vlm",
+                    Pdf::Uniparser => "uniparser",
+                    _ => return None,
+                }
+                .to_owned(),
                 _ if service.image == Image::Baidu => "baidu-basic".to_owned(),
+                _ if service.image == Image::Tencent => "tencent-accurate".to_owned(),
+                _ if service.image == Image::Deepseek => "deepseek-ocr".to_owned(),
                 _ => {
                     let variant = if service.image == Image::Vision {
                         "vision"
@@ -117,7 +132,7 @@ impl Policy {
             embedded: engine(self.image_slot(true), true),
             image,
             pdf,
-            whole: matches!(self.pdf, Pdf::Mineru | Pdf::Uniparser),
+            whole: self.service(KeySlot::Pdf).is_some(),
         }
     }
 }
@@ -140,6 +155,8 @@ impl Service<'_> {
             KeySlot::Pdf => "pdf",
             _ => match self.image {
                 Image::Baidu => "baidu",
+                Image::Tencent => "tencent",
+                Image::Deepseek => "deepseek",
                 Image::Vision => "vision",
                 Image::Http => "http",
                 _ => return Err(MISSING),
@@ -179,7 +196,13 @@ pub(super) fn contains(account: &str) -> Result<bool> {
 impl Credential {
     pub(super) fn validate(&self, service: Service<'_>) -> Result<()> {
         if self.key.trim().is_empty()
-            || (service.image == Image::Baidu && self.secret.trim().is_empty())
+            || (matches!(service.image, Image::Baidu | Image::Tencent)
+                && self.secret.trim().is_empty())
+            || (service.image == Image::Tencent
+                && !self
+                    .key
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')))
             || self.key.contains(['\n', '\r'])
             || self.secret.contains(['\n', '\r'])
         {

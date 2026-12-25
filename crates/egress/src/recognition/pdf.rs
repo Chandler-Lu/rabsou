@@ -26,13 +26,16 @@ fn signed(value: &Value, host: &str) -> Result<Url> {
     Ok(url)
 }
 
-fn read(path: &Path, job: &Document) -> Result<Vec<u8>> {
+fn read(path: &Path, job: &Document, limit: u64) -> Result<Vec<u8>> {
     let file = std::fs::File::open(path).map_err(|_| CHANGED)?;
+    if file.metadata().map_err(|_| CHANGED)?.len() > limit {
+        return Err(TOO_BIG);
+    }
     let mut bytes = Vec::new();
-    file.take(MAX_PDF + 1)
+    file.take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| CHANGED)?;
-    if bytes.len() as u64 > MAX_PDF {
+    if bytes.len() as u64 > limit {
         return Err(TOO_BIG);
     }
     if blake3::hash(&bytes).as_bytes() != &job.hash {
@@ -236,6 +239,13 @@ pub(super) fn process(
     key: &str,
 ) -> Result<Pages> {
     let mineru = match provider {
+        Pdf::Deepseek => {
+            if job.pages > 1000 {
+                return Err(TOO_BIG);
+            }
+            let bytes = read(path, job, deepseek::MAX_FILE as u64)?;
+            return deepseek::recognize(s, key, bytes, Some(job.pages));
+        }
         Pdf::Mineru => true,
         Pdf::Uniparser => false,
         _ => return Err(CHANGED),
@@ -251,7 +261,7 @@ pub(super) fn process(
     let id = if let Some(token) = s.transport.pending(&account, None)? {
         token
     } else {
-        let bytes = read(path, job)?;
+        let bytes = read(path, job, MAX_PDF)?;
         if mineru {
             let id = submit_mineru(s, key, bytes)?;
             s.transport.pending(&account, Some(&id))?;

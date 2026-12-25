@@ -298,6 +298,57 @@ mod tests {
     }
 
     #[test]
+    fn cloud_ocr_keys_stay_with_their_provider_and_input_type() {
+        let policy = Policy {
+            image: Image::Deepseek,
+            embedded: Some(crate::ImageSettings {
+                image: Image::Tencent,
+                ..Default::default()
+            }),
+            pdf: Pdf::Deepseek,
+            ..Default::default()
+        };
+        let saved = Services::collect(policy, |account| {
+            let key = if account.starts_with("embedded-tencent-") {
+                r#"{"key":"fixture","secret":"example"}"#
+            } else if account.starts_with("deepseek-") {
+                r#"{"key":"image"}"#
+            } else if account.starts_with("pdf-") {
+                r#"{"key":"pdf"}"#
+            } else {
+                return Err(INVALID);
+            };
+            Ok(Some(key.to_owned()))
+        })
+        .unwrap();
+        let mut restored: Services =
+            serde_json::from_slice(&serde_json::to_vec(&saved).unwrap()).unwrap();
+        restored.validate().unwrap();
+        assert_eq!(restored.count(), 3);
+        let updates = restored.updates().unwrap();
+        assert_ne!(updates[0].0, updates[1].0);
+        assert!(
+            updates[0].1.contains("image")
+                && updates[1].1.contains("pdf")
+                && updates[2].1.contains("example")
+        );
+        assert!(
+            !serde_json::to_string(restored.policy())
+                .unwrap()
+                .contains("example")
+        );
+        restored.keys[4] = Some(Secret::new(r#"{"key":"fixture"}"#.to_owned()));
+        assert!(restored.validate().is_err());
+        restored.policy.embedded.as_mut().unwrap().image = Image::Deepseek;
+        restored.validate().unwrap();
+        assert!(
+            restored.updates().unwrap()[2]
+                .0
+                .starts_with("embedded-deepseek-")
+        );
+    }
+
+    #[test]
     fn denied_write_rolls_back_previous_values_and_leaves_policy_untouched() {
         let temp = tempfile::tempdir().unwrap();
         drop(store::Writer::create(temp.path()).unwrap());

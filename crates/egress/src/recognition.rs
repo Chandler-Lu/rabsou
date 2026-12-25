@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 一次识别对应一次授权。鉴权、提交、查询、取回分开处理，只有内容请求写外发记录。
+mod deepseek;
 mod page;
 mod pdf;
+mod tencent;
 use crate::{
     Confirmations, Credential, Item, Payload, Purpose, Response, Result, db, parse, send, service,
     settings,
@@ -65,6 +67,17 @@ struct Session<'a> {
 
 impl Session<'_> {
     fn send(&mut self, request: RequestBuilder, content: bool, limit: u64) -> Result<Vec<u8>> {
+        self.checked(request, content, limit, Ok)
+    }
+
+    // 同步识别接口也会用 HTTP 200 返回业务错误，解析成功后才标记成功。
+    fn checked<T>(
+        &mut self,
+        request: RequestBuilder,
+        content: bool,
+        limit: u64,
+        decode: impl FnOnce(Vec<u8>) -> Result<T>,
+    ) -> Result<T> {
         let request = request.build().map_err(|_| FAILED)?;
         let id = if content {
             let origin = request.url().origin().ascii_serialization();
@@ -93,13 +106,14 @@ impl Session<'_> {
             401 | 403 => return Err(AUTH),
             408 | 504 => return Err(TIMEOUT),
             413 => return Err(TOO_BIG),
-            429 => return Err(LIMIT),
+            402 | 429 => return Err(LIMIT),
             _ => return Err(FAILED),
         }
+        let result = decode(response.bytes)?;
         if let Some(id) = id {
             db::success(self.dir, id).map_err(|_| "无法更新外发记录")?;
         }
-        Ok(response.bytes)
+        Ok(result)
     }
 
     fn json(&mut self, request: RequestBuilder, content: bool) -> Result<Value> {
@@ -113,7 +127,7 @@ pub fn recognize(
     prompts: &Confirmations,
     job: &Document,
     path: &Path,
-    render: impl FnOnce() -> Result<Picture>,
+    render: impl FnOnce(Option<usize>) -> Result<Picture>,
 ) -> Result<Pages> {
     run(dir, prompts, job, path, render, &mut Network)
 }
@@ -123,7 +137,7 @@ fn run(
     prompts: &Confirmations,
     job: &Document,
     path: &Path,
-    render: impl FnOnce() -> Result<Picture>,
+    render: impl FnOnce(Option<usize>) -> Result<Picture>,
     transport: &mut dyn Transport,
 ) -> Result<Pages> {
     let snapshot = db::load(dir).map_err(|_| CHANGED)?;
@@ -211,6 +225,9 @@ fn run(
         job.embedded,
     )?;
     let credential = transport.credentials(service)?;
+    if !matches!(service.image, crate::Image::Http | crate::Image::Vision) {
+        credential.validate(service)?;
+    }
     let mut session = Session {
         dir,
         snapshot,
@@ -226,7 +243,7 @@ fn run(
             &mut session,
             service,
             &credential,
-            render()?,
+            render(service.image.png_limit())?,
         )?]
     };
     if pages

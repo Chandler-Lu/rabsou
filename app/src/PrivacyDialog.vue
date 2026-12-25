@@ -50,9 +50,20 @@ const result = ref('')
 const hasApi = (p: Privacy['policy']) => !!(p.chat.endpoint.trim() || p.embedding.endpoint.trim())
 watch(tab, () => { result.value = ''; message.value = '' })
 const custom = (spec: ImageSpec) => spec.image === 'http' || spec.image === 'vision'
-const whole = computed(() => ['mineru', 'uniparser'].includes(rules.value?.policy.pdf ?? ''))
-const enabled = computed(() => rules.value && (hasApi(rules.value.policy) || whole.value ||
-  imageRows.value.some(({ spec }) => spec && (spec.image === 'baidu' || (custom(spec) && !!spec.endpoint.trim())))))
+const paired = (image?: ImageSpec['image']) => image === 'baidu' || image === 'tencent'
+const preset = (image?: ImageSpec['image']): image is 'baidu' | 'tencent' | 'deepseek' => paired(image) || image === 'deepseek'
+const whole = computed(() => {
+  const pdf = rules.value?.policy.pdf
+  return pdf && pdf !== 'local' && pdf !== 'pages' ? pdf : null
+})
+function pdfNotice(endpoint: string) {
+  if (endpoint.startsWith('https://api.deepseek.com/')) return t.deepseekPdf
+  if (endpoint.startsWith('https://mineru.net/')) return t.mineru
+  if (endpoint.startsWith('https://uniparser.dp.tech/')) return t.uni
+  return ''
+}
+const enabled = computed(() => rules.value && (hasApi(rules.value.policy) || !!whole.value ||
+  imageRows.value.some(({ spec }) => spec && (preset(spec.image) || (custom(spec) && !!spec.endpoint.trim())))))
 function imageAddress(spec: ImageSpec, slot: ImageSlot) {
   // 旧版允许自定义视觉请求路径，未编辑时保留原地址。
   return spec.image === 'vision' && editVisionAddress.value[slot]
@@ -76,7 +87,7 @@ const { states, stored } = useKeyStatus(slot => {
   if (slot === 'pdf') return whole.value ? policy.pdf : ''
   const spec = profile(policy, slot)
   if (!spec || spec.image === 'local') return ''
-  if (spec.image === 'baidu') return spec.image
+  if (preset(spec.image)) return spec.image
   return spec.endpoint.trim() ? spec.image + ' ' + spec.endpoint.trim() : ''
 }, () => draftPolicy.value)
 
@@ -86,7 +97,7 @@ function keyHint(slot: KeySlot) {
   if (state === 'saved') return t.keySaved
   if (state === 'checking') return t.keyLoading
   if (state === 'unknown') return t.keyUnavailable
-  const required = slot === 'pdf' || ((slot === 'image' || slot === 'embedded') && profile(draftPolicy.value, slot)?.image === 'baidu')
+  const required = slot === 'pdf' || ((slot === 'image' || slot === 'embedded') && preset(profile(draftPolicy.value, slot)?.image))
   return required ? t.keyMissing : t.keyAbsent
 }
 const busy = ref(false)
@@ -210,9 +221,17 @@ function changeApi(kind: 'chat' | 'embedding', address: boolean) {
 
 async function credentials(draft: Privacy) {
   const apis = ['chat', 'embedding'] as const
+  const ocr = [...imageSlots, 'pdf'] as const
   for (const kind of apis) {
     const spec = draft.policy[kind]
     if (!!spec.model.trim() !== !!spec.endpoint.trim()) throw t.tabs[kind] + ' · ' + t.pair
+  }
+  // 先检查所有凭据，防止第二组漏填时第一组已经写入凭据库。
+  for (const kind of ocr) {
+    const { key, secret, remove } = keys.value[kind]
+    if (remove || (!key && !secret)) continue
+    const image = kind === 'pdf' ? undefined : profile(draft.policy, kind)?.image
+    if (!key.trim() || (paired(image) && !secret.trim())) throw t[kind] + ' · ' + t.incomplete
   }
   for (const kind of apis) {
     const spec = draft.policy[kind]
@@ -222,12 +241,11 @@ async function credentials(draft: Privacy) {
     stored(kind, !remove)
     keys.value[kind] = empty()
   }
-  for (const kind of [...imageSlots, 'pdf'] as const) {
+  for (const kind of ocr) {
     const spec = kind === 'pdf' ? null : profile(draft.policy, kind)
     if (kind === 'pdf' ? !whole.value : !spec || spec.image === 'local') continue
     const { key, secret, remove } = keys.value[kind]
     if (!remove && !key && !secret) continue
-    if (!remove && (!key.trim() || (spec?.image === 'baidu' && !secret.trim()))) throw t.incomplete
     await backend.credential(draft.policy, kind, remove ? null : { key: key.trim(), secret: secret.trim() })
     stored(kind, !remove)
     keys.value[kind] = empty()
@@ -314,6 +332,7 @@ defineExpose({ show, refresh })
               </select>
             </label>
             <p v-if="slot === 'embedded'">{{ t.embeddedHint }}</p>
+            <p v-if="spec && preset(spec.image)">{{ t[spec.image] }}</p>
             <template v-if="spec && custom(spec)">
               <label v-if="spec.image === 'vision'" class="line">{{ t.protocol }}
                 <select :id="kind + '-protocol'" v-model="visionProtocol[slot]" @change="switchProtocol(slot)">
@@ -328,12 +347,12 @@ defineExpose({ show, refresh })
               <p v-if="/^http:/i.test(spec.endpoint.trim())" class="caution">{{ t.insecure }}</p>
             </template>
             <div v-if="spec && spec.image !== 'local'" class="keys stack">
-              <label class="line">{{ t.api }}
-                <input type="password" autocomplete="new-password" v-model="keys[slot].key" :disabled="keys[slot].remove"
+              <label class="line">{{ spec.image === 'tencent' ? 'SecretId' : t.api }}
+                <input :id="slot + '-key'" type="password" autocomplete="new-password" v-model="keys[slot].key" :disabled="keys[slot].remove"
                   :placeholder="keyHint(slot)" />
               </label>
-              <label v-if="spec.image === 'baidu'" class="line">{{ t.secret }}
-                <input type="password" autocomplete="new-password" v-model="keys[slot].secret" :disabled="keys[slot].remove"
+              <label v-if="paired(spec.image)" class="line">{{ spec.image === 'tencent' ? 'SecretKey' : t.secret }}
+                <input :id="slot + '-secret'" type="password" autocomplete="new-password" v-model="keys[slot].secret" :disabled="keys[slot].remove"
                   :placeholder="keyHint(slot)" />
               </label>
               <ModelName v-if="spec.image === 'vision'" :kind="kind" :endpoint="imageAddress(spec, slot)"
@@ -362,10 +381,10 @@ defineExpose({ show, refresh })
           </label>
           <p v-if="rules.policy.pdf === 'pages'">{{ t.page }}</p>
           <template v-if="whole">
-            <p class="caution">{{ t.entire }} {{ rules.policy.pdf === 'mineru' ? t.mineru : t.uni }}</p>
+            <p class="caution">{{ t.entire }} {{ whole === 'deepseek' ? t.deepseekPdf : whole === 'mineru' ? t.mineru : t.uni }}</p>
             <div class="keys stack">
               <label class="line">{{ rules.policy.pdf === 'mineru' ? t.token : t.api }}
-                <input type="password" autocomplete="new-password" v-model="keys.pdf.key" :disabled="keys.pdf.remove"
+                <input id="pdf-key" type="password" autocomplete="new-password" v-model="keys.pdf.key" :disabled="keys.pdf.remove"
                   :placeholder="keyHint('pdf')" />
               </label>
               <div class="key-note">
@@ -444,7 +463,7 @@ defineExpose({ show, refresh })
         <div class="heading"><h2 id="consent-heading">{{ t.confirm }} · {{ first.probe ? t.probeTitle : t.purpose[first.purpose] }}</h2></div>
         <div class="scroll">
           <bdi class="target">{{ first.endpoint }}</bdi>
-          <p v-if="first.purpose === 'pdf'" class="caution">{{ t.entire }} {{ first.endpoint.startsWith('https://mineru.net/') ? t.mineru : t.uni }}</p>
+          <p v-if="first.purpose === 'pdf'" class="caution">{{ t.entire }} {{ pdfNotice(first.endpoint) }}</p>
           <p v-if="!first.probe && first.purpose === 'embedding'" class="caution">{{ t.embedding }}</p>
           <article v-for="(file, i) in first.files" :key="i">
             <div class="line"><bdi>{{ transferLabel(first.purpose, file.name, i) }}</bdi><span v-if="file.pages.length">{{ first.purpose === 'pdf' ? t.whole(file.pages[0]) : t.pages(file.pages) }}</span></div>

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 假服务接收已编码的真实 HTTP 请求，不读取系统钥匙串，不建立连接。
+mod providers;
 use super::*;
 use crate::{Image, Mode, Pdf, Policy, load, save};
 use reqwest::blocking::Request;
@@ -14,6 +15,7 @@ use std::{
 
 #[derive(Default)]
 struct Fake {
+    accounts: RefCell<Vec<String>>,
     sent: Vec<Request>,
     replies: VecDeque<Result<Response>>,
     pending: RefCell<Option<String>>,
@@ -39,7 +41,8 @@ impl Fake {
     }
 }
 impl Transport for Fake {
-    fn credentials(&self, _: service::Service<'_>) -> Result<Credential> {
+    fn credentials(&self, service: service::Service<'_>) -> Result<Credential> {
+        self.accounts.borrow_mut().push(service.account()?);
         Ok(Credential {
             key: uuid::Uuid::new_v4().to_string(),
             secret: uuid::Uuid::new_v4().to_string(),
@@ -113,7 +116,7 @@ impl Sample {
             &self.consent,
             &self.job,
             &self.path,
-            || {
+            |_| {
                 Ok(Picture {
                     png: b"png".to_vec(),
                     width: 100,
@@ -147,10 +150,12 @@ fn raw_png_pixels_and_streamed_vision() {
 
 #[test]
 fn failed_requests_are_bounded_and_sanitized() {
-    for image in [Image::Http, Image::Vision] {
+    for image in [Image::Http, Image::Vision, Image::Tencent, Image::Deepseek] {
         let sample = Sample::new(image, Pdf::Local);
         for (status, reason) in [
             (0, TIMEOUT),
+            (402, LIMIT),
+            (413, TOO_BIG),
             (429, LIMIT),
             (503, FAILED),
             (403, AUTH),
@@ -195,6 +200,9 @@ fn baidu_uses_form_and_never_logs_access_token() {
 fn decline_or_disable_blocks_even_preflight_and_stale_engines() {
     for (image, pdf) in [
         (Image::Baidu, Pdf::Local),
+        (Image::Tencent, Pdf::Local),
+        (Image::Deepseek, Pdf::Local),
+        (Image::Local, Pdf::Deepseek),
         (Image::Local, Pdf::Mineru),
         (Image::Local, Pdf::Uniparser),
     ] {
@@ -228,6 +236,7 @@ fn decline_or_disable_blocks_even_preflight_and_stale_engines() {
         save(sample.dir.path(), cfg).unwrap();
         assert_eq!(sample.run(&mut api).unwrap_err(), CHANGED);
         assert!(api.sent.is_empty());
+        assert!(api.accounts.borrow().is_empty());
     }
 }
 
@@ -379,7 +388,7 @@ fn embedded_images_follow_document_consent_and_log_zero_on_block() {
             &sample.consent,
             &sample.job,
             &sample.path,
-            || panic!("关闭档不得渲染图片"),
+            |_| panic!("关闭档不得渲染图片"),
             &mut api
         )
         .is_err()
@@ -400,7 +409,7 @@ fn embedded_images_follow_document_consent_and_log_zero_on_block() {
             &sample.consent,
             &sample.job,
             &sample.path,
-            || panic!("拒绝后不得渲染图片"),
+            |_| panic!("拒绝后不得渲染图片"),
             &mut api
         )
         .is_err()
