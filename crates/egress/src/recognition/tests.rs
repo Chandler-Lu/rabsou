@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 假服务接收已编码的真实 HTTP 请求，不读取系统钥匙串，不建立连接。
 mod providers;
+mod space;
 use super::*;
 use crate::{Image, Mode, Pdf, Policy, load, save};
 use reqwest::blocking::Request;
@@ -80,7 +81,11 @@ impl Sample {
             pdf,
             global: Mode::Auto,
             model: "vision".into(),
-            endpoint: "https://mock.external.test/recognize".into(),
+            endpoint: if image == Image::OcrSpace {
+                String::new()
+            } else {
+                "https://mock.external.test/recognize".into()
+            },
             ..Default::default()
         };
         let cfg = save(root, cfg).unwrap();
@@ -150,7 +155,13 @@ fn raw_png_pixels_and_streamed_vision() {
 
 #[test]
 fn failed_requests_are_bounded_and_sanitized() {
-    for image in [Image::Http, Image::Vision, Image::Tencent, Image::Deepseek] {
+    for image in [
+        Image::Http,
+        Image::Vision,
+        Image::Tencent,
+        Image::Deepseek,
+        Image::OcrSpace,
+    ] {
         let sample = Sample::new(image, Pdf::Local);
         for (status, reason) in [
             (0, TIMEOUT),
@@ -203,6 +214,8 @@ fn decline_or_disable_blocks_even_preflight_and_stale_engines() {
         (Image::Tencent, Pdf::Local),
         (Image::Deepseek, Pdf::Local),
         (Image::Local, Pdf::Deepseek),
+        (Image::OcrSpace, Pdf::Local),
+        (Image::Local, Pdf::OcrSpace),
         (Image::Local, Pdf::Mineru),
         (Image::Local, Pdf::Uniparser),
     ] {

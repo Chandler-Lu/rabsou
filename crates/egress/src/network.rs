@@ -41,6 +41,7 @@ mod tests {
             crate::service::BAIDU,
             crate::service::TENCENT,
             crate::service::DEEPSEEK,
+            crate::service::OCR_SPACE,
             crate::service::MINERU,
             crate::service::UNI,
             "https://mineru.oss-cn-shanghai.aliyuncs.com/upload",

@@ -2,12 +2,11 @@
 //! DeepSeek 文字识别。图片和整份 PDF 使用同一个同步接口，授权与缓存各自独立。
 use super::*;
 use regex::Regex;
-use reqwest::blocking::multipart::{Form, Part};
+use reqwest::blocking::multipart::Form;
 use std::sync::LazyLock;
 
 pub(super) const MAX_FILE: usize = 100 * 1024 * 1024;
 const PURPOSE: &str = "text_recognition";
-const INCOMPLETE: &str = "识别结果已截断，未返回完整文字";
 
 pub(super) fn recognize(
     s: &mut Session<'_>,
@@ -18,15 +17,7 @@ pub(super) fn recognize(
     if bytes.len() > MAX_FILE {
         return Err(TOO_BIG);
     }
-    let (name, mime) = if pdf_pages.is_some() {
-        ("document.pdf", "application/pdf")
-    } else {
-        ("page.png", "image/png")
-    };
-    let file = Part::bytes(bytes)
-        .file_name(name)
-        .mime_str(mime)
-        .map_err(|_| FAILED)?;
+    let file = upload_part(bytes, pdf_pages.is_some())?;
     let form = Form::new().text("purpose", PURPOSE).part("file", file);
     // 接口会发送保活换行，最后才返回 JSON。为服务端的 180 秒总时限留出传输时间。
     let request = s

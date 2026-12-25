@@ -56,7 +56,7 @@ export type NaturalPlan = {
 }
 export type ApiKind = 'chat' | 'embedding' | 'vision' | 'embedded'
 export type ImageSlot = 'image' | 'embedded'
-export type ImageSpec = ApiSpec & { image: 'local' | 'baidu' | 'tencent' | 'deepseek' | 'http' | 'vision' }
+export type ImageSpec = ApiSpec & { image: 'local' | 'baidu' | 'tencent' | 'deepseek' | 'ocrspace' | 'http' | 'vision' }
 export type KeySlot = 'chat' | 'embedding' | ImageSlot | 'pdf'
 export type ApiSpec = { model: string, endpoint: string }
 export type ApiCheck = { elapsedMs: number, dimensions: number | null }
@@ -65,7 +65,7 @@ export type VectorAction = 'enable' | 'pause' | 'resume' | 'disable'
 export type Privacy = {
   embeddingId?: string | null
   policy: ImageSpec & { chat: ApiSpec, embedding: ApiSpec, global: Mode, trusted: string[], embedded: ImageSpec | null,
-    pdf: 'local' | 'pages' | 'deepseek' | 'mineru' | 'uniparser' }
+    pdf: 'local' | 'pages' | 'deepseek' | 'ocrspace' | 'mineru' | 'uniparser', pdfEndpoint?: string }
   roots: { id: number, identity: string, mode: Mode | null, vectors?: { model: string, paused: boolean } | null }[]
   bypass: boolean
 }

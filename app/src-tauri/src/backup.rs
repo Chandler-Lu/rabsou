@@ -126,6 +126,7 @@ impl Backup {
         let endpoints = [
             policy.endpoint.as_str(),
             policy.embedded.as_ref().map_or("", |c| c.endpoint.as_str()),
+            policy.pdf_endpoint.as_str(),
             policy.chat.endpoint.as_str(),
             policy.embedding.endpoint.as_str(),
         ]

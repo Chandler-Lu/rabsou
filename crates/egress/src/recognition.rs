@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 一次识别对应一次授权。鉴权、提交、查询、取回分开处理，只有内容请求写外发记录。
 mod deepseek;
+mod ocrspace;
 mod page;
 mod pdf;
 mod tencent;
@@ -15,6 +16,7 @@ use store::egress::Document;
 use text::OcrLine;
 
 const BAD: &str = "识别服务返回的数据格式不正确";
+const INCOMPLETE: &str = "识别结果已截断，未返回完整文字";
 const CHANGED: &str = "外发设置或来源文件已更改";
 const LIMIT: &str = "识别服务限流或额度不足，请稍后手动重试";
 const AUTH: &str = "识别服务鉴权失败，请检查密钥和权限";
@@ -32,6 +34,19 @@ pub struct Picture {
 }
 
 type Pages = Vec<Vec<OcrLine>>;
+
+/// 上传统一使用合成文件名，避免携带源文件名和路径。
+fn upload_part(bytes: Vec<u8>, pdf: bool) -> Result<reqwest::blocking::multipart::Part> {
+    let (name, mime) = if pdf {
+        ("document.pdf", "application/pdf")
+    } else {
+        ("page.png", "image/png")
+    };
+    reqwest::blocking::multipart::Part::bytes(bytes)
+        .file_name(name)
+        .mime_str(mime)
+        .map_err(|_| FAILED)
+}
 
 trait Transport {
     fn credentials(&self, service: service::Service<'_>) -> Result<Credential> {
@@ -237,13 +252,20 @@ fn run(
         counts,
     };
     let pages = if whole {
-        pdf::process(&mut session, job, policy.pdf, path, &credential.key)?
+        pdf::process(
+            &mut session,
+            job,
+            policy.pdf,
+            path,
+            &credential.key,
+            service.endpoint,
+        )?
     } else {
         vec![page::process(
             &mut session,
             service,
             &credential,
-            render(service.image.png_limit())?,
+            render(service.image.png_limit(service.endpoint))?,
         )?]
     };
     if pages

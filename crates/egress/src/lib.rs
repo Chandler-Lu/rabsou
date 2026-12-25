@@ -64,6 +64,8 @@ pub struct Policy {
     pub endpoint: String,
     pub image: Image,
     pub pdf: Pdf,
+    #[serde(rename = "pdfEndpoint", skip_serializing_if = "String::is_empty")]
+    pub pdf_endpoint: String,
     pub model: String,
     pub chat: api::Spec,
     pub embedding: api::Spec,
@@ -131,6 +133,10 @@ pub fn decide(endpoint: &Url, global: Mode, root: Option<Mode>, trusted: &[Strin
 }
 
 fn normalize_image(image: Image, address: &mut String, model: &mut String) -> Result<()> {
+    if image == Image::OcrSpace {
+        model.clear();
+        return service::normalize_space(address);
+    }
     *address = address.trim().to_owned();
     *model = model.trim().to_owned();
     if image == Image::Vision && model.is_empty() {
@@ -168,6 +174,11 @@ impl Policy {
         }
         if self.pdf == Pdf::Pages && self.image == Image::Local {
             return Err("请先选择图片识别服务");
+        }
+        if self.pdf == Pdf::OcrSpace {
+            service::normalize_space(&mut self.pdf_endpoint)?;
+        } else {
+            self.pdf_endpoint.clear();
         }
         let mut active = Vec::new();
         for (kind, spec) in [

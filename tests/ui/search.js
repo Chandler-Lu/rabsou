@@ -810,15 +810,19 @@ function checkInsets(selector) {
   if (actions.top < scroll.getBoundingClientRect().bottom - 1 || actions.bottom > bounds.bottom) throw Error('底部按钮被遮挡')
 }
 
+function missingOcrModels() {
+  return { preferences: { model: 'medium' }, ready: [false, false],
+    assets: ['medium', 'small'].map(model => ['det', 'rec'].map(role =>
+      ({ name: 'pp-ocrv6_' + model + '_' + role + '.onnx', size: model === 'medium' ? 69000000 : 15500000 }))
+      .concat({ name: 'ppocrv6_dict.txt', size: 74947 })) }
+}
+
 window.checkModels = async () => {
   const commands = window.__TAURI__.core
   const old = commands.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
-  const data = { preferences: { model: 'medium' }, ready: [false, false],
-    assets: ['medium', 'small'].map(model => ['det', 'rec'].map(role =>
-      ({ name: 'pp-ocrv6_' + model + '_' + role + '.onnx', size: model === 'medium' ? 69000000 : 15500000 }))
-      .concat({ name: 'ppocrv6_dict.txt', size: 74947 })) }
+  const data = missingOcrModels()
   let downloads = 0, imports = 0, manual = 0, reject
   commands.invoke = async (cmd, args) => {
     if (cmd === 'open_model_page') {
@@ -878,7 +882,7 @@ window.checkPicture = async () => {
   const el = selector => document.querySelector(selector)
   const field = el('.searchbox input')
   let automatic = 0
-  const models = { preferences: { model: 'medium' }, ready: [false, false] }
+  const models = missingOcrModels()
   core.invoke = async (cmd, args) => {
     if (cmd === 'ocr_models') return structuredClone(models)
     if (cmd === 'install_model') {
@@ -1039,6 +1043,64 @@ window.checkCloudOcr = async () => {
     await click('.consent .actions button')
     if (String(decisions.at(-1)) !== '23,false') throw Error('拒绝整份上传失败')
     return { saved, isolated: true, rejected: true }
+  } finally { core.invoke = original; privacy = before }
+}
+
+window.checkOcrSpace = async () => {
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const set = async (s, value) => {
+    const field = el(s)
+    field.value = value
+    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+    await nextFrame()
+  }
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const before = structuredClone(privacy)
+  const tokens = { image: crypto.randomUUID(), embedded: crypto.randomUUID(), pdf: crypto.randomUUID() }
+  const endpoint = 'https://fixture.ocr.space/parse/image'
+  const saved = []
+  core.invoke = async (command, args) => {
+    if (command === 'set_credential') {
+      if (args.value?.key !== tokens[args.slot] || args.value.secret) throw Error('OCR.Space 凭据错误')
+      saved.push(args.slot)
+      return
+    }
+    if (command === 'set_egress' && Object.values(tokens).some(token => JSON.stringify(args).includes(token))) throw Error('识别密钥写入普通设置')
+    return original(command, args)
+  }
+  try {
+    await click('footer .local')
+    for (const slot of ['image', 'embedded', 'pdf']) {
+      await set('#' + slot + '-service', 'ocrspace')
+      if (el('#' + slot + '-space-address').value || el('#' + slot + '-secret') || !el('.modes [value=manual]').checked) throw Error('免费版默认设置错误')
+      await set('#' + slot + '-key', tokens[slot])
+      if (slot !== 'image') {
+        await click('.modes [value=auto]')
+        await set('#' + slot + '-space-address', endpoint)
+        if (el('#' + slot + '-key').value || !el('.modes [value=manual]').checked) throw Error('更改专用地址时沿用了原密钥或外发规则')
+        await set('#' + slot + '-key', tokens[slot])
+      }
+    }
+    if (!el('.providers .caution').innerText.includes('1 MB、3 页')) throw Error('缺少免费版 PDF 限制')
+    checkInsets('.privacy')
+    await click('.privacy .primary')
+    if (String(saved) !== 'image,embedded,pdf' || privacy.policy.endpoint || privacy.policy.pdfEndpoint !== endpoint
+      || privacy.policy.embedded.endpoint !== endpoint || privacy.policy.global !== 'manual') throw Error('OCR.Space 专用地址未按来源保存')
+    await click('footer .local')
+    if (el('#pdf-space-address').value !== endpoint || el('#embedded-space-address').value !== endpoint) throw Error('重开时专用地址错误')
+    await set('#embedded-service', 'http')
+    await set('#pdf-service', 'deepseek')
+    if (el('#embedded-address').value || el('#pdf-space-address')) throw Error('更换服务保留了专用地址')
+    await click('.privacy .actions button')
+    pushNotice({ requestId: 24, endpoint, purpose: 'pdf', files: [{ name: '合成.pdf', pages: [3], text: null }] })
+    await nextFrame()
+    const notice = el('.consent').innerText
+    if (!notice.includes('整份 PDF · 3 页') || !notice.includes('OCR.Space') || notice.includes('UniParser')) throw Error('OCR.Space 整份确认说明错误')
+    await click('.consent .actions button')
+    if (String(decisions.at(-1)) !== '24,false') throw Error('拒绝 OCR.Space 整份 PDF 失败')
+    return { saved, free: true, pro: true, rejected: true }
   } finally { core.invoke = original; privacy = before }
 }
 

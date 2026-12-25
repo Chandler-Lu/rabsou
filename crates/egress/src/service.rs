@@ -12,6 +12,7 @@ pub enum Image {
     Baidu,
     Tencent,
     Deepseek,
+    OcrSpace,
     Http,
     Vision,
 }
@@ -23,6 +24,7 @@ pub enum Pdf {
     Local,
     Pages,
     Deepseek,
+    OcrSpace,
     Mineru,
     Uniparser,
 }
@@ -30,8 +32,39 @@ pub enum Pdf {
 pub(crate) const BAIDU: &str = "https://aip.baidubce.com/rest/2.0/ocr/v1/general_basic";
 pub(crate) const TENCENT: &str = "https://ocr.tencentcloudapi.com/";
 pub(crate) const DEEPSEEK: &str = "https://api.deepseek.com/v1/tools/ocr";
+pub(crate) const OCR_SPACE: &str = "https://api.ocr.space/parse/image";
 pub(crate) const MINERU: &str = "https://mineru.net/api/v4/file-urls/batch";
 pub(crate) const UNI: &str = "https://uniparser.dp.tech/trigger-file-async";
+
+fn space_address(address: &str) -> &str {
+    let address = address.trim();
+    if address.is_empty() || address.eq_ignore_ascii_case(OCR_SPACE) {
+        OCR_SPACE
+    } else {
+        address
+    }
+}
+
+/// 空地址为免费版。PRO 使用服务商分配的专用主机，保留相同的上传路径。
+pub(super) fn normalize_space(address: &mut String) -> Result<()> {
+    const INVALID: &str = "请填写 OCR.Space 提供的 HTTPS 识别地址，或留空使用免费版";
+    let url = parse(space_address(address)).map_err(|_| INVALID)?;
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || !url
+            .host_str()
+            .is_some_and(|host| host.ends_with(".ocr.space"))
+        || !url.path().eq_ignore_ascii_case("/parse/image")
+    {
+        return Err(INVALID);
+    }
+    *address = if url.host_str() == Some("api.ocr.space") {
+        String::new()
+    } else {
+        url.to_string()
+    };
+    Ok(())
+}
 
 /// 计划、凭据和请求使用同一份服务选择结果。
 #[derive(Clone, Copy)]
@@ -53,6 +86,7 @@ impl Policy {
             KeySlot::Pdf => {
                 let endpoint = match self.pdf {
                     Pdf::Deepseek => DEEPSEEK,
+                    Pdf::OcrSpace => space_address(&self.pdf_endpoint),
                     Pdf::Mineru => MINERU,
                     Pdf::Uniparser => UNI,
                     _ => return None,
@@ -71,6 +105,7 @@ impl Policy {
             Image::Baidu => BAIDU,
             Image::Tencent => TENCENT,
             Image::Deepseek => DEEPSEEK,
+            Image::OcrSpace => space_address(address),
             Image::Http | Image::Vision => address,
         };
         Some(Service {
@@ -96,26 +131,37 @@ impl Policy {
             if !embedded && self.global == Mode::Off && !exempt(&parse(url).ok()?, &self.trusted) {
                 return None;
             }
-            Some(match slot {
-                KeySlot::Pdf => match self.pdf {
-                    Pdf::Deepseek => "deepseek-ocr-pdf",
-                    Pdf::Mineru => "mineru-vlm",
-                    Pdf::Uniparser => "uniparser",
-                    _ => return None,
+            // 专用地址变化后，排队中的旧任务也必须重新核对授权目标。
+            let space_engine = |kind: &str| {
+                if url == OCR_SPACE {
+                    kind.to_owned()
+                } else {
+                    format!("{kind}-{}", blake3::hash(url.as_bytes()).to_hex())
                 }
-                .to_owned(),
-                _ if service.image == Image::Baidu => "baidu-basic".to_owned(),
-                _ if service.image == Image::Tencent => "tencent-accurate".to_owned(),
-                _ if service.image == Image::Deepseek => "deepseek-ocr".to_owned(),
-                _ => {
+            };
+            if slot == KeySlot::Pdf {
+                return Some(match self.pdf {
+                    Pdf::Deepseek => "deepseek-ocr-pdf".to_owned(),
+                    Pdf::OcrSpace => space_engine("ocrspace-2-pdf"),
+                    Pdf::Mineru => "mineru-vlm".to_owned(),
+                    Pdf::Uniparser => "uniparser".to_owned(),
+                    Pdf::Local | Pdf::Pages => return None,
+                });
+            }
+            Some(match service.image {
+                Image::Local => return None,
+                Image::Baidu => "baidu-basic".to_owned(),
+                Image::Tencent => "tencent-accurate".to_owned(),
+                Image::Deepseek => "deepseek-ocr".to_owned(),
+                Image::OcrSpace => space_engine("ocrspace-2"),
+                Image::Http | Image::Vision => {
                     let variant = if service.image == Image::Vision {
                         "vision"
                     } else {
                         "http"
                     };
                     format!(
-                        "{}-{}",
-                        variant,
+                        "{variant}-{}",
                         blake3::hash(format!("{url}\0{}", service.model).as_bytes()).to_hex()
                     )
                 }
@@ -139,7 +185,7 @@ impl Policy {
 
 const VAULT: &str = "无法访问系统钥匙串或凭据管理器";
 const SERVICE: &str = "io.github.chandler-lu.rabsou";
-pub(super) const MISSING: &str = "请在外发设置中保存所选服务的密钥";
+pub(super) const MISSING: &str = "请在模型设置中保存所选服务的密钥";
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -157,6 +203,7 @@ impl Service<'_> {
                 Image::Baidu => "baidu",
                 Image::Tencent => "tencent",
                 Image::Deepseek => "deepseek",
+                Image::OcrSpace => "ocrspace",
                 Image::Vision => "vision",
                 Image::Http => "http",
                 _ => return Err(MISSING),

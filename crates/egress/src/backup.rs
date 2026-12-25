@@ -349,6 +349,59 @@ mod tests {
     }
 
     #[test]
+    fn ocr_space_backup_restores_separate_hosts_and_checks_before_writing() {
+        let pro = "https://test-pro.ocr.space/parse/image";
+        let pdf = "https://test-pdf.ocr.space/parse/image";
+        let policy = Policy {
+            image: Image::OcrSpace,
+            embedded: Some(crate::ImageSettings {
+                image: Image::OcrSpace,
+                endpoint: pro.into(),
+                ..Default::default()
+            }),
+            pdf: Pdf::OcrSpace,
+            pdf_endpoint: pdf.into(),
+            ..Default::default()
+        };
+        let mut saved = Services::collect(policy, |account| {
+            let name = account.split('-').next().unwrap();
+            Ok(Some(
+                serde_json::json!({"key":format!("fixture-{name}")}).to_string(),
+            ))
+        })
+        .unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        store::create(temp.path(), []).unwrap();
+        let mut restored = BTreeMap::new();
+        saved
+            .restore_with(temp.path(), None, |account, value| {
+                if let Some(value) = value {
+                    restored.insert(account.to_owned(), value.to_owned());
+                }
+                Ok(None)
+            })
+            .unwrap();
+        assert_eq!(restored.len(), 3);
+        let config = load(temp.path()).unwrap().policy;
+        for (slot, endpoint, marker) in [
+            (KeySlot::Image, service::OCR_SPACE, "fixture-ocrspace"),
+            (KeySlot::Embedded, pro, "fixture-embedded"),
+            (KeySlot::Pdf, pdf, "fixture-pdf"),
+        ] {
+            let dest = config.service(slot).unwrap();
+            assert_eq!(dest.endpoint, endpoint);
+            assert!(restored[&dest.account().unwrap()].contains(marker));
+        }
+        assert!(!serde_json::to_string(&config).unwrap().contains("fixture-"));
+        saved.policy.pdf_endpoint = "https://elsewhere.test/parse/image".into();
+        assert!(
+            saved
+                .restore_with(temp.path(), None, |_, _| panic!("地址无效时不得访问凭据库"))
+                .is_err()
+        );
+    }
+
+    #[test]
     fn denied_write_rolls_back_previous_values_and_leaves_policy_untouched() {
         let temp = tempfile::tempdir().unwrap();
         drop(store::Writer::create(temp.path()).unwrap());

@@ -7,12 +7,13 @@ use url::form_urlencoded::Serializer;
 const FORM: &str = "application/x-www-form-urlencoded";
 
 impl Image {
-    pub fn png_limit(self) -> Option<usize> {
+    pub fn png_limit(self, endpoint: &str) -> Option<usize> {
         match self {
             // 百度需为 Base64 和表单转义留出空间。
             Self::Baidu => Some(5 * 1024 * 1024 - 1),
             Self::Tencent => Some(tencent::MAX_PNG),
             Self::Deepseek => Some(deepseek::MAX_FILE),
+            Self::OcrSpace => Some(ocrspace::png_limit(endpoint)),
             _ => None,
         }
     }
@@ -89,6 +90,7 @@ pub(super) fn process(
     match provider.image {
         Image::Baidu => return baidu(s, key, img),
         Image::Tencent => return tencent::recognize(s, key, img),
+        Image::OcrSpace => return ocrspace::picture(s, provider.endpoint, &key.key, img),
         Image::Deepseek => {
             return deepseek::recognize(s, &key.key, img.png, None)?
                 .pop()

@@ -156,7 +156,7 @@ fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'st
                             scale: 200. / 72.,
                         })
                         .unwrap();
-                    let (png, w, h) = ocr::page_png(&img.webp, egress::Image::Baidu.png_limit())?;
+                    let (png, w, h) = ocr::page_png(&img.webp, egress::Image::Baidu.png_limit(""))?;
                     assert!(w > 15 && h > 15 && w.max(h) <= 4000 && png.starts_with(b"\x89PNG"));
                 } else {
                     assert_eq!(job.engine, "mineru-vlm");

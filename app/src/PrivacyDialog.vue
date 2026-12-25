@@ -51,15 +51,18 @@ const hasApi = (p: Privacy['policy']) => !!(p.chat.endpoint.trim() || p.embeddin
 watch(tab, () => { result.value = ''; message.value = '' })
 const custom = (spec: ImageSpec) => spec.image === 'http' || spec.image === 'vision'
 const paired = (image?: ImageSpec['image']) => image === 'baidu' || image === 'tencent'
-const preset = (image?: ImageSpec['image']): image is 'baidu' | 'tencent' | 'deepseek' => paired(image) || image === 'deepseek'
+const preset = (image?: ImageSpec['image']): image is 'baidu' | 'tencent' | 'deepseek' | 'ocrspace' =>
+  paired(image) || image === 'deepseek' || image === 'ocrspace'
 const whole = computed(() => {
   const pdf = rules.value?.policy.pdf
   return pdf && pdf !== 'local' && pdf !== 'pages' ? pdf : null
 })
+const pdfNotes = computed(() => ({ deepseek: t.deepseekPdf, ocrspace: t.ocrspacePdf, mineru: t.mineru, uniparser: t.uni }))
 function pdfNotice(endpoint: string) {
-  if (endpoint.startsWith('https://api.deepseek.com/')) return t.deepseekPdf
-  if (endpoint.startsWith('https://mineru.net/')) return t.mineru
-  if (endpoint.startsWith('https://uniparser.dp.tech/')) return t.uni
+  if (/^https:\/\/[^/]+\.ocr\.space\//i.test(endpoint)) return pdfNotes.value.ocrspace
+  if (endpoint.startsWith('https://api.deepseek.com/')) return pdfNotes.value.deepseek
+  if (endpoint.startsWith('https://mineru.net/')) return pdfNotes.value.mineru
+  if (endpoint.startsWith('https://uniparser.dp.tech/')) return pdfNotes.value.uniparser
   return ''
 }
 const enabled = computed(() => rules.value && (hasApi(rules.value.policy) || !!whole.value ||
@@ -84,10 +87,10 @@ const { states, stored } = useKeyStatus(slot => {
   if (!opened.value || !rules.value) return ''
   const policy = draftPolicy.value
   if (slot === 'chat' || slot === 'embedding') return policy[slot].endpoint.trim()
-  if (slot === 'pdf') return whole.value ? policy.pdf : ''
+  if (slot === 'pdf') return whole.value ? policy.pdf + ' ' + (policy.pdfEndpoint?.trim() ?? '') : ''
   const spec = profile(policy, slot)
   if (!spec || spec.image === 'local') return ''
-  if (preset(spec.image)) return spec.image
+  if (preset(spec.image)) return spec.image + ' ' + spec.endpoint.trim()
   return spec.endpoint.trim() ? spec.image + ' ' + spec.endpoint.trim() : ''
 }, () => draftPolicy.value)
 
@@ -175,16 +178,24 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
 function selectImage(slot: ImageSlot, event: Event) {
   const value = (event.target as HTMLSelectElement).value as ImageSpec['image'] | 'follow'
   const policy = rules.value!.policy
+  const previous = profile(policy, slot)
+  if (previous?.image === 'ocrspace') previous.endpoint = ''
   if (value === 'follow') policy.embedded = null
   else if (slot === 'image') policy.image = value
   else policy.embedded = { endpoint: '', model: '', ...policy.embedded, image: value }
   changed(slot)
 }
 
+function resetKey(slot: ImageSlot | 'pdf') {
+  keys.value[slot] = empty()
+  rules.value!.policy.global = enabled.value ? 'manual' : 'off'
+}
+
 function changed(slot: ImageSlot | 'pdf') {
   const policy = rules.value!.policy
-  keys.value[slot] = empty()
-  if (slot !== 'pdf') {
+  if (slot === 'pdf') {
+    delete policy.pdfEndpoint
+  } else {
     if (slot === 'image' && policy.image === 'local' && policy.pdf === 'pages') policy.pdf = 'local'
     const spec = profile(policy, slot)
     if (spec && !custom(spec)) spec.endpoint = ''
@@ -196,7 +207,7 @@ function changed(slot: ImageSlot | 'pdf') {
       visionProtocol.value[slot] = 'chat'
     }
   }
-  policy.global = enabled.value ? 'manual' : 'off'
+  resetKey(slot)
 }
 
 function switchProtocol(kind: 'chat' | ImageSlot) {
@@ -333,6 +344,10 @@ defineExpose({ show, refresh })
             </label>
             <p v-if="slot === 'embedded'">{{ t.embeddedHint }}</p>
             <p v-if="spec && preset(spec.image)">{{ t[spec.image] }}</p>
+            <label v-if="spec?.image === 'ocrspace'" class="line">{{ t.proAddress }}
+              <input :id="slot + '-space-address'" type="url" v-model="spec.endpoint" :placeholder="t.spaceFree"
+                :aria-label="t[slot] + ' · ' + t.proAddress" spellcheck="false" autocomplete="off" @input="resetKey(slot)" />
+            </label>
             <template v-if="spec && custom(spec)">
               <label v-if="spec.image === 'vision'" class="line">{{ t.protocol }}
                 <select :id="kind + '-protocol'" v-model="visionProtocol[slot]" @change="switchProtocol(slot)">
@@ -381,7 +396,11 @@ defineExpose({ show, refresh })
           </label>
           <p v-if="rules.policy.pdf === 'pages'">{{ t.page }}</p>
           <template v-if="whole">
-            <p class="caution">{{ t.entire }} {{ whole === 'deepseek' ? t.deepseekPdf : whole === 'mineru' ? t.mineru : t.uni }}</p>
+            <p class="caution">{{ t.entire }} {{ pdfNotes[whole] }}</p>
+            <label v-if="whole === 'ocrspace'" class="line">{{ t.proAddress }}
+              <input id="pdf-space-address" type="url" v-model="rules.policy.pdfEndpoint" :placeholder="t.spaceFree"
+                :aria-label="t.pdf + ' · ' + t.proAddress" spellcheck="false" autocomplete="off" @input="resetKey('pdf')" />
+            </label>
             <div class="keys stack">
               <label class="line">{{ rules.policy.pdf === 'mineru' ? t.token : t.api }}
                 <input id="pdf-key" type="password" autocomplete="new-password" v-model="keys.pdf.key" :disabled="keys.pdf.remove"

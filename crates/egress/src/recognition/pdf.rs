@@ -237,8 +237,14 @@ pub(super) fn process(
     provider: Pdf,
     path: &Path,
     key: &str,
+    endpoint: &str,
 ) -> Result<Pages> {
     let mineru = match provider {
+        Pdf::OcrSpace => {
+            let limit = ocrspace::pdf_limit(endpoint, job.pages)?;
+            let bytes = read(path, job, limit)?;
+            return ocrspace::document(s, endpoint, key, bytes, job.pages);
+        }
         Pdf::Deepseek => {
             if job.pages > 1000 {
                 return Err(TOO_BIG);
