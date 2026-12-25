@@ -5,8 +5,6 @@ dialog.sheet {
   --row-gap: 10px;
   --control: 36px;
   --field-width: min(76%, calc(100% - 80px));
-  --field-edge: light-dark(#c9d4d4, #485e64);
-  --focus: light-dark(#3464aa, #8eb8fa);
   width: min(492px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
   padding: 0;

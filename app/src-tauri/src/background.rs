@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+mod appearance;
+use appearance::{ColorMode, ThemeColor};
 use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
     hotkey::{HotKey, Modifiers},
@@ -75,6 +77,8 @@ pub(super) struct Settings {
     formats: indexer::Formats,
     pub search: crate::history::Preferences,
     language: Language,
+    theme_color: ThemeColor,
+    color_mode: ColorMode,
     // 由 WebView 报告的系统语言只在本次运行中有效。
     #[serde(skip)]
     system_language: Language,
@@ -96,6 +100,8 @@ pub(super) struct Patch {
     formats: Option<indexer::Formats>,
     search: Option<crate::history::Preferences>,
     language: Option<Language>,
+    theme_color: Option<ThemeColor>,
+    color_mode: Option<ColorMode>,
     mcp: Option<McpEdit>,
     background: Option<bool>,
     silent_start: Option<bool>,
@@ -194,6 +200,8 @@ impl Settings {
             formats: Some(self.formats.clone()),
             search: Some(self.search),
             language: Some(self.language),
+            theme_color: Some(self.theme_color),
+            color_mode: Some(self.color_mode),
             mcp: None,
             background: Some(self.background),
             // 登录项和静默启动只由本机用户在设置中更改。
@@ -218,6 +226,8 @@ impl Settings {
             formats: patch.formats.unwrap_or_else(|| self.formats.clone()),
             search: patch.search.unwrap_or(self.search),
             language: patch.language.unwrap_or(self.language),
+            theme_color: patch.theme_color.unwrap_or(self.theme_color),
+            color_mode: patch.color_mode.unwrap_or(self.color_mode),
             system_language: self.system_language,
             background: patch.background.unwrap_or(self.background),
             silent_start: patch.silent_start.unwrap_or(self.silent_start),
@@ -274,14 +284,14 @@ fn tray(app: &AppHandle, settings: &Settings) -> tauri::Result<()> {
         tray.set_menu(Some(menu))?;
         tray.set_tooltip(Some(language.title()))?;
         match settings.tray_style {
-            TrayStyle::Color => tray.set_icon(Some(icon.clone()))?,
+            TrayStyle::Color => tray.set_icon(Some(settings.theme_color.icon(icon)))?,
             TrayStyle::Monochrome => tray.set_icon_templated(Some(monochrome(icon)))?,
         }
         return tray.set_visible(true);
     }
     let builder = TrayIconBuilder::with_id(TRAY);
     let builder = match settings.tray_style {
-        TrayStyle::Color => builder.icon(icon.clone()),
+        TrayStyle::Color => builder.icon(settings.theme_color.icon(icon)),
         TrayStyle::Monochrome => builder.icon_templated(monochrome(icon)),
     };
     builder
@@ -350,14 +360,31 @@ fn apply_icons(app: &AppHandle, old: &Settings, new: &Settings) -> Result<(), &'
             .set_title(new.locale().title())
             .map_err(|_| "无法更新窗口标题")?;
     }
-    if changed || old.tray_visible() != new.tray_visible() || old.tray_style != new.tray_style {
+    let recolor = old.theme_color != new.theme_color;
+    if changed
+        || old.tray_visible() != new.tray_visible()
+        || old.tray_style != new.tray_style
+        || (recolor && new.tray_visible() && new.tray_style == TrayStyle::Color)
+    {
         tray(app, new).map_err(|_| "无法更新菜单栏或托盘图标")?;
+    }
+    if recolor {
+        new.theme_color.apply_icon(app)?;
     }
     #[cfg(target_os = "macos")]
     if new.hide_dock {
         sync_dock(true)?;
     }
     Ok(())
+}
+
+// Tauri 开发模式在 setup 之后会写回默认 Dock 图标。
+#[cfg(all(dev, target_os = "macos"))]
+pub(super) fn restore_dev_icon(app: &AppHandle) {
+    let color = get_settings(app.state()).theme_color;
+    if color != ThemeColor::Default {
+        let _ = color.apply_icon(app);
+    }
 }
 
 pub(super) fn show(app: &AppHandle) {
@@ -420,6 +447,9 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
         let _ = store::user::User::open(&dir);
     }
     egress::set_system_proxy(state.settings.system_proxy);
+    if state.settings.color_mode != ColorMode::System {
+        handle.set_theme(state.settings.color_mode.theme());
+    }
     if let Err(error) = apply_icons(&handle, &Settings::default(), &state.settings) {
         let _ = apply_icons(&handle, &state.settings, &Settings::default());
         state.settings.background = false;
@@ -519,6 +549,12 @@ pub(super) fn set_system_language(
 #[tauri::command]
 pub(super) fn get_settings(state: State<'_, Mutex<Background>>) -> Settings {
     state.lock().unwrap().settings.clone()
+}
+
+// 手动模式也会改变 WebView 感知的系统外观。预览时同步原生窗口，取消后由界面恢复。
+#[tauri::command]
+pub(super) fn preview_color_mode(app: AppHandle, mode: ColorMode) {
+    app.set_theme(mode.theme());
 }
 
 #[tauri::command]
@@ -648,6 +684,9 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
         unregister(state.key);
     }
     egress::set_system_proxy(settings.system_proxy);
+    if state.settings.color_mode != settings.color_mode {
+        app.set_theme(settings.color_mode.theme());
+    }
     state.key = key;
     let formats_changed = state.settings.formats != settings.formats;
     state.settings = settings.clone();
@@ -671,6 +710,43 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appearance_survives_partial_edits_restart_and_cross_platform_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let old: Settings =
+            serde_json::from_str(r#"{"background":true,"trayStyle":"monochrome"}"#).unwrap();
+        assert_eq!(old.theme_color, ThemeColor::Default);
+        assert_eq!(old.color_mode.theme(), None);
+        let unknown: Settings = serde_json::from_str(
+            r#"{"themeColor":"future","colorMode":"future","shortcut":"Ctrl+K"}"#,
+        )
+        .unwrap();
+        assert_eq!(unknown.theme_color, ThemeColor::Default);
+        assert_eq!(unknown.color_mode, ColorMode::System);
+        assert_eq!(unknown.shortcut, "Ctrl+K");
+
+        let next = old
+            .patched(serde_json::from_str(r#"{"themeColor":"cyan","colorMode":"dark"}"#).unwrap());
+        assert_eq!(next.tray_style, TrayStyle::Monochrome);
+        assert_eq!(next.color_mode.theme(), Some(tauri::Theme::Dark));
+        let edited = next.patched(serde_json::from_str(r#"{"language":"en"}"#).unwrap());
+        save(dir.path(), &edited).unwrap();
+        let restored = read(dir.path());
+        assert_eq!(restored, edited);
+        let imported = old.patched(restored.import_patch(false).unwrap());
+        assert_eq!(imported.theme_color, ThemeColor::Cyan);
+        assert_eq!(imported.color_mode, ColorMode::Dark);
+        assert_eq!(imported.tray_style, TrayStyle::Monochrome);
+        let light = imported.patched(serde_json::from_str(r#"{"colorMode":"light"}"#).unwrap());
+        assert_eq!(light.color_mode.theme(), Some(tauri::Theme::Light));
+        assert_eq!(light.theme_color, ThemeColor::Cyan);
+        let reset = light.patched(
+            serde_json::from_str(r#"{"themeColor":"default","colorMode":"system"}"#).unwrap(),
+        );
+        assert_eq!(reset.theme_color, ThemeColor::Default);
+        assert_eq!(reset.color_mode.theme(), None);
+    }
 
     #[test]
     fn language_defaults_to_system_and_follows_portable_settings() {
@@ -945,6 +1021,8 @@ mod tests {
             formats: Default::default(),
             search: Default::default(),
             language: Language::Ja,
+            theme_color: ThemeColor::Purple,
+            color_mode: ColorMode::Dark,
             system_language: Language::System,
             background: true,
             silent_start: true,

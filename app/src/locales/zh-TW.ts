@@ -263,6 +263,12 @@ export const settingsText = {
   silentWin: '啟動時隱藏主視窗。按一下系統匣圖示或再次開啟兔搜即可顯示。',
   searchSettings: '搜尋', history: '保留搜尋紀錄', clearHistory: '清除搜尋紀錄', clearConfirm: '要清除搜尋紀錄嗎？已儲存的搜尋會保留。', distance: 'NEAR 預設距離',
   language: '介面語言', system: '依系統設定',
+  appearance: '外觀模式', modes: { system: '跟隨系統', light: '淺色', dark: '暗夜' },
+  themeColor: '主題色',
+  colors: {
+    default: '松石綠', red: '海棠紅', orange: '蜜杏橙', yellow: '桂花黃',
+    green: '春芽綠', cyan: '湖水青', blue: '晴空藍', purple: '藤蘿紫',
+  },
   backup: '設定備份', import: '匯入設定', export: '匯出設定',
   title: '設定', background: '關閉視窗後在背景執行', shortcut: '全域搜尋快速鍵',
   tray: '背景繼續更新索引，可從系統匣開啟或結束兔搜。',

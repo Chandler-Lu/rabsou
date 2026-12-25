@@ -70,13 +70,9 @@
 .reader mark.focus { background: #ffbd58; color: #422803; box-shadow: 0 1px #b16a00; }
 .reader mark[data-break]::after { content: '↵'; }
 .comment { color: var(--muted); }
-.keyword { color: #7946ac; }
+.keyword { color: light-dark(#7946ac, #d4acff); }
 .string { color: var(--green); }
-.number { color: #a04927; }
-@media (prefers-color-scheme: dark) {
-  .keyword { color: #d4acff; }
-  .number { color: #ffb597; }
-}
+.number { color: light-dark(#a04927, #ffb597); }
 @media (max-width: 690px) {
   .summary, .ordering { gap: 7px; }
   .ordering button { padding-left: 7px; }

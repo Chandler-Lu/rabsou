@@ -857,6 +857,7 @@ fn main() -> std::process::ExitCode {
             backup::cancel_backup,
             backup::import_settings,
             background::get_settings,
+            background::preview_color_mode,
             login::get_login_status,
             background::formats_get,
             background::formats_set,
@@ -892,6 +893,10 @@ fn main() -> std::process::ExitCode {
         .build(tauri::generate_context!())
         .expect("应用启动失败")
         .run(|app, event| {
+            #[cfg(all(dev, target_os = "macos"))]
+            if matches!(event, tauri::RunEvent::Ready) {
+                background::restore_dev_icon(app);
+            }
             #[cfg(target_os = "macos")]
             if matches!(event, tauri::RunEvent::Reopen { .. }) {
                 background::show(app);

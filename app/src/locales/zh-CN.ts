@@ -263,6 +263,12 @@ export const settingsText = {
   silentWin: '启动时隐藏主窗口。点击托盘图标或再次打开兔搜即可显示。',
   searchSettings: '检索', history: '记录搜索历史', clearHistory: '清空搜索历史', clearConfirm: '清空搜索历史？保存的搜索会保留。', distance: 'NEAR 默认距离',
   language: '界面语言', system: '跟随系统',
+  appearance: '外观模式', modes: { system: '跟随系统', light: '浅色', dark: '暗夜' },
+  themeColor: '主题色',
+  colors: {
+    default: '松石绿', red: '海棠红', orange: '蜜杏橙', yellow: '桂花黄',
+    green: '春芽绿', cyan: '湖水青', blue: '晴空蓝', purple: '藤萝紫',
+  },
   backup: '设置备份', import: '导入设置', export: '导出设置',
   title: '设置', background: '关闭窗口后在后台运行', shortcut: '全局唤出快捷键',
   tray: '后台继续更新索引，可从托盘打开或退出兔搜。',

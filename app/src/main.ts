@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createPinia } from 'pinia'
-import { createApp, watchEffect } from 'vue'
+import { createApp, watch, watchEffect } from 'vue'
 import App from './App.vue'
+import { appearance, applyAppearance, readAppearance, savedAppearance } from './appearance'
 import { backend, searchPreferences } from './backend'
 import { displayName, locale, preference, resolveLanguage, settingsText, systemLocale } from './messages'
 
@@ -26,11 +27,16 @@ async function start() {
       const settings = await backend.settings()
       Object.assign(searchPreferences, settings.search)
       preference.value = settings.language ?? 'system'
+      savedAppearance.value = readAppearance(settings)
       hideDeepPrompt = settings.hideDeepPrompt ?? false
       warning = settings.warning ?? ''
     } catch { warning = settingsText.readFailed }
   }
+  watch(() => appearance.value.colorMode, mode => {
+    if (window.__TAURI__) void backend.previewColorMode(mode).catch(() => {})
+  })
   watchEffect(() => {
+    applyAppearance(document.documentElement, appearance.value)
     document.documentElement.lang = locale.value
     document.title = displayName.value
   })

@@ -36,6 +36,7 @@ window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   if (command === 'wake_ready') return 42
   if (command === 'input_ready') return 210
   if (command === 'set_system_language') return
+  if (command === 'preview_color_mode') return
   if (command === 'get_settings') return { language: 'zh-CN', background: false, shortcut: '', trayStyle: 'color', hideDock: false }
   if (command === 'get_login_status') return 'disabled'
   if (command === 'index_status') {
@@ -709,7 +710,7 @@ window.checkDesktop = async () => {
     await click('.catalog .heading button')
     await click('.show-settings')
     if (el('.settings').textContent.includes('默认显示分布栏')) throw Error('设置里仍有分布栏开关')
-    if (el('#hotkey').value || el('.settings input').checked || el('.proxy input').checked) throw Error('默认设置错误')
+    if (el('#hotkey').value || el('.settings .background input').checked || el('.proxy input').checked) throw Error('默认设置错误')
     await click('.proxy input')
     await click('.settings .actions button')
     await click('.show-settings')
@@ -717,7 +718,7 @@ window.checkDesktop = async () => {
     await click('.proxy input')
     const mac = navigator.platform.includes('Mac')
     if (!!el('.settings .dock') !== mac || !el('[value="color"]').checked) throw Error('图标默认值错误')
-    await click('.settings input')
+    await click('.settings .background input')
     await click('.choice label:last-child')
     if (mac) await click('.dock input')
     await record('KeyR', 'r')
@@ -1573,7 +1574,8 @@ window.checkBackup = async (keep = '') => {
   const update = () => updateStatus({ ...statusFixture, generation: 17 + repaired,
     projects: [{ ...statusFixture.projects[0], missing: paths }] })
   core.invoke = async (cmd, args) => {
-    if (cmd === 'get_settings' && imported) return { language: 'zh-CN', background: true, shortcut: 'Ctrl+K', trayStyle: 'monochrome', hideDock: false }
+    if (cmd === 'get_settings' && imported) return { language: 'zh-CN', background: true, shortcut: 'Ctrl+K', trayStyle: 'monochrome', hideDock: false,
+      themeColor: 'purple', colorMode: 'dark' }
     if (cmd === 'export_settings') {
       if (args.password !== demo) throw Error('备份密码未提交')
       calls.push([args.includeProjects, args.includeKeys])
@@ -1634,7 +1636,8 @@ window.checkBackup = async (keep = '') => {
     if (keep === 'preview') return true
     await click('.backup .primary')
     await nextFrame()
-    if (!el('.settings [role=status]').textContent.includes('待修正') || !el('.settings input').checked) throw Error('未刷新导入结果')
+    if (!el('.settings [role=status]').textContent.includes('待修正') || !el('.settings .background input').checked) throw Error('未刷新导入结果')
+    if (el('.settings [name=theme-color]:checked').value !== 'purple' || el('.settings [name=color-mode]:checked').value !== 'dark') throw Error('未刷新导入的外观')
     await click('.settings .actions button')
     await click('.folder')
     await click('.project-menu .manage')
@@ -1705,6 +1708,74 @@ window.checkExpansion = async () => {
     if (input.value !== 'dsth' || el('.interpreted') || checks !== 1 || queries.length !== 4) throw Error('撤销或首轮复用失败')
     return { searches: queries.map(q => q.text), checks, undo: true }
   } finally { core.invoke = original }
+}
+
+// 在旧设置上预览全部组合，再验证取消、失败、重试和重新打开。
+window.checkAppearance = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  const mode = value => click('.settings [name=color-mode][value=' + value + ']')
+  const choose = value => click('.settings [name=theme-color][value=' + value + ']')
+  const root = document.documentElement
+  const colors = ['default', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'purple']
+  const logo = el('header img')
+  const initial = logo.src
+  let saved = await original('get_settings')
+  let writes = 0, fail = false
+  let nativeMode = 'system'
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_settings') return saved
+    if (cmd === 'preview_color_mode') { nativeMode = args.mode; return }
+    if (cmd === 'set_settings') {
+      if (fail) throw '无法保存设置，请检查数据目录权限'
+      writes++
+      return saved = { ...saved, ...args.patch }
+    }
+    return original(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    checkInsets('.settings')
+    if (root.dataset.themeColor !== 'default' || root.dataset.colorMode !== 'system') throw Error('旧版外观默认值错误')
+    for (const style of ['system', 'light', 'dark']) {
+      await mode(style)
+      if (nativeMode !== style) throw Error('预览未同步原生窗口外观')
+      const buttons = new Set()
+      for (const color of colors) {
+        await choose(color)
+        if (root.dataset.themeColor !== color || root.dataset.colorMode !== style) throw Error('外观预览没有同步')
+        if (style !== 'system' && getComputedStyle(root).colorScheme !== style) throw Error('手动深浅色失效')
+        await logo.decode()
+        if (logo.src !== el('.swatches input:checked + .sample img').src || logo.src !== el('.tray-style img').src) throw Error('彩色图标预览不一致')
+        buttons.add(getComputedStyle(el('.settings .primary')).backgroundColor)
+      }
+      if (buttons.size !== 8) throw Error('按钮颜色没有跟随主题')
+    }
+    await click('.settings .actions button')
+    if (writes || logo.src !== initial || root.dataset.colorMode !== 'system' || nativeMode !== 'system') throw Error('取消未恢复原外观')
+    await click('.show-settings')
+    await mode('dark')
+    await choose('cyan')
+    await click('.tray-style [value=monochrome]')
+    fail = true
+    await click('.settings .primary')
+    if (writes || !el('.settings[open] [role=alert]')) throw Error('保存失败未保留草稿或未报错')
+    fail = false
+    await click('.settings .primary')
+    if (saved.themeColor !== 'cyan' || saved.colorMode !== 'dark' || saved.trayStyle !== 'monochrome') throw Error('保存外观或黑白图标失败')
+    await click('.show-settings')
+    if (!el('.settings [value=cyan]').checked || !el('.settings [value=dark]').checked) throw Error('保存后外观回显错误')
+    await choose('default')
+    await mode('system')
+    await click('.settings .primary')
+    if (writes !== 2 || logo.src !== initial || saved.trayStyle !== 'monochrome') throw Error('恢复默认颜色影响黑白图标')
+    return { colors: colors.length, modes: 3, cancel: true, retry: true, monochrome: true, writes }
+  } finally {
+    el('.settings').close()
+    core.invoke = original
+  }
 }
 
 window.checkStartup = async () => {

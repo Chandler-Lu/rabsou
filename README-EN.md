@@ -145,6 +145,7 @@ Cite the source using `projects`, `relative`, and `location`. Use `rootId` to di
 
 ## Everyday use
 
+- **Appearance.** Choose System, Light, or Dark in **Settings**. Preview Jade (the default), Rose, Apricot, Honey, Sprout, Lagoon, Sky, or Lilac. Saving updates the running app’s icon and the color menu bar or tray icon. Monochrome icons keep their original appearance.
 - **Startup.** In **Settings**, turn on **Launch at login** and save. If macOS requests approval, allow RabSou in **System Settings → General → Login Items & Extensions**. After moving the Windows folder, turn off launch at login, save, then enable it from the new location. **Start silently** is independent. It hides the window while indexing continues. Click the menu bar or tray icon, open RabSou again, or use your global shortcut to show the window.
 - **Keep the index up to date.** RabSou updates the index as files change. Enable **Keep running when the window closes** to bring RabSou back with a custom global shortcut, from the menu bar, or from the system tray.
 - **Search offline.** When an external or network drive disconnects, you can still search its last indexed text.

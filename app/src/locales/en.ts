@@ -213,6 +213,12 @@ export const settingsText = {
   silentWin: 'Start with the window hidden. Click the system tray icon or open RabSou again to show it.',
   searchSettings: 'Search', history: 'Keep search history', clearHistory: 'Clear search history', clearConfirm: 'Clear search history? Saved searches will be kept.', distance: 'Default NEAR distance',
   language: 'Language', system: 'Use system language',
+  appearance: 'Appearance', modes: { system: 'System', light: 'Light', dark: 'Dark' },
+  themeColor: 'Theme color',
+  colors: {
+    default: 'Jade', red: 'Rose', orange: 'Apricot', yellow: 'Honey',
+    green: 'Sprout', cyan: 'Lagoon', blue: 'Sky', purple: 'Lilac',
+  },
   backup: 'Settings backup', import: 'Import settings', export: 'Export settings',
   title: 'Settings', background: 'Keep running when the window closes', shortcut: 'Global search shortcut',
   tray: 'Indexing continues in the background. Open or quit RabSou from the system tray.',

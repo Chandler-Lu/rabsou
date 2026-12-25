@@ -2,8 +2,8 @@
 <script setup lang="ts">
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import icon from '../src-tauri/icons/icon.svg'
-import folder from './folder.svg'
+import { appearance, themeIcon } from './appearance'
+import FolderArt from './FolderArt.vue'
 import { displayName, locale, modelText, naturalText, answerText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
 import { backend, percent, sizeLabel, type SortKey, type Counts, type VectorProgress } from './backend'
 import DuplicatesDialog from './DuplicatesDialog.vue'
@@ -337,7 +337,7 @@ onUnmounted(() => {
     </aside>
     <aside v-else-if="reading">{{ u.reading }}</aside>
     <header>
-      <img :src="icon" width="34" height="34" :alt="displayName" />
+      <img :src="themeIcon(appearance.themeColor)" width="34" height="34" :alt="displayName" />
       <div class="searchbox">
         <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
         <input ref="input" v-model="query" :placeholder="prompt" :aria-label="prompt"
@@ -496,7 +496,7 @@ onUnmounted(() => {
         <p>{{ f.queryHint }}</p>
       </template>
       <template v-else-if="!status || (!active && !temporary)">
-        <img :src="folder" alt="" width="215" height="127" />
+        <FolderArt width="215" height="127" />
         <h2>{{ f.start }}</h2>
         <p>{{ f.formats }}</p>
         <button class="primary" :disabled="!status" @click="projects?.show('new')">{{ f.create }}</button>
@@ -529,7 +529,7 @@ onUnmounted(() => {
         <button v-if="!temporary && currentSpec" class="secondary" @click="tools?.show('diagnose')">{{ u.diagnose }}</button>
       </template>
       <template v-else>
-        <img :src="folder" alt="" width="168" height="99" />
+        <FolderArt width="168" height="99" />
         <h2>{{ t.ready(status.indexed) }}</h2>
         <p v-if="options.regex">{{ t.regexGuide }}</p>
         <p v-else-if="options.nameOnly">{{ t.nameGuide }}</p>

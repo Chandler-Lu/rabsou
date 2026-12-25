@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { reactive } from 'vue'
+import type { Appearance } from './appearance'
 import { folderText, searchText as t, type Language, type Locale } from './messages'
 
 export type Folder = {
@@ -34,7 +35,7 @@ export type HistoryRecord = {
   id: number, spec: SearchSpec, projectId: number, name: string | null,
   lastUsed: number, useCount: number, lastTotal: number | null
 }
-export type Settings = {
+export type Settings = Appearance & {
   search: typeof searchPreferences
   language: Language
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean,
@@ -282,6 +283,7 @@ export const backend = {
   formatsGet: () => core().invoke<Formats>('formats_get'),
   formatsSet: (rules: Formats['rules']) => core().invoke<Formats>('formats_set', { rules }),
   settings: () => core().invoke<Settings>('get_settings'),
+  previewColorMode: (mode: Appearance['colorMode']) => core().invoke<void>('preview_color_mode', { mode }),
   loginStatus: () => core().invoke<LoginStatus>('get_login_status'),
   mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
   saveSettings: (patch: Partial<Settings> & { autoStart?: boolean, mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),

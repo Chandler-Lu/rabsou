@@ -83,6 +83,7 @@ const messages: Record<string, Translation> = {
   '无法隐藏 Dock 图标': ['無法隱藏 Dock 圖示', 'Couldn’t hide the Dock icon.', 'Dock アイコンを隠せません。'],
   '无法更新菜单栏或托盘图标': ['無法更新選單列或系統匣圖示', 'Couldn’t update the menu bar or tray icon.', 'メニューバーまたはトレイのアイコンを更新できません。'],
   '无法更新窗口标题': ['無法更新視窗標題', 'Couldn’t update the window title.', 'ウィンドウタイトルを更新できません。'],
+  '无法更新应用图标': ['無法更新應用程式圖示', 'Couldn’t update the app icon.', 'アプリのアイコンを更新できません。'],
   '无法确定数据目录': ['找不到資料目錄', 'Couldn’t locate the data folder.', 'データフォルダーが見つかりません。'],
   '无法保存 MCP 授权，请检查项目和索引库权限。': ['無法儲存 MCP 授權，請檢查專案和索引資料庫的權限。', 'Couldn’t save MCP permissions. Check project and index database permissions.', 'MCP のアクセス権を保存できません。プロジェクトとインデックスの権限を確認してください。'],
   '未找到 MCP 程序，请重新安装完整的兔搜。': ['找不到 MCP 程式，請重新安裝完整的兔搜。', 'MCP executable missing. Reinstall the full version of RabSou.', 'MCP プログラムがありません。RabSou を再インストールしてください。'],

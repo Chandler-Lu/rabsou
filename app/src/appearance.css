@@ -1,0 +1,56 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+:root {
+  color-scheme: light dark;
+  --ink: light-dark(#172f32, #e0ecea);
+  --paper: light-dark(#fff, #192226);
+  --active: light-dark(#eaf6f2, #1c3d3c);
+  --soft: light-dark(#dcefe9, #26524e);
+  --edge: light-dark(#a5bcb6, #546b6c);
+  --warning: light-dark(#90450e, #ffc488);
+  --warning-bg: light-dark(#fff5df, #423323);
+  --accent: light-dark(#11675c, #208274);
+  --accent-hover: light-dark(#09584e, #167368);
+  --contrast: #fff;
+  --green: light-dark(#11675c, #7ddbc9);
+  --muted: light-dark(#536c6a, #a8bebc);
+  --line: light-dark(#dce7e4, #344449);
+  --mist: light-dark(#f4f8f7, #202e32);
+  --placeholder: light-dark(#728481, #95aba9);
+  --snippet: light-dark(#344f50, #d2dfdd);
+  --focus: light-dark(#3464aa, #8eb8fa);
+  --field-edge: light-dark(#c9d4d4, #485e64);
+  --focus-halo: #11675c14;
+  --status-dot: light-dark(#2f8974, #7ddbc9);
+}
+
+:root[data-color-mode="light"] { color-scheme: light; }
+:root[data-color-mode="dark"] { color-scheme: dark; }
+
+/* 图标使用原色，白字按钮单独选用较深的同色。 */
+:root[data-theme-color="red"]    { --accent: #ad4058; }
+:root[data-theme-color="orange"] { --accent: #a9521e; }
+:root[data-theme-color="yellow"] { --accent: #8b6506; }
+:root[data-theme-color="green"]  { --accent: #407a37; }
+:root[data-theme-color="cyan"]   { --accent: #126f7f; }
+:root[data-theme-color="blue"]   { --accent: #376ab2; }
+:root[data-theme-color="purple"] { --accent: #7652ab; }
+
+:root[data-theme-color]:not([data-theme-color="default"]) {
+  --ink: light-dark(color-mix(in srgb, var(--tint) 14%, #131926), color-mix(in srgb, var(--tint) 10%, #f5f6fa));
+  --paper: light-dark(#fff, color-mix(in srgb, var(--tint) 8%, #14181e));
+  --muted: light-dark(color-mix(in srgb, var(--tint) 18%, #4d505c), color-mix(in srgb, var(--tint) 18%, #c3c9d2));
+  --mist: color-mix(in srgb, var(--tint) 7%, var(--paper));
+  --active: light-dark(color-mix(in srgb, var(--tint) 12%, white), color-mix(in srgb, var(--tint) 22%, var(--paper)));
+  --soft: light-dark(color-mix(in srgb, var(--tint) 18%, white), color-mix(in srgb, var(--tint) 32%, var(--paper)));
+  --line: color-mix(in srgb, var(--tint) 15%, light-dark(#f2f2f4, #333841));
+  --edge: color-mix(in srgb, var(--tint) 28%, light-dark(#bfc4cd, #565d68));
+  --field-edge: color-mix(in srgb, var(--tint) 20%, light-dark(#e1e3e8, #414750));
+  --green: light-dark(color-mix(in srgb, var(--accent) 86%, black), color-mix(in srgb, var(--tint) 40%, white));
+  --accent-hover: color-mix(in srgb, var(--accent) 86%, black);
+  --placeholder: var(--muted);
+  --snippet: color-mix(in srgb, var(--ink) 62%, var(--muted));
+  --focus: var(--green);
+  --focus-halo: color-mix(in srgb, var(--tint) 16%, transparent);
+  --status-dot: var(--green);
+  --settings-icon: var(--green);
+}

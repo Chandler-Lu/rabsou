@@ -6,8 +6,9 @@ import { formatsText } from './messages'
 import AboutSection from './AboutSection.vue'
 import BackupDialog from './BackupDialog.vue'
 import ModelDialog from './ModelDialog.vue'
-import icon from '../src-tauri/icons/icon.svg'
-import { ref } from 'vue'
+import { onUnmounted, ref, watchEffect } from 'vue'
+import { previewAppearance, readAppearance, savedAppearance, themeIcon } from './appearance'
+import AppearancePicker from './AppearancePicker.vue'
 import McpDialog from './McpDialog.vue'
 import { backend, searchPreferences, type LoginStatus, type Project, type Settings } from './backend'
 import { languageNames, preference, systemLocale, folderText as f, settingsText as t, mcpText as m, privacyText, modelText } from './messages'
@@ -38,7 +39,11 @@ const message = ref('')
 const mcpOpen = ref(false)
 const login = ref<LoginStatus>()
 const autoStart = ref(false)
-const draft = ref<Settings>({ search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
+const draft = ref<Settings>({ ...savedAppearance.value, search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
+watchEffect(() => {
+  previewAppearance.value = shown.value ? readAppearance(draft.value) : undefined
+})
+onUnmounted(() => { previewAppearance.value = undefined })
 const mac = navigator.platform.includes('Mac')
 const display = (s: string) => mac ? s.replace('Meta', '⌘').replace('Alt', '⌥').replace('Ctrl', '⌃').replace('Shift', '⇧') : s.replace('Meta', 'Win')
 
@@ -47,8 +52,10 @@ async function load() {
   login.value = status
   autoStart.value = status === 'enabled' || status === 'approval'
   preference.value = value.language ?? 'system'
+  savedAppearance.value = readAppearance(value)
   Object.assign(searchPreferences, value.search)
   draft.value = {
+    ...savedAppearance.value,
     search: { ...searchPreferences },
     language: preference.value, background: value.background, shortcut: value.shortcut,
     silentStart: value.silentStart ?? false,
@@ -100,6 +107,7 @@ async function save() {
     const stopped = searchPreferences.history && !draft.value.search.history
     Object.assign(searchPreferences, saved.search ?? draft.value.search)
     preference.value = saved.language
+    savedAppearance.value = readAppearance(saved)
     if (stopped) await clearHistory()
     emit('warning', saved.warning ?? '')
     dialog.value?.close()
@@ -114,7 +122,8 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
 <template>
   <FormatDialog ref="formatDialog" />
   <SynonymDialog ref="synonyms" @changed="emit('dictionary')" />
-  <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading" @close="shown = false">
+  <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading" @close="shown = false"
+    @cancel="saving && $event.preventDefault()">
     <div class="heading"><h2 id="settings-heading">{{ t.title }}</h2></div>
     <div class="scroll">
       <div class="stack">
@@ -124,7 +133,10 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
             <option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option>
           </select>
         </label>
-        <label class="line switch">{{ t.background }}<input type="checkbox" v-model="draft.background" /></label>
+        <AppearancePicker v-model:theme-color="draft.themeColor" v-model:color-mode="draft.colorMode" :disabled="saving" />
+      </div>
+      <div class="stack divider">
+        <label class="line switch background">{{ t.background }}<input type="checkbox" v-model="draft.background" /></label>
         <label class="line switch auto-start">{{ t.autoStart }}
           <input type="checkbox" v-model="autoStart" :disabled="saving || !login" />
         </label>
@@ -140,7 +152,7 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
           <div class="choice segmented">
             <label>
               <input type="radio" name="tray-style" value="color" v-model="draft.trayStyle" />
-              <img :src="icon" width="19" height="19" alt="" />{{ t.color }}
+              <img :src="themeIcon(draft.themeColor)" width="19" height="19" alt="" />{{ t.color }}
             </label>
             <label>
               <input type="radio" name="tray-style" value="monochrome" v-model="draft.trayStyle" />
@@ -202,7 +214,7 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
     <p v-if="success" role="status">{{ success() }}</p>
     <p v-if="message" role="alert">{{ feedback(message) }}</p>
     <div class="actions">
-      <button @click="dialog?.close()">{{ f.cancel }}</button>
+      <button :disabled="saving" @click="dialog?.close()">{{ f.cancel }}</button>
       <button class="primary" :disabled="saving" @click="save">{{ f.save }}</button>
     </div>
   </dialog>

@@ -210,6 +210,12 @@ export const settingsText = {
   silentWin: '起動時にウィンドウを隠します。トレイのアイコンをクリックするか、RabSou をもう一度開くと表示されます。',
   searchSettings: '検索', history: '検索履歴を残す', clearHistory: '検索履歴を消去', clearConfirm: '検索履歴を消去しますか？保存した検索条件は残ります。', distance: 'NEAR の既定の距離',
   language: '表示言語', system: 'システム設定に従う',
+  appearance: '外観モード', modes: { system: 'システム', light: 'ライト', dark: 'ダーク' },
+  themeColor: 'テーマカラー',
+  colors: {
+    default: '翡翠', red: '紅梅', orange: '杏色', yellow: '金木犀',
+    green: '若葉', cyan: '浅葱', blue: '空色', purple: '藤色',
+  },
   backup: '設定のバックアップ', import: '設定を読み込む', export: '設定を書き出す',
   title: '設定', background: 'ウィンドウを閉じてもバックグラウンドで実行', shortcut: '検索を呼び出すグローバルショートカット',
   tray: 'バックグラウンドでインデックスを更新します。システムトレイから RabSou を表示・終了できます。',
