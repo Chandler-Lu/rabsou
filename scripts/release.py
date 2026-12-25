@@ -6,7 +6,8 @@ import shutil
 import subprocess
 
 
-BUNDLE = Path("target/release/bundle")
+# 预发布构建可使用独立目录，保留已验证的旧版程序和配套运行库。
+BUNDLE = Path(os.environ.get("RABSOU_RELEASE_DIR", "target/release")) / "bundle"
 
 
 def prepare_build(target):

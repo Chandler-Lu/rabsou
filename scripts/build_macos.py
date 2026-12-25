@@ -35,13 +35,14 @@ def signing_identity():
     return identity
 
 
-def sign_bundle(package, identity):
-    """先签内嵌动态库和 MCP 程序，再签应用。只用于本机构建，不联系时间戳服务器。"""
+def sign_bundle(package, identity, *, hardened=False):
+    """本机先签动态库和 MCP，再签应用。公证归档另启加固运行时。"""
     resources = package / "Contents/Resources"
+    options = ["--options", "runtime"] if hardened else []
     for item in (resources / "libpdfium.dylib", resources / "libonnxruntime.dylib",
                  package / "Contents/MacOS/rabsou-mcp", package):
         signed = subprocess.run(
-            ["codesign", "--force", "--timestamp=none", "--sign", identity, item],
+            ["codesign", "--force", "--timestamp=none", *options, "--sign", identity, item],
             capture_output=True,
         )
         if signed.returncode:
@@ -124,7 +125,7 @@ def main():
     binary = config["mainBinaryName"]
     for name in (binary, "rabsou-mcp", "rabsou-cli"):
         verify_deployment_target(source / name, minimum)
-    release = Path("target/release")
+    release = BUNDLE.parent
     output = BUNDLE / "macos"
     output.mkdir(exist_ok=True, parents=True)
     destination = output / "RabSou.app"
