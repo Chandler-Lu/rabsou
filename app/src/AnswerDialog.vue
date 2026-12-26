@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import AnswerCopy from "./AnswerCopy.vue"
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { backend, type Answer, type NaturalPlan, type Reference, type Status } from './backend'
@@ -186,6 +187,7 @@ defineExpose({ show, forget })
             <p>{{ t.disclaimer }}</p>
           </div>
           <div class="turn-actions">
+            <AnswerCopy :answer="answer" />
             <button v-if="index === turns.length - 1 && !current" class="regenerate" @click="run(answer.question, true)">{{ t.regenerate }}</button>
           </div>
         </article>
@@ -231,5 +233,5 @@ defineExpose({ show, forget })
 .turn + .turn { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
 .follow { display: flex; align-items: center; gap: 8px; padding-block: 4px; }
 .follow input { flex: 1; min-width: 0; }
-.turn-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.turn-actions { display: flex; justify-content: flex-end; align-items: start; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 </style>

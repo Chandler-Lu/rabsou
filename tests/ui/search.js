@@ -2664,3 +2664,25 @@ window.checkConversation = async () => {
     return { sent, closed, regenerated }
   } finally { core.invoke = original }
 }
+
+window.checkAnswerCopy = async () => {
+  const previous = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  const output = []
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { output.push(value) } } })
+  try {
+    await window.checkAnswers(true)
+    const click = async s => { document.querySelector('.answers .copy-answer ' + s).click(); await nextFrame(); await nextFrame() }
+    await click('summary')
+    await click('.plain')
+    await click('summary')
+    if (!document.querySelector('.answers .copy-answer button').classList.contains('plain')) throw Error('上次复制格式未记住')
+    await click('.markdown')
+    if (!output[0].startsWith('问：') || !output[1].startsWith('**问：**') ||
+      output.some(s => !s.includes('（未找到依据）') || !s.includes('（部分有依据）') || !s.includes('原文😀') || s.includes('<img>'))) throw Error('复制结果有误')
+    return { formats: output.length, remembered: true }
+  } finally {
+    if (previous) Object.defineProperty(navigator, 'clipboard', previous)
+    else delete navigator.clipboard
+    document.querySelector('.answers .heading button')?.click()
+  }
+}

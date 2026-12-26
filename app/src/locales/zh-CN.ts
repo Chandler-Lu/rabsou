@@ -1,5 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export const answerText = {
+  quoted: (s: string) => '：“' + s + '”',
+  copy: '复制',
+  markdown: '复制为 Markdown',
+  plain: '复制为纯文本',
+  copied: '已复制',
+  copyFailed: '复制失败，请检查剪贴板权限。',
+  question: '问：',
+  partialMark: '（部分有依据）',
+  missingMark: '（未找到依据）',
   follow: '继续提问…',
   send: '发送',
   limit: '请开始新的问答',

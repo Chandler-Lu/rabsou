@@ -4,6 +4,15 @@ function pages(values: number[]) {
 }
 
 export const answerText = {
+  quoted: (s: string) => '「' + s + '」',
+  copy: 'コピー',
+  markdown: 'Markdown でコピー',
+  plain: 'プレーンテキストでコピー',
+  copied: 'コピーしました',
+  copyFailed: 'クリップボードの権限を確認してください。',
+  question: '質問：',
+  partialMark: '（一部に根拠あり）',
+  missingMark: '（根拠なし）',
   follow: '追加の質問…',
   send: '送信',
   limit: '新しい会話を開始してください',

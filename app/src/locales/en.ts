@@ -7,6 +7,15 @@ function pages(values: number[]) {
 }
 
 export const answerText = {
+  quoted: (s: string) => ' “' + s + '”',
+  copy: 'Copy',
+  markdown: 'Copy as Markdown',
+  plain: 'Copy as plain text',
+  copied: 'Copied',
+  copyFailed: 'Copy failed. Check clipboard access.',
+  question: 'Question:',
+  partialMark: ' (partially supported)',
+  missingMark: ' (unsupported)',
   follow: 'Ask a follow-up…',
   send: 'Send',
   limit: 'Start a new conversation',
