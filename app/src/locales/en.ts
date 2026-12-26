@@ -164,6 +164,8 @@ export const failureText = {
 }
 
 export const searchText = {
+  ranked: (n: number) => `Top ${n} ranked`,
+  counting: 'Counting matches',
   desktop: 'Open this in the RabSou desktop app.', searching: 'Searching…', verified: 'Checked',
   regularName: 'Search file names with a regular expression', regularContent: 'Search file names and contents with a regular expression',
   namePrompt: 'Search file names, e.g. *.docx', contentPrompt: 'Search file names and contents',
@@ -451,6 +453,7 @@ export const duplicatesText = {
 }
 
 export const toolsText = {
+  exportWait: 'All results will be exported when counting finishes.',
   columns: 'Columns', facetColumn: 'Breakdown', previewColumn: 'Preview',
   ignored: 'Missing folders skipped · {n}',
   saved: 'Saved searches',

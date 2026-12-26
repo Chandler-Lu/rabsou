@@ -123,7 +123,7 @@ export function useWorkspace(search: ReturnType<typeof useSearch>, input: Ref<HT
   function pop(index?: number) { search.back(index); focus() }
   function toggleFacets() { expanded.value = !expanded.value }
   function output() {
-    if (!pending.value && !approximating.value && hits.value.length) tools.value?.show('export')
+    if ((!pending.value || search.ranked.value) && !approximating.value && hits.value.length) tools.value?.show('export')
   }
   function shortcut(e: KeyboardEvent) {
     if (e.target === input.value && library.value?.key(e)) return true

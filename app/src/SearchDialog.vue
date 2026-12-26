@@ -5,7 +5,7 @@ import { backend, type Diagnosis, type SearchSpec } from './backend'
 import { modelText, diagnosticText as d, formatsText, failureText, filterText, folderText, toolsText as t } from './messages'
 import { feedback } from './locales/feedback'
 
-const props = defineProps<{ generation: number, spec?: SearchSpec, queryId?: number }>()
+const props = defineProps<{ generation: number, spec?: SearchSpec, queryId?: number, counting?: boolean }>()
 const emit = defineEmits<{ formats: [], apply: [spec: SearchSpec], project: [mode: 'add' | 'folder' | 'list', root?: number], remember: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const mode = ref<'diagnose' | 'export'>('diagnose')
@@ -93,6 +93,7 @@ defineExpose({ show, check })
           <button v-for="format in (['csv','xlsx'] as const)" :key="format" :disabled="busy"
             class="primary" @click="write(format)">{{ format.toUpperCase() }}</button>
         </div>
+        <p v-if="counting && !progress" role="status">{{ t.exportWait }}</p>
         <template v-if="busy && progress">
           <progress :max="progress.total" :value="progress.done" />{{ progress.done }} / {{ progress.total }}
         </template>

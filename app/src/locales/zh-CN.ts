@@ -156,6 +156,8 @@ export const failureText = {
 }
 
 export const searchText = {
+  ranked: (n: number) => `前 ${n} 条已排定`,
+  counting: '正在统计总数',
   desktop: '请在兔搜桌面应用中打开',
   searching: '正在搜索…',
   verified: '已核对',
@@ -498,6 +500,7 @@ export const duplicatesText = {
 }
 
 export const toolsText = {
+  exportWait: '统计完成后将导出全部结果。',
   columns: '分栏', facetColumn: '分布栏', previewColumn: '预览栏',
   ignored: '已忽略 {n} 个不存在的文件夹',
   saved: '保存的搜索',

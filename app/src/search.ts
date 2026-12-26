@@ -135,6 +135,9 @@ export function useSearch() {
   const pending = ref(false)
   const candidates = ref<number>()
   const verified = ref(0)
+  const ranked = ref(0)
+  const matched = ref(0)
+  const knownTotal = ref<number>()
   const position = ref(0)
   let chosen = false
   const selected = computed({
@@ -185,15 +188,18 @@ export function useSearch() {
     }
   }
 
-  // 批次只追加。完成时按编号一次重排，分数与最终编号一一对应。
-  function applyOrder(ids: number[], scores?: number[]) {
+  // 首屏排定时按编号取出稳定的行，已收到的其他命中暂时排在后面。
+  function applyOrder(ids: number[], scores?: number[], buffered?: Hit[]) {
     const current = chosen || !scores ? hits.value[selected.value]?.fileId : undefined
-    const byId = new Map(hits.value.map(hit => [hit.fileId, hit]))
+    const byId = new Map<number, Hit>()
+    for (const hit of buffered ?? hits.value) byId.set(hit.fileId, hit)
     const rows = ids.map((id, i) => {
       const hit = byId.get(id)
       if (!hit) throw new Error(t.stale)
+      if (buffered) byId.delete(id)
       return scores ? { ...hit, score: scores[i] } : hit
     })
+    if (buffered) for (const hit of byId.values()) rows.push(hit)
     hits.value = rows
     if (scores) bestScore.value = scores.reduce((best, score) => Math.max(best, score), 0)
     position.value = current == null ? 0 : Math.max(0, ids.indexOf(current))
@@ -252,7 +258,8 @@ export function useSearch() {
     exactCount.value = 0
     facets.value = undefined
     limited.value = false
-    verified.value = 0
+    verified.value = ranked.value = matched.value = 0
+    knownTotal.value = undefined
     sorting.value = false
     pending.value = false
   }
@@ -279,6 +286,7 @@ export function useSearch() {
       try {
         issued.value = queryId
         const spec: SearchSpec = { ...options, filter, text, hideSimilar: filters.value.hideSimilar, within: within.value, approximate: searchPreferences.approximate, synonyms: searchPreferences.synonyms }
+        let buffered: Hit[] | undefined
         await backend.search({ ...spec, ...order.value, queryId, adhoc: adhoc.value }, message => {
           if (sequence !== queryId) return
           if (approximating.value) {
@@ -303,9 +311,23 @@ export function useSearch() {
           if (message.event === 'started') {
             limited.value = !!message.data.limited
             candidates.value = message.data.candidates
-          } else if (message.event === 'batch') {
+            if (message.data.ranking) buffered = []
+          } else if (message.event === 'ranked') {
+            const { order, scores, total } = message.data
+            applyOrder(order, scores, buffered ?? hits.value)
+            buffered = undefined
             verified.value = message.data.verified
-            if (message.data.hits.length) {
+            ranked.value = order.length
+            matched.value = hits.value.length
+            knownTotal.value = total ?? undefined
+            currentSpec.value = spec
+          } else if (message.event === 'counting') {
+            verified.value = message.data.verified
+            matched.value = message.data.matched
+          } else if (message.event === 'batch') {
+            if (!ranked.value) verified.value = message.data.verified
+            if (buffered) buffered.push(...message.data.hits)
+            else if (message.data.hits.length) {
               hits.value.push(...message.data.hits)
               triggerRef(hits)
             }
@@ -316,7 +338,10 @@ export function useSearch() {
             hits.value = []
             problem.value = message.data.message
           } else if (message.event === 'done') {
+            if (buffered) hits.value = buffered
             applyOrder(message.data.order, message.data.scores)
+            ranked.value = 0
+            knownTotal.value = undefined
             elapsed.value = message.data.elapsedMs
             pending.value = false
             exactCount.value = message.data.total
@@ -382,6 +407,6 @@ export function useSearch() {
     adhoc, within, layerCounts, restore, narrow, back, schedule,
     interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-    approxBest, approximating, exactCount, facets, limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+    approxBest, approximating, exactCount, facets, limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, ranked, matched, knownTotal, verified, candidates, snippets, loadVisible,
   }
 }

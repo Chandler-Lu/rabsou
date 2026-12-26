@@ -4,7 +4,7 @@ mod pages;
 use super::{Hit, SearchRequest, Session};
 pub use pages::PageMark;
 pub(super) use pages::Pages;
-use search::{Flags, Progress, Query};
+use search::{Flags, Progress, Query, RankProgress};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -27,6 +27,18 @@ pub enum SearchEvent {
     Started {
         candidates: usize,
         limited: bool,
+        ranking: bool,
+    },
+    Ranked {
+        order: Vec<i64>,
+        scores: Vec<f64>,
+        verified: usize,
+        total: Option<usize>,
+    },
+    Counting {
+        verified: usize,
+        candidates: usize,
+        matched: usize,
     },
     Batch {
         hits: Vec<Hit>,
@@ -233,9 +245,10 @@ impl Session {
         &self,
         found: search::Hit,
         distribution: Option<&mut indexer::facets::Distribution>,
+        approx: bool,
     ) -> Option<Hit> {
         let file = indexer::find_file(&self.files, found.id)?;
-        let approx = distribution.is_none();
+
         if let Some(counts) = distribution {
             counts.add(file);
         }
@@ -334,53 +347,143 @@ impl Session {
                 .abbreviation
                 .get_or_init(|| (term.to_owned(), req.spec.filter.clone()));
         }
-        let mut distribution = indexer::facets::Distribution::new(
-            req.spec
-                .within
-                .iter()
-                .chain(std::iter::once(&req.spec))
-                .map(|layer| &layer.filter),
-            self.status.roots.iter().map(|f| (f.id, f.label.clone())),
-        );
+        let distribution_for_query = || {
+            indexer::facets::Distribution::new(
+                req.spec
+                    .within
+                    .iter()
+                    .chain(std::iter::once(&req.spec))
+                    .map(|layer| &layer.filter),
+                self.status.roots.iter().map(|f| (f.id, f.label.clone())),
+            )
+        };
+        let mut distribution = distribution_for_query();
         let mut last = Instant::now();
+        let mut counting = None;
+        let mut matched = 0;
+        let mut candidates = 0;
+        let mut complete_facets = false;
+
         let files = req.spec.select(&self.files);
         let hide = req.spec.hide_similar;
         let mut checked = 0;
-        let results = self
-            .engine
-            .stream_files(query, &files, &current.stop, |event| {
-                let message = match event {
-                    Progress::Started { candidates } => SearchEvent::Started {
-                        candidates,
-                        limited,
-                    },
-                    Progress::Batch { hits, verified } => {
+        let results = self.engine.ranked_files(
+            query,
+            &files,
+            req.order,
+            |hit| {
+                indexer::find_file(&self.files, hit.id)
+                    .expect("命中来自当前清单")
+                    .rank(hit)
+            },
+            &current.stop,
+            |event| {
+                if current.cancelled() {
+                    return false;
+                }
+                match event {
+                    RankProgress::Started { candidates: n } => {
+                        candidates = n;
+                        let ranking = !hide
+                            && !self.engine.temporary()
+                            && !req.spec.regex
+                            && !req.spec.within.iter().any(|layer| layer.regex)
+                            && n > 500;
+                        return send(SearchEvent::Started {
+                            candidates,
+                            limited,
+                            ranking,
+                        });
+                    }
+                    RankProgress::Ranked {
+                        hits,
+                        verified,
+                        exact_ids,
+                    } => {
+                        if hide || candidates <= 500 {
+                            return true;
+                        }
+                        current.spec.get_or_init(|| req.spec.clone());
+                        *current.order.lock().unwrap() = req.order;
+                        let (order, scores) = hits.iter().map(|h| (h.id, h.score)).unzip();
+                        let total = exact_ids.as_ref().map(Vec::len);
+                        if !send(SearchEvent::Ranked {
+                            order,
+                            scores,
+                            verified,
+                            total,
+                        }) {
+                            return false;
+                        }
+                        counting = Some(Instant::now());
+                        if let Some(ids) = exact_ids {
+                            let mut all = distribution_for_query();
+                            for id in ids {
+                                if current.cancelled() {
+                                    return false;
+                                }
+                                if let Some(file) = indexer::find_file(&self.files, id) {
+                                    all.add(file);
+                                }
+                            }
+                            distribution = all;
+                            complete_facets = true;
+                        }
+                        return send(SearchEvent::Facets(distribution.snapshot()));
+                    }
+                    RankProgress::Batch { mut hits, verified } => {
                         checked = verified;
-                        // 等所有候选核对完才能确定最新文件。此时先只上报进度。
+                        matched += hits.len();
+                        // 旧批次协议在收到排定事件前不展示分数。
+                        for hit in &mut hits {
+                            hit.score = 0.0;
+                        }
                         let hits = if hide {
                             vec![]
                         } else {
-                            self.batch(&current, hits, Some(&mut distribution))
+                            self.batch(
+                                &current,
+                                hits,
+                                (!complete_facets).then_some(&mut distribution),
+                                false,
+                            )
                         };
-                        SearchEvent::Batch { hits, verified }
+                        if !send(SearchEvent::Batch { hits, verified }) {
+                            return false;
+                        }
                     }
-                };
-                if current.cancelled() || !send(message) {
-                    return false;
                 }
-                if !hide && last.elapsed().as_millis() >= 300 {
+                if let Some(tick) = &mut counting
+                    && tick.elapsed().as_millis() >= 200
+                {
+                    *tick = Instant::now();
+                    if !send(SearchEvent::Counting {
+                        verified: checked,
+                        candidates,
+                        matched,
+                    }) {
+                        return false;
+                    }
+                }
+                if !hide && !complete_facets && last.elapsed().as_millis() >= 300 {
                     last = Instant::now();
                     return !current.cancelled()
                         && send(SearchEvent::Facets(distribution.snapshot()));
                 }
                 true
-            });
+            },
+        );
         if current.cancelled() {
             return;
         }
-        let Ok(mut rows) =
-            results.and_then(|hits| indexer::sort_hits(&self.files, &hits, req.order))
-        else {
+        let Ok(mut rows) = results.map_err(|_| ()).and_then(|hits| {
+            hits.into_iter()
+                .map(|hit| {
+                    let file = indexer::find_file(&self.files, hit.id).ok_or(())?;
+                    Ok((file, hit))
+                })
+                .collect::<Result<Vec<_>, ()>>()
+        }) else {
             self.cancel(req.query_id);
             send(SearchEvent::Failed {
                 code: "read_error",
@@ -422,7 +525,7 @@ impl Session {
                             && !hits.is_empty()
                         {
                             return send(SearchEvent::Approx {
-                                hits: self.batch(&current, hits, None),
+                                hits: self.batch(&current, hits, None, true),
                             });
                         }
                         true
@@ -447,6 +550,7 @@ impl Session {
                     &current,
                     batch.iter().map(|(_, hit)| *hit),
                     Some(&mut distribution),
+                    false,
                 );
                 if !send(SearchEvent::Batch {
                     hits,
@@ -501,7 +605,7 @@ impl Session {
                 if current.cancelled() {
                     return;
                 }
-                let hits = self.batch(&current, batch.iter().map(|(_, hit)| *hit), None);
+                let hits = self.batch(&current, batch.iter().map(|(_, hit)| *hit), None, true);
                 if !send(SearchEvent::Approx { hits }) {
                     self.cancel(req.query_id);
                     return;
@@ -528,14 +632,13 @@ impl Session {
         active: &Active,
         hits: impl IntoIterator<Item = search::Hit>,
         mut distribution: Option<&mut indexer::facets::Distribution>,
+        approx: bool,
     ) -> Vec<Hit> {
         let mut rows: Vec<_> = hits
             .into_iter()
-            .filter_map(|hit| self.hit(hit, distribution.as_deref_mut()))
+            .filter_map(|hit| self.hit(hit, distribution.as_deref_mut(), approx))
             .collect();
-        if distribution.is_none()
-            && let Some(relaxed) = active.relaxed.get()
-        {
+        if approx && let Some(relaxed) = active.relaxed.get() {
             let mut ids = active.approximate_ids.lock().unwrap();
             for row in &mut rows {
                 row.pinyin = relaxed.pinyin_match(&row.name);
@@ -656,7 +759,10 @@ impl Session {
         let mut result = Ok(Vec::new());
         self.stream(req, |event| {
             match event {
-                SearchEvent::Started { .. } | SearchEvent::Facets(_) => {}
+                SearchEvent::Started { .. }
+                | SearchEvent::Ranked { .. }
+                | SearchEvent::Counting { .. }
+                | SearchEvent::Facets(_) => {}
                 SearchEvent::Batch { hits, .. } | SearchEvent::Approx { hits } => {
                     pending.extend(hits.into_iter().map(|h| (h.file_id, h)))
                 }

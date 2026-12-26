@@ -218,7 +218,9 @@ export type SearchEvent =
   | { event: 'approx', data: { hits: Hit[] } }
   | { event: 'approxDone', data: { total: number, order: number[], scores: number[] } }
   | { event: 'facets', data: Facets }
-  | { event: 'started', data: { candidates: number, limited?: boolean } }
+  | { event: 'started', data: { candidates: number, limited?: boolean, ranking?: boolean } }
+  | { event: 'ranked', data: { order: number[], scores: number[], verified: number, total?: number | null } }
+  | { event: 'counting', data: { verified: number, candidates: number, matched: number } }
   | { event: 'batch', data: { hits: Hit[], verified: number } }
   | { event: 'done', data: { total: number, elapsedMs: number, order: number[], scores: number[] } }
   | { event: 'failed', data: { code: string, message: string } }

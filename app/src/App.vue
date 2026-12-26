@@ -37,7 +37,7 @@ const {
   within, currentSpec, facets, exactCount, restore,
   interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
-  approxBest, approximating, limited, remember, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
+  approxBest, approximating, limited, remember, issued, order, sorting, reorder, bestScore, crossLine, ranked, matched, knownTotal, verified, candidates, snippets, loadVisible,
 } = search
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
 const picking = ref(false)
@@ -73,7 +73,12 @@ function drag(event: PointerEvent) {
   resize((event.clientX - box.left - dividerWidth / 2) * 100 / (box.width - dividerWidth))
 }
 
-const progress = computed(() => candidates.value == null ? t.searching : t.verified + ' ' + verified.value + ' / ' + candidates.value)
+const tally = computed(() => verified.value.toLocaleString() + ' / ' + candidates.value?.toLocaleString())
+const progress = computed(() => {
+  if (candidates.value == null) return t.searching
+  if (!ranked.value) return t.verified + ' ' + tally.value
+  return t.ranked(ranked.value) + ' · ' + (knownTotal.value == null ? t.counting : t.verified) + ' ' + tally.value
+})
 
 async function changeOrder(sort: SortKey, desc: boolean) {
   await reorder({ sort, desc })
@@ -438,7 +443,7 @@ onUnmounted(() => {
     <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
     <section v-if="hits.length" class="results" :aria-label="t.results">
       <div class="summary" role="status">
-        {{ t.found(hits.length) }} <span v-if="pending">{{ progress }}</span>
+        {{ t.found(knownTotal ?? (ranked ? matched : hits.length)) }} <span v-if="pending">{{ progress }}</span>
         <span v-else-if="elapsed != null">{{ t.elapsed(elapsed) }}</span>
         <span v-if="problem" role="alert">{{ feedback(problem) }}</span>
         <button class="tool narrow" :disabled="pending || approximating || within.length >= 4" @click="refine">{{ u.within }}</button>
@@ -446,7 +451,7 @@ onUnmounted(() => {
           <button class="tool pick" :disabled="pending || approximating" :aria-pressed="picking" @click="picking = !picking; picked = []">{{ picking ? f.cancel + ' · ' + picked.length + '/2' : answerText.pickCompare }}</button>
           <button v-if="picking && picked.length === 2" class="tool compare" @click="answers?.showFiles([...picked])">{{ answerText.compare }}</button>
         </template>
-        <button class="tool export" :disabled="pending || approximating" @click="output">{{ u.export }}</button>
+        <button class="tool export" :disabled="(pending && !ranked) || approximating" @click="output">{{ u.export }}</button>
         <span v-if="approximating">{{ u.searching }}</span>
         <div class="ordering">
           <select :value="order.sort" :aria-label="t.sort" :disabled="pending || approximating || sorting || composing" @change="selectSort">
@@ -467,7 +472,7 @@ onUnmounted(() => {
         </div>
       </div>
       <div class="with-facets">
-      <FacetPanel v-if="expanded" :data="facets" :filters="filters" @apply="applyFilters" />
+      <FacetPanel v-if="expanded" :progress="ranked && knownTotal == null ? t.counting + ' ' + tally : undefined" :data="facets" :filters="filters" @apply="applyFilters" />
       <div ref="workspace" class="workspace" :class="{ split: previewShown && issued }"
         :style="{ '--results': share + 'fr', '--preview': (100 - share) + 'fr', '--divider': dividerWidth + 'px' }">
         <div ref="viewport" class="scroll" :style="{ '--row-height': rowHeight + 'px' }">
@@ -498,7 +503,7 @@ onUnmounted(() => {
             </div>
             <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
             <div class="details rank" :title="t.scoreHint">
-              <strong v-if="!pending && !(hit.approx && approximating)">{{ percent(hit.score, hit.approx ? approxBest : bestScore) }}%</strong>
+              <strong v-if="(!pending || (windowRows.start + i < ranked && order.sort === 'score' && order.desc)) && !(hit.approx && approximating)">{{ percent(hit.score, hit.approx ? approxBest : bestScore) }}%</strong>
               <strong v-else>{{ t.verifying }}</strong>
               <span>{{ hit.offline ? t.offline : hit.count ? t.matches(hit.count) : hit.ext.toUpperCase() }}</span>
             </div>
@@ -593,7 +598,7 @@ onUnmounted(() => {
     </footer>
   </main>
     <DuplicatesDialog v-if="status && !temporary" ref="duplicates" :generation="status.generation" :query-id="pending || approximating ? undefined : issued" />
-    <SearchDialog v-if="status" ref="tools" :generation="status.generation" :query-id="issued" :spec="currentSpec"
+    <SearchDialog v-if="status" ref="tools" :counting="!!ranked || approximating" :generation="status.generation" :query-id="issued" :spec="currentSpec"
       @formats="settings?.formats()" @apply="restore" @remember="remember" @project="(page, id) => projects?.show(page, '', id)" />
 
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />

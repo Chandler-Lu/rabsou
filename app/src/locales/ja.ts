@@ -161,6 +161,8 @@ export const failureText = {
 }
 
 export const searchText = {
+  ranked: (n: number) => `上位 ${n} 件が確定`,
+  counting: '合計を集計中',
   desktop: 'RabSou のデスクトップアプリで開いてください', searching: '検索中…', verified: '確認済み',
   regularName: '正規表現でファイル名を検索', regularContent: '正規表現でファイル名と本文を検索',
   namePrompt: 'ファイル名を検索（例 *.docx）', contentPrompt: 'ファイル名と本文を検索',
@@ -448,6 +450,7 @@ export const duplicatesText = {
 }
 
 export const toolsText = {
+  exportWait: '集計が完了すると、すべての結果を書き出します。',
   columns: '表示列', facetColumn: '内訳パネル', previewColumn: 'プレビューパネル',
   ignored: '見つからないフォルダを {n} 件除外しました',
   saved: '保存した検索',

@@ -638,3 +638,38 @@ test('临时搜索停留和主动预览均不写入历史', async () => {
   state.remember()
   expect(history).not.toHaveBeenCalled()
 })
+
+test('首屏排定后可翻页，后台计数与新查询隔离', async () => {
+  const state = setup()
+  const search = vi.spyOn(backend, 'search').mockResolvedValue()
+  vi.spyOn(backend, 'cancel').mockResolvedValue()
+  state.query.value = '报告'
+  await vi.advanceTimersByTimeAsync(150)
+  const [, send] = search.mock.calls[0]
+  const row = (fileId: number) => ({
+    fileId, name: '报告.txt', ext: 'txt', dir: '', container: null, memberDir: '', size: 100, mtime: 0, count: 0,
+    nameHit: true, score: 0, offline: false,
+  })
+  send({ event: 'started', data: { candidates: 3000, ranking: true } })
+  send({ event: 'batch', data: { hits: Array.from({ length: 501 }, (_, i) => row(i)), verified: 1024 } })
+  expect(state.hits.value).toHaveLength(0)
+  const order = Array.from({ length: 500 }, (_, i) => 500 - i)
+  const scores = order.map(id => id + 1)
+  send({ event: 'ranked', data: { order, scores, verified: 1024, total: null } })
+  expect(state.hits.value[0]).toMatchObject({ fileId: 500, score: 501 })
+  expect(state.currentSpec.value?.text).toBe('报告')
+  expect(state.ranked.value).toBe(500)
+  state.selected.value = 499
+  send({ event: 'batch', data: { hits: [row(501)], verified: 2048 } })
+  send({ event: 'counting', data: { verified: 2048, candidates: 3000, matched: 502 } })
+  expect(state.matched.value).toBe(502)
+  expect(state.hits.value.map(h => h.fileId)).toEqual([...order, 0, 501])
+  send({ event: 'done', data: { total: 502, order: [...order, 501, 0], scores: [...scores, 1, 0], elapsedMs: 700 } })
+  expect(state.selected.value).toBe(499)
+  expect(state.hits.value.slice(0, 500).map(h => h.fileId)).toEqual(order)
+  state.query.value = '新查询'
+  send({ event: 'ranked', data: { order, scores, verified: 1024, total: 1100 } })
+  expect(state.hits.value).toHaveLength(0)
+  expect(state.ranked.value).toBe(0)
+  expect(state.knownTotal.value).toBeUndefined()
+})

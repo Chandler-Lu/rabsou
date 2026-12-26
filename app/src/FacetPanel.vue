@@ -3,7 +3,7 @@
 import type { Bucket, Facets } from './backend'
 import type { Filters } from './filters'
 import { filterText, toolsText as t } from './messages'
-const props = defineProps<{ data?: Facets, filters: Filters }>()
+const props = defineProps<{ data?: Facets, filters: Filters, progress?: string }>()
 const emit = defineEmits<{ apply: [filters: Filters] }>()
 function category(key: string) {
   return ({ pdf: 'PDF', word: 'Word', excel: 'Excel', powerpoint: 'PowerPoint', ofd: 'OFD',
@@ -33,6 +33,7 @@ function select(kind: 'types' | 'folders' | 'years', row: Bucket) {
 <template>
   <div class="facets" role="complementary" :aria-label="t.facets">
     <div class="buckets">
+      <p v-if="progress" class="tally">{{ progress }}</p>
       <template v-for="kind of (['types', 'folders', 'years'] as const)" :key="kind">
         <h3>{{ t[kind] }}</h3>
         <template v-for="row of data?.[kind]" :key="row.key">
@@ -60,6 +61,7 @@ function select(kind: 'types' | 'folders' | 'years', row: Bucket) {
   </div>
 </template>
 <style scoped>
+.tally { margin: 5px 0; color: var(--green); font-size: 12px; overflow-wrap: anywhere; }
 .facets {
   flex: 0 0 clamp(148px, 19vw, 200px); min-width: 0; display: flex; flex-direction: column;
   background: var(--paper); border-right: 1px solid var(--line); font-size: 13px;

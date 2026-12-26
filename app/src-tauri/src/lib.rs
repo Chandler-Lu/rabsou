@@ -396,10 +396,21 @@ mod tests {
     use super::*;
 
     fn fixture() -> Session {
+        fixture_rows(2, true)
+    }
+
+    fn fixture_rows(count: u64, shared: bool) -> Session {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::build(dir.path(), [search::Input::plain("兔搜 兔搜")]).unwrap();
+        let inputs = (0..if shared { 1 } else { count }).map(|i| {
+            if shared {
+                search::Input::plain("兔搜 兔搜")
+            } else {
+                search::Input::plain(&format!("兔搜 {i:04}"))
+            }
+        });
+        let engine = Engine::build(dir.path(), inputs).unwrap();
         let mut files = vec![];
-        for i in 0..2 {
+        for i in 0..count {
             let path = dir.path().join(format!("{i}.pdf"));
             if i == 0 {
                 std::fs::write(&path, b"").unwrap();
@@ -415,7 +426,7 @@ mod tests {
                 path,
                 size: 0,
                 mtime: i,
-                text_id: Some(1),
+                text_id: Some(if shared { 1 } else { i as i64 + 1 }),
                 failure: None,
                 partial: false,
             });
@@ -433,7 +444,7 @@ mod tests {
                 indexing: false,
                 roots: vec![],
                 offline: 0,
-                indexed: 2,
+                indexed: count as usize,
                 failed: vec![],
                 partial: 0,
             },
@@ -745,6 +756,59 @@ mod tests {
         assert_eq!(data, std::fs::read_to_string(&path).unwrap());
         session.cancel(1);
         assert!(session.export_title(1, Format::Csv).is_err());
+    }
+
+    #[test]
+    fn stable_page_can_preview_and_export_while_counting() {
+        use indexer::export::{Format, ZH};
+        use std::sync::atomic::AtomicBool;
+        let session = fixture_rows(2050, false);
+        let output = tempfile::tempdir().unwrap();
+        let path = output.path().join("结果.csv");
+        let stop = AtomicBool::new(false);
+        let mut page = None;
+        std::thread::scope(|scope| {
+            let mut export = None;
+            let mut req = request(1);
+            req.order.sort = search::SortKey::Mtime;
+            session.stream(&req, |message| {
+                match message {
+                    SearchEvent::Started { ranking, .. } => assert!(ranking),
+                    SearchEvent::Ranked {
+                        order,
+                        scores,
+                        total,
+                        ..
+                    } => {
+                        assert_eq!(order.len(), 500);
+                        assert_eq!(total, Some(2050));
+                        assert!(scores.iter().all(|&n| n > 0.0));
+                        assert_eq!(session.snippets(1, &order[490..]).unwrap().len(), 10);
+                        assert_eq!(session.export_title(1, Format::Csv).unwrap(), "兔搜");
+                        let cancelled = AtomicBool::new(true);
+                        assert_eq!(
+                            session.export(1, &path, Format::Csv, &ZH, &cancelled, |_, _| {}),
+                            Err("已取消导出")
+                        );
+                        page = Some((order, scores));
+                        export = Some(scope.spawn(|| {
+                            session.export(1, &path, Format::Csv, &ZH, &stop, |_, _| {})
+                        }));
+                    }
+                    SearchEvent::Done { order, scores, .. } => {
+                        let (ids, values) = page.as_ref().unwrap();
+                        assert_eq!(ids, &order[..500]);
+                        assert_eq!(values, &scores[..500]);
+                        assert_eq!(order.len(), 2050);
+                    }
+                    SearchEvent::Failed { .. } => panic!("检索失败"),
+                    _ => {}
+                }
+                true
+            });
+            assert_eq!(export.unwrap().join().unwrap(), Ok(2050));
+        });
+        assert_eq!(std::fs::read_to_string(path).unwrap().lines().count(), 2051);
     }
 
     #[test]

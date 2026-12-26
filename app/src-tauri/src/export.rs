@@ -10,9 +10,10 @@ use std::{
 impl Session {
     pub fn export_title(&self, id: u64, format: Format) -> Result<String, &'static str> {
         let active = self.current(id)?;
-        let hits = active.hits.get().ok_or("搜索尚未完成")?;
+
         if format == Format::Xlsx
-            && hits.len() + active.approximate.get().ok_or("搜索尚未完成")?.len() > 1_048_575
+            && let (Some(hits), Some(extra)) = (active.hits.get(), active.approximate.get())
+            && hits.len() + extra.len() > 1_048_575
         {
             return Err("结果过多，请导出 CSV");
         }
@@ -40,6 +41,14 @@ impl Session {
         let active = self.current(id)?;
         let spec = active.spec.get().ok_or("搜索尚未完成")?;
         let query = active.query.get().ok_or("搜索尚未完成")?;
+        // 对话框可在首屏排定后打开。后台写出完整查询，等待期间可取消。
+        while active.hits.get().is_none() || active.approximate.get().is_none() {
+            if active.cancelled() || stop.load(Ordering::Relaxed) {
+                return Err("已取消导出");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        self.export_title(id, format)?;
         let order = *active.order.lock().unwrap();
         let sorted =
             indexer::sort_hits(&self.files, active.hits.get().ok_or("搜索尚未完成")?, order)
