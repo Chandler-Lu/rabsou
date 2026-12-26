@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 pub mod selftest;
+pub mod tools;
 
 use std::path::PathBuf;
 

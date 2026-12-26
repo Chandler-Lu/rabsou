@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 mod appearance;
+pub(crate) mod http;
 use appearance::{ColorMode, ThemeColor};
 use global_hotkey::{
     GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
@@ -88,6 +89,7 @@ pub(super) struct Settings {
     formats: indexer::Formats,
     pub search: crate::history::Preferences,
     pub answers: Answers,
+    http: http::Config,
     language: Language,
     theme_color: ThemeColor,
     color_mode: ColorMode,
@@ -240,6 +242,7 @@ impl Settings {
             formats: patch.formats.unwrap_or_else(|| self.formats.clone()),
             search: patch.search.unwrap_or(self.search),
             answers: patch.answers.unwrap_or(self.answers),
+            http: self.http,
             language: patch.language.unwrap_or(self.language),
             theme_color: patch.theme_color.unwrap_or(self.theme_color),
             color_mode: patch.color_mode.unwrap_or(self.color_mode),
@@ -426,6 +429,7 @@ pub(super) fn show(app: &AppHandle) {
 pub(super) struct Background {
     settings: Settings,
     key: Option<HotKey>,
+    server: Option<egress::loopback::Server>,
 }
 
 // Windows 快捷键管理器持有窗口句柄。只在创建窗口的主线程上注册、注销和销毁。
@@ -459,6 +463,7 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     let mut state = Background::default();
     if let Ok(dir) = super::data_dir(&handle) {
         state.settings = read(&dir);
+        http::restore(&dir, &mut state);
         let _ = store::user::User::open(&dir);
     }
     egress::set_system_proxy(state.settings.system_proxy);
@@ -542,6 +547,7 @@ pub(super) fn shutdown(app: &AppHandle) {
         .unwrap()
         .take();
     let mut state = app.state::<Mutex<Background>>().inner().lock().unwrap();
+    state.server.take();
     let key = state.key.take();
     unregister(key);
     HOTKEYS.take();
@@ -1047,6 +1053,7 @@ mod tests {
             formats: Default::default(),
             search: Default::default(),
             answers: Answers { verify: false },
+            http: Default::default(),
             language: Language::Ja,
             theme_color: ThemeColor::Purple,
             color_mode: ColorMode::Dark,

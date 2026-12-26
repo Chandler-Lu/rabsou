@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 本机 MCP 服务。标准输出仅写入逐行 JSON-RPC，应答和错误均不回显原始请求。
-mod tools;
+use rabsou_cli::tools::Library;
 
 use serde_json::{Value, json};
 use std::{
@@ -8,7 +8,6 @@ use std::{
     path::PathBuf,
     process::ExitCode,
 };
-use tools::Library;
 
 const MAX_LINE: u64 = 64 * 1024;
 const VERSION: &str = "2025-11-25";

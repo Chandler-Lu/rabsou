@@ -240,6 +240,18 @@ export const previewText = {
 }
 
 export const mcpText = {
+  http: '开启本地 HTTP 接口',
+  scope: '仅在兔搜运行时可用。持有令牌的本机程序可读取上方授权项目。',
+  stop: '保存后同时关闭 HTTP 接口。',
+  port: '端口',
+  autoPort: '自动选择',
+  badPort: '端口应为 1 到 65535 的整数。',
+  tokenHint: '复制令牌，保存在环境变量 RABSOU_TOKEN 后运行示例。',
+  copyCurl: '复制 curl',
+  copyToken: '复制令牌',
+  reset: '重新生成',
+  expire: '旧令牌将立即失效。',
+  rotated: '令牌已更新，请重新复制。',
   title: 'MCP设置', loading: '正在读取 MCP 设置…',
   enable: '开启 MCP', project: '允许读取的项目', selected: (n: number) => '已选 ' + n + ' 个',
   pick: '请选择至少一个项目，或关闭 MCP。',

@@ -120,6 +120,12 @@ impl Library {
         Ok((db, scope))
     }
 
+    pub fn projects(&self) -> Vec<String> {
+        self.authorized()
+            .map(|(_, scope)| scope.names)
+            .unwrap_or_default()
+    }
+
     pub fn tools(&self) -> Value {
         if self.authorized().is_ok() {
             list()

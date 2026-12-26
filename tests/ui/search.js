@@ -2571,3 +2571,51 @@ window.checkLocalVectors = async () => {
     return { calls, local: true, remaining: 2 }
   } finally { core.invoke = original }
 }
+
+window.checkLocalHttp = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  let resets = 0, saves = 0
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_mcp_settings') return { projectIds: [1], command: 'rabsou-mcp' }
+    if (cmd === 'http_get' && !args.reveal) return { enabled: false, port: 0 }
+    if (cmd === 'http_set') {
+      if (!args.enabled || args.port !== 0 || args.projectIds) throw Error('监听参数错误')
+      saves++
+      return { enabled: true, port: 49732 }
+    }
+    if (cmd === 'http_token_reset') { resets++; return }
+    return original(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    await click('.open-mcp')
+    if (el('.http .switch input').checked) throw Error('默认开启了本机接口')
+    await click('.http .switch input')
+    const port = el('.http input[type=number]')
+    port.value = '65536'
+    port.dispatchEvent(new Event('input'))
+    await nextFrame()
+    if (!el('.mcp .primary').disabled) throw Error('端口上限失效')
+    port.value = ''
+    port.dispatchEvent(new Event('input'))
+    await nextFrame()
+    await click('.mcp .primary')
+    const curl = el('.http textarea').value
+    if (!curl.includes('127.0.0.1:49732/v1/projects') || !curl.includes('RABSOU_TOKEN')) throw Error('示例缺少端口或令牌变量')
+    await click('.http .reset')
+    if (resets) throw Error('提前重置了令牌')
+    await click('.http .caution + button')
+    if (resets !== 1) throw Error('令牌未更新')
+    checkInsets('.mcp')
+    await click('.mcp .primary')
+    if (saves !== 1 || el('.mcp[open]')) throw Error('本机服务保存异常')
+    return { saves, resets, randomPort: true }
+  } finally {
+    el('.mcp')?.close()
+    el('.settings').close()
+    core.invoke = original
+  }
+}

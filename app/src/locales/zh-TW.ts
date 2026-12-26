@@ -240,6 +240,18 @@ export const previewText = {
 }
 
 export const mcpText = {
+  http: '開啟本機 HTTP 介面',
+  scope: '僅在兔搜執行時可用。持有權杖的本機程式可讀取上方授權專案。',
+  stop: '儲存後同時關閉 HTTP 介面。',
+  port: '連接埠',
+  autoPort: '自動選擇',
+  badPort: '連接埠應為 1 到 65535 的整數。',
+  tokenHint: '複製權杖，存入環境變數 RABSOU_TOKEN 後執行範例。',
+  copyCurl: '複製 curl',
+  copyToken: '複製權杖',
+  reset: '重新產生',
+  expire: '舊權杖將立即失效。',
+  rotated: '權杖已更新，請重新複製。',
   title: 'MCP設定', loading: '正在讀取 MCP 設定…',
   enable: '開啟 MCP', project: '允許讀取的專案', selected: (n: number) => '已選 ' + n + ' 個',
   pick: '請選擇至少一個專案，或關閉 MCP。',

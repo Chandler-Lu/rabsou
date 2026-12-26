@@ -17,6 +17,9 @@ keyring = "4.2"
 zeroize = { version = "1", features = ["serde"] }
 base64 = "0.21"
 ring = "=0.17.14"
+tiny_http = "0.12"
+httparse = "1"
+constant_time_eq = "0.6"
 hex = "0.4"
 time = "0.3"
 regex.workspace = true

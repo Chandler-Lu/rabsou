@@ -190,6 +190,18 @@ export const previewText = {
 }
 
 export const mcpText = {
+  http: 'Enable local HTTP access',
+  scope: 'While RabSou runs, local programs with the token can read the projects granted above.',
+  stop: 'Saving will also turn off HTTP access.',
+  port: 'Port',
+  autoPort: 'Automatic',
+  badPort: 'Choose a whole number from 1 to 65535.',
+  tokenHint: 'Copy the token into the RABSOU_TOKEN environment variable before running the example.',
+  copyCurl: 'Copy curl',
+  copyToken: 'Copy token',
+  reset: 'Regenerate',
+  expire: 'The old token will expire immediately.',
+  rotated: 'Token updated. Copy it again.',
   title: 'MCP settings', loading: 'Loading MCP settings…',
   enable: 'Enable MCP', project: 'Projects clients can read', selected: (n: number) => n + ' selected',
   pick: 'Select at least one project or turn off MCP.',

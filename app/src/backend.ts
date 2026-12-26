@@ -16,6 +16,7 @@ export type ProjectEdit =
   | { action: 'select' | 'delete', id: number }
   | { action: 'resolve', project: number, path: string, replacement: string | null }
   | { action: 'detach', project: number, root: number }
+export type HttpStatus = { enabled: boolean, port: number, token?: string }
 export type McpSettings = { projectIds: number[], command: string | null }
 export type LoginStatus = 'disabled' | 'enabled' | 'approval'
 export type ReleaseCheck = { status: 'available', tag: string } | { status: 'current' | 'unpublished' }
@@ -322,6 +323,10 @@ export const backend = {
   settings: () => core().invoke<Settings>('get_settings'),
   previewColorMode: (mode: Appearance['colorMode']) => core().invoke<void>('preview_color_mode', { mode }),
   loginStatus: () => core().invoke<LoginStatus>('get_login_status'),
+  httpGet: (reveal = false) => core().invoke<HttpStatus>('http_get', { reveal }),
+  httpSet: (enabled: boolean, port: number, projectIds?: number[]) =>
+    core().invoke<HttpStatus>('http_set', { enabled, port, projectIds }),
+  httpReset: () => core().invoke<void>('http_token_reset'),
   mcpSettings: () => core().invoke<McpSettings>('get_mcp_settings'),
   saveSettings: (patch: Partial<Settings> & { autoStart?: boolean, mcp?: Pick<McpSettings, 'projectIds'> }) => core().invoke<Settings>('set_settings', { patch }),
   indexedTypes: (generation: number, folders: FolderScope[], within: FileFilter[]) =>

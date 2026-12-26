@@ -187,6 +187,18 @@ export const previewText = {
 }
 
 export const mcpText = {
+  http: 'ローカル HTTP 接続を有効にする',
+  scope: '兔搜の起動中、トークンを持つ端末内のアプリから上で許可したプロジェクトを読み取れます。',
+  stop: '保存時に HTTP 接続も無効になります。',
+  port: 'ポート',
+  autoPort: '自動選択',
+  badPort: '1～65535 の整数を入力してください。',
+  tokenHint: 'トークンを環境変数 RABSOU_TOKEN に保存してから実行してください。',
+  copyCurl: 'curl をコピー',
+  copyToken: 'トークンをコピー',
+  reset: '再生成',
+  expire: '元のトークンは直ちに失効します。',
+  rotated: '更新しました。再度コピーしてください。',
   title: 'MCP設定', loading: 'MCP 設定を読み込んでいます…',
   enable: 'MCP を有効にする', project: '読み取りを許可するプロジェクト', selected: (n: number) => n + ' 件選択中',
   pick: 'プロジェクトを 1 件以上選択するか、MCP をオフにしてください。',

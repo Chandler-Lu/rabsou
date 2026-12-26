@@ -3,6 +3,7 @@
 pub mod api;
 pub mod backup;
 mod consent;
+pub mod loopback;
 mod network;
 pub use network::set_system_proxy;
 pub mod download;
