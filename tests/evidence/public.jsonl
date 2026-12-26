@@ -1,0 +1,150 @@
+{"id":"ZH001","lang":"zh","question":"两个不同的名字空间能否各自创建一个同名的 Service？","keywords":"名字空间 Service","gold":{"file":"zh-k01.md","line":28,"start":867,"end":957}}
+{"id":"ZH002","lang":"zh","question":"节点和持久化卷属于某个名字空间吗？","keywords":"名字空间 节点","gold":{"file":"zh-k01.md","line":272,"start":11154,"end":11387}}
+{"id":"ZH003","lang":"zh","question":"可以在团队的名字空间内再嵌套一个项目名字空间吗？","keywords":"名字空间 嵌套","gold":{"file":"zh-k01.md","line":56,"start":2236,"end":2326}}
+{"id":"ZH004","lang":"zh","question":"同一个软件只差版本号，需要拆到不同名字空间吗？建议怎样区分？","keywords":"名字空间 版本","gold":{"file":"zh-k01.md","line":69,"start":2875,"end":3095}}
+{"id":"ZH005","lang":"zh","question":"对象创建完成后，还能追加或修改标签吗？","keywords":"标签 创建","gold":{"file":"zh-k02.md","line":29,"start":1013,"end":1142}}
+{"id":"ZH006","lang":"zh","question":"对象上无需参与识别的信息放在标签里还是注解里？","keywords":"注解 信息","gold":{"file":"zh-k02.md","line":47,"start":1654,"end":1760}}
+{"id":"ZH007","lang":"zh","question":"标签键里斜杠后面的名称最多能写多少个字符？","keywords":"标签 键","gold":{"file":"zh-k02.md","line":111,"start":4641,"end":4870}}
+{"id":"ZH008","lang":"zh","question":"自动化工具为用户对象添加标签时，前缀可以省略吗？","keywords":"标签 前缀","gold":{"file":"zh-k02.md","line":118,"start":5194,"end":5392}}
+{"id":"ZH009","lang":"zh","question":"ConfigMap 能加密机密数据吗？Kubernetes 建议改用哪种对象？","keywords":"ConfigMap 机密","gold":{"file":"zh-k03.md","line":29,"start":578,"end":738}}
+{"id":"ZH010","lang":"zh","question":"示例应用在本地调试和云端运行时，DATABASE_HOST 分别指向哪里？","keywords":"DATABASE_HOST 本地","gold":{"file":"zh-k03.md","line":54,"start":1761,"end":2039}}
+{"id":"ZH011","lang":"zh","question":"单个 ConfigMap 能装多少数据？超过上限有什么存储选择？","keywords":"ConfigMap 数据","gold":{"file":"zh-k03.md","line":67,"start":2446,"end":2698}}
+{"id":"ZH012","lang":"zh","question":"修改了 ConfigMap，容器通过环境变量取值时怎样才能读到新配置？","keywords":"ConfigMap 环境变量","gold":{"file":"zh-k03.md","line":379,"start":15950,"end":16064}}
+{"id":"ZH013","lang":"zh","question":"Deployment 创建的 ReplicaSet 还需要我手动管理吗？","keywords":"Deployment ReplicaSet","gold":{"file":"zh-k04.md","line":58,"start":2542,"end":2592}}
+{"id":"ZH014","lang":"zh","question":"查看 Deployment 时，READY 一列斜杠两边的数字分别表示什么？","keywords":"Deployment READY","gold":{"file":"zh-k04.md","line":198,"start":9950,"end":10063}}
+{"id":"ZH015","lang":"zh","question":"只改 Deployment 的副本数会触发新一轮上线吗？什么变化才会触发？","keywords":"Deployment 副本","gold":{"file":"zh-k04.md","line":348,"start":16283,"end":16524}}
+{"id":"ZH016","lang":"zh","question":"把 Deployment 回滚到上个修订版本，具体恢复哪部分配置？","keywords":"Deployment 回滚","gold":{"file":"zh-k04.md","line":731,"start":34265,"end":34372}}
+{"id":"ZH017","lang":"zh","question":"增删节点时，DaemonSet 在这些节点上的 Pod 会怎样变化？","keywords":"DaemonSet 节点","gold":{"file":"zh-k05.md","line":38,"start":1158,"end":1341}}
+{"id":"ZH018","lang":"zh","question":"有哪些适合通过 DaemonSet 在每个节点部署的守护进程？","keywords":"DaemonSet 守护进程","gold":{"file":"zh-k05.md","line":48,"start":1536,"end":1711}}
+{"id":"ZH019","lang":"zh","question":"不同硬件对同一守护进程的 CPU 和内存要求各异，如何安排 DaemonSet？","keywords":"DaemonSet 硬件","gold":{"file":"zh-k05.md","line":60,"start":2093,"end":2267}}
+{"id":"ZH020","lang":"zh","question":"DaemonSet 的 Pod 模板允许哪种重启策略？省略时取什么值？","keywords":"DaemonSet 重启","gold":{"file":"zh-k05.md","line":144,"start":5519,"end":5721}}
+{"id":"ZH021","lang":"zh","question":"StatefulSet 里的“稳定”是否涵盖 Pod 重新调度的过程？","keywords":"稳定 Pod","gold":{"file":"zh-k06.md","line":73,"start":2114,"end":2218}}
+{"id":"ZH022","lang":"zh","question":"删除 StatefulSet 后关联的存储卷会自动清理吗？这样设计的理由是什么？","keywords":"StatefulSet 存储卷","gold":{"file":"zh-k06.md","line":106,"start":4054,"end":4245}}
+{"id":"ZH023","lang":"zh","question":"谁来创建负责 StatefulSet 中 Pod 网络标识的服务？它是哪类服务？","keywords":"StatefulSet 网络标识","gold":{"file":"zh-k06.md","line":108,"start":4246,"end":4422}}
+{"id":"ZH024","lang":"zh","question":"拥有 N 个副本的 StatefulSet 默认如何给 Pod 编号？","keywords":"StatefulSet 编号","gold":{"file":"zh-k06.md","line":239,"start":10128,"end":10241}}
+{"id":"ZH025","lang":"zh","question":"定义 ReplicaSet 时，分别靠哪些信息筛选 Pod、决定数量和生成新 Pod？","keywords":"ReplicaSet Pod","gold":{"file":"zh-k07.md","line":57,"start":2031,"end":2303}}
+{"id":"ZH026","lang":"zh","question":"ReplicaSet 用什么操作把实际副本数量调整到期望值？","keywords":"ReplicaSet 副本","gold":{"file":"zh-k07.md","line":60,"start":2304,"end":2512}}
+{"id":"ZH027","lang":"zh","question":"要从一个 Pod 反查所属的 ReplicaSet，应该看哪个字段？","keywords":"Pod ReplicaSet","gold":{"file":"zh-k07.md","line":72,"start":3177,"end":3367}}
+{"id":"ZH028","lang":"zh","question":"ReplicaSet 省略 spec.replicas 时会维持几个副本？","keywords":"ReplicaSet replicas","gold":{"file":"zh-k07.md","line":459,"start":16908,"end":16972}}
+{"id":"ZH029","lang":"zh","question":"定时备份用的 CronJob 对应 Unix crontab 中的什么单位？","keywords":"CronJob 备份","gold":{"file":"zh-k08.md","line":42,"start":1107,"end":1270}}
+{"id":"ZH030","lang":"zh","question":"CronJob 名称长度上限是多少？为什么比 Job 短？","keywords":"CronJob 名称","gold":{"file":"zh-k08.md","line":73,"start":3047,"end":3284}}
+{"id":"ZH031","lang":"zh","question":"CronJob 默认保留多少次成功记录？怎样关闭成功记录保留？","keywords":"CronJob 成功","gold":{"file":"zh-k08.md","line":341,"start":16065,"end":16246}}
+{"id":"ZH032","lang":"zh","question":"CronJob 默认保留多少个失败的 Job？哪个字段控制这个数量？","keywords":"CronJob 失败","gold":{"file":"zh-k08.md","line":344,"start":16247,"end":16353}}
+{"id":"ZH033","lang":"zh","question":"在哪个字段声明 Pod 可用的卷，又在哪里指定容器内的挂载点？","keywords":"Pod 卷","gold":{"file":"zh-k09.md","line":138,"start":6479,"end":6641}}
+{"id":"ZH034","lang":"zh","question":"Pod 被从节点移除之后，emptyDir 里的数据还能保留吗？","keywords":"emptyDir 节点","gold":{"file":"zh-k09.md","line":290,"start":13299,"end":13402}}
+{"id":"ZH035","lang":"zh","question":"容器崩溃但 Pod 仍在原节点，emptyDir 里的内容会丢吗？","keywords":"emptyDir 崩溃","gold":{"file":"zh-k09.md","line":297,"start":13550,"end":13676}}
+{"id":"ZH036","lang":"zh","question":"如何让 emptyDir 使用内存文件系统？写入量会计入谁的内存消耗？","keywords":"emptyDir 内存","gold":{"file":"zh-k09.md","line":325,"start":14949,"end":15252}}
+{"id":"ZH037","lang":"zh","question":"Service 对应的 Pod 集合变化后，Kubernetes 会更新哪个对象？","keywords":"Service Pod","gold":{"file":"zh-k10.md","line":167,"start":8496,"end":8589}}
+{"id":"ZH038","lang":"zh","question":"只指定 Service 的 port，省略 targetPort 时默认转到哪个端口？","keywords":"Service targetPort","gold":{"file":"zh-k10.md","line":240,"start":11924,"end":12023}}
+{"id":"ZH039","lang":"zh","question":"创建 Service 时省略传输协议会采用什么协议？","keywords":"Service 协议","gold":{"file":"zh-k10.md","line":305,"start":14132,"end":14233}}
+{"id":"ZH040","lang":"zh","question":"默认每个 EndpointSlice 至少装多少个端点后，再加端点才会新建一个切片？","keywords":"EndpointSlice 端点","gold":{"file":"zh-k10.md","line":535,"start":24449,"end":24667}}
+{"id":"ZH041","lang":"zh","question":"调用数组的 map 后，新数组中每一项的值由什么决定？","keywords":"map 数组","gold":{"file":"zh-m01.md","line":6,"start":93,"end":238}}
+{"id":"ZH042","lang":"zh","question":"稀疏数组调用 map 时会对空槽调用回调吗？","keywords":"map 空槽","gold":{"file":"zh-m01.md","line":48,"start":1418,"end":1599}}
+{"id":"ZH043","lang":"zh","question":"执行 map 的过程中，在初始长度之外追加的元素会被这一轮访问吗？","keywords":"map 长度","gold":{"file":"zh-m01.md","line":52,"start":1915,"end":2017}}
+{"id":"ZH044","lang":"zh","question":"借用 Array.prototype.map 处理类数组对象，对象要满足哪些属性要求？","keywords":"map 属性","gold":{"file":"zh-m01.md","line":59,"start":2477,"end":2652}}
+{"id":"ZH045","lang":"zh","question":"filter 的回调需要返回什么样的值才能让当前元素通过？","keywords":"filter 回调","gold":{"file":"zh-m02.md","line":29,"start":667,"end":917}}
+{"id":"ZH046","lang":"zh","question":"数组里没有一项通过 filter 测试，结果是什么？","keywords":"filter 测试","gold":{"file":"zh-m02.md","line":41,"start":1311,"end":1516}}
+{"id":"ZH047","lang":"zh","question":"对稀疏数组做 filter 时，是否会测试没有赋值的槽位？","keywords":"filter 稀疏","gold":{"file":"zh-m02.md","line":47,"start":1891,"end":2060}}
+{"id":"ZH048","lang":"zh","question":"用 filter 筛选对象数组后，保留下来的对象会被深拷贝吗？","keywords":"filter 拷贝","gold":{"file":"zh-m02.md","line":49,"start":2061,"end":2517}}
+{"id":"ZH049","lang":"zh","question":"希望 reduce 从第一个元素开始调用回调，需要额外传什么？","keywords":"reduce 第一个元素","gold":{"file":"zh-m03.md","line":8,"start":324,"end":651}}
+{"id":"ZH050","lang":"zh","question":"reduce 的回调返回值在下一轮和最后一轮分别有什么用途？","keywords":"reduce 回调","gold":{"file":"zh-m03.md","line":40,"start":1384,"end":1629}}
+{"id":"ZH051","lang":"zh","question":"在空数组上调用 reduce 又没给初始值，会发生什么？","keywords":"reduce 空","gold":{"file":"zh-m03.md","line":58,"start":2795,"end":2896}}
+{"id":"ZH052","lang":"zh","question":"reduce 支持传 thisArg 吗？严格模式下回调的 this 是什么值？","keywords":"reduce thisArg","gold":{"file":"zh-m03.md","line":67,"start":3568,"end":3863}}
+{"id":"ZH053","lang":"zh","question":"截取数组时，slice 的起止索引中哪些包含在结果内？原数组会变吗？","keywords":"数组 slice","gold":{"file":"zh-m04.md","line":6,"start":97,"end":389}}
+{"id":"ZH054","lang":"zh","question":"数组 slice 的起点为负数时怎样换算？超出数组左边界怎么办？","keywords":"slice 负数","gold":{"file":"zh-m04.md","line":44,"start":1330,"end":1532}}
+{"id":"ZH055","lang":"zh","question":"数组 slice 省略 end 时，提取到哪里为止？","keywords":"slice end","gold":{"file":"zh-m04.md","line":51,"start":2004,"end":2123}}
+{"id":"ZH056","lang":"zh","question":"数组 slice 的结束位置换算后与起点重合，会取到几个元素？","keywords":"slice 结束","gold":{"file":"zh-m04.md","line":52,"start":2124,"end":2211}}
+{"id":"ZH057","lang":"zh","question":"splice 能在原数组上执行哪些修改操作？","keywords":"splice 数组","gold":{"file":"zh-m05.md","line":8,"start":162,"end":299}}
+{"id":"ZH058","lang":"zh","question":"splice 的 start 大于数组长度时，新传入的元素会怎样处理？","keywords":"splice start","gold":{"file":"zh-m05.md","line":43,"start":1541,"end":1694}}
+{"id":"ZH059","lang":"zh","question":"用 splice 插入元素且 deleteCount 为负数，原有元素会被删除吗？","keywords":"splice deleteCount","gold":{"file":"zh-m05.md","line":51,"start":2440,"end":2599}}
+{"id":"ZH060","lang":"zh","question":"只用 splice 删掉一个元素，返回单个值还是数组？","keywords":"splice 返回","gold":{"file":"zh-m05.md","line":60,"start":2797,"end":2903}}
+{"id":"ZH061","lang":"zh","question":"数字数组调用 sort 且没有比较函数时，默认按什么规则排？","keywords":"sort 数字","gold":{"file":"zh-m06.md","line":6,"start":95,"end":335}}
+{"id":"ZH062","lang":"zh","question":"JavaScript 对 sort 的时间和空间复杂度有统一保证吗？","keywords":"sort 复杂度","gold":{"file":"zh-m06.md","line":8,"start":336,"end":423}}
+{"id":"ZH063","lang":"zh","question":"想排序又要保留原数组的顺序，可以用哪个方法？","keywords":"排序 原数组","gold":{"file":"zh-m06.md","line":10,"start":424,"end":530}}
+{"id":"ZH064","lang":"zh","question":"传给 sort 的比较函数返回 NaN 时会怎样处理？","keywords":"sort NaN","gold":{"file":"zh-m06.md","line":36,"start":976,"end":1284}}
+{"id":"ZH065","lang":"zh","question":"不传参数调用 flat，默认展开几层嵌套？","keywords":"flat 嵌套","gold":{"file":"zh-m07.md","line":38,"start":781,"end":849}}
+{"id":"ZH066","lang":"zh","question":"调用 flat 会改动原数组吗？结果属于哪种拷贝？","keywords":"flat 拷贝","gold":{"file":"zh-m07.md","line":46,"start":938,"end":1216}}
+{"id":"ZH067","lang":"zh","question":"flat 展开一层时，对根数组和更深层的空槽分别怎么处理？","keywords":"flat 空槽","gold":{"file":"zh-m07.md","line":48,"start":1217,"end":1543}}
+{"id":"ZH068","lang":"zh","question":"flat 能否借给类数组对象使用？其中哪些元素可以展开？","keywords":"flat 数组","gold":{"file":"zh-m07.md","line":50,"start":1544,"end":1786}}
+{"id":"ZH069","lang":"zh","question":"find 搜完整个数组都没有命中，会返回什么？","keywords":"find 数组","gold":{"file":"zh-m08.md","line":6,"start":95,"end":222}}
+{"id":"ZH070","lang":"zh","question":"想按测试条件定位第一个元素的索引，应该把 find 换成哪个方法？","keywords":"find 索引","gold":{"file":"zh-m08.md","line":8,"start":223,"end":340}}
+{"id":"ZH071","lang":"zh","question":"数组中有多项满足条件时，find 按什么顺序访问，什么时候停止？","keywords":"find 顺序","gold":{"file":"zh-m08.md","line":50,"start":1921,"end":2337}}
+{"id":"ZH072","lang":"zh","question":"find 在稀疏数组上遇到空槽时会把什么值传给回调？","keywords":"find 空槽","gold":{"file":"zh-m08.md","line":52,"start":2338,"end":2576}}
+{"id":"ZH073","lang":"zh","question":"includes 的 fromIndex 取负值后，从什么位置开始，朝哪个方向找？","keywords":"includes fromIndex","gold":{"file":"zh-m09.md","line":38,"start":905,"end":1098}}
+{"id":"ZH074","lang":"zh","question":"includes 的起点正好等于数组长度时结果如何？","keywords":"includes 长度","gold":{"file":"zh-m09.md","line":40,"start":1220,"end":1304}}
+{"id":"ZH075","lang":"zh","question":"数组中有 NaN 时，调用 includes 查找 NaN 返回什么？","keywords":"includes NaN","gold":{"file":"zh-m09.md","line":63,"start":2447,"end":2481}}
+{"id":"ZH076","lang":"zh","question":"用 includes 在稀疏数组中搜索时，空槽按什么值参与比较？","keywords":"includes 稀疏","gold":{"file":"zh-m09.md","line":50,"start":1908,"end":2087}}
+{"id":"ZH077","lang":"zh","question":"every 检验的是数组中多少个元素，返回什么类型？","keywords":"every 数组","gold":{"file":"zh-m10.md","line":6,"start":97,"end":222}}
+{"id":"ZH078","lang":"zh","question":"every 遇到第一个没有通过测试的元素后还会继续遍历吗？","keywords":"every 遍历","gold":{"file":"zh-m10.md","line":45,"start":1360,"end":1844}}
+{"id":"ZH079","lang":"zh","question":"空数组调用 every 得到什么结果？数学上怎么解释？","keywords":"every 空数组","gold":{"file":"zh-m10.md","line":47,"start":1845,"end":2141}}
+{"id":"ZH080","lang":"zh","question":"数组 every 的回调会检查未赋值的空槽吗？","keywords":"every 空槽","gold":{"file":"zh-m10.md","line":49,"start":2142,"end":2314}}
+{"id":"ZH081","lang":"zh","question":"字符串调用 slice 后，原字符串会被截短吗？","keywords":"字符串 slice","gold":{"file":"zh-m11.md","line":6,"start":99,"end":215}}
+{"id":"ZH082","lang":"zh","question":"str.slice(1, 4) 取到的是第几个到第几个字符？","keywords":"slice 字符","gold":{"file":"zh-m11.md","line":48,"start":1133,"end":1314}}
+{"id":"ZH083","lang":"zh","question":"截取字符串时，起始索引已经达到字符串长度，slice 返回什么？","keywords":"字符串 起始索引","gold":{"file":"zh-m11.md","line":50,"start":1315,"end":1383}}
+{"id":"ZH084","lang":"zh","question":"字符串 slice 的 indexEnd 是负数时，实际终点怎样计算？","keywords":"字符串 indexEnd","gold":{"file":"zh-m11.md","line":54,"start":1915,"end":2082}}
+{"id":"ZH085","lang":"zh","question":"字符串 split 产生的多个子串用什么结构返回，顺序如何？","keywords":"split 子串","gold":{"file":"zh-m12.md","line":6,"start":99,"end":297}}
+{"id":"ZH086","lang":"zh","question":"split 已经产生 limit 个元素后，未分割的剩余文本会进入最后一项吗？","keywords":"split limit","gold":{"file":"zh-m12.md","line":38,"start":1469,"end":1749}}
+{"id":"ZH087","lang":"zh","question":"给 split 的 limit 传 0 会得到什么？","keywords":"split limit","gold":{"file":"zh-m12.md","line":40,"start":1867,"end":1915}}
+{"id":"ZH088","lang":"zh","question":"用非空字符串做 split 的分隔符，返回的子串里还包含分隔符吗？","keywords":"split 分隔符","gold":{"file":"zh-m12.md","line":48,"start":2068,"end":2757}}
+{"id":"ZH089","lang":"zh","question":"执行 trim 是否会修改原来的字符串？","keywords":"trim 字符串","gold":{"file":"zh-m13.md","line":6,"start":97,"end":252}}
+{"id":"ZH090","lang":"zh","question":"只想删除字符串左端或右端的空白，分别用哪个方法？","keywords":"空白 左端","gold":{"file":"zh-m13.md","line":8,"start":253,"end":444}}
+{"id":"ZH091","lang":"zh","question":"trim 处理的空白字符范围包括行终止符吗？","keywords":"空白字符 trim","gold":{"file":"zh-m13.md","line":30,"start":750,"end":1027}}
+{"id":"ZH092","lang":"zh","question":"两端都没有空白的字符串调用 trim 会返回什么？","keywords":"trim 空白","gold":{"file":"zh-m13.md","line":32,"start":1028,"end":1156}}
+{"id":"ZH093","lang":"zh","question":"用空字符串作为 replace 的匹配模式时，新文本会插到哪里？","keywords":"replace 空字符串","gold":{"file":"zh-m14.md","line":48,"start":2760,"end":2849}}
+{"id":"ZH094","lang":"zh","question":"用函数作为 replace 的替换参数时，调用次数和替换文本怎样确定？","keywords":"replace 函数","gold":{"file":"zh-m14.md","line":34,"start":1528,"end":1740}}
+{"id":"ZH095","lang":"zh","question":"调用 replace 之后，原字符串和返回的字符串有何区别？","keywords":"replace 字符串","gold":{"file":"zh-m14.md","line":42,"start":1865,"end":1952}}
+{"id":"ZH096","lang":"zh","question":"用字符串模式调用 replace 会替换几个匹配项？全局替换有哪些做法？","keywords":"replace 全局","gold":{"file":"zh-m14.md","line":44,"start":1953,"end":2169}}
+{"id":"ZH097","lang":"zh","question":"Map 记得键的插入顺序吗？对象可以直接用作键吗？","keywords":"Map 插入","gold":{"file":"zh-m15.md","line":8,"start":132,"end":303}}
+{"id":"ZH098","lang":"zh","question":"Map 中同一个键可以同时出现几次？","keywords":"Map 键","gold":{"file":"zh-m15.md","line":38,"start":694,"end":1239}}
+{"id":"ZH099","lang":"zh","question":"规范对 Map 平均访问时间随集合大小的增长有什么要求？","keywords":"Map 访问时间","gold":{"file":"zh-m15.md","line":40,"start":1240,"end":1514}}
+{"id":"ZH100","lang":"zh","question":"刚创建的空 Map 会自带一些默认键吗？","keywords":"Map 默认","gold":{"file":"zh-m15.md","line":64,"start":2848,"end":2939}}
+{"id":"EN001","lang":"en","question":"Can one Kubernetes namespace be nested inside another?","keywords":"namespace nested","gold":{"file":"en-k01.md","line":27,"start":940,"end":1169}}
+{"id":"EN002","lang":"en","question":"Where should workloads be placed instead of the default namespace in a production cluster?","keywords":"production namespace","gold":{"file":"en-k01.md","line":39,"start":1568,"end":1685}}
+{"id":"EN003","lang":"en","question":"May an object have two labels with the same key?","keywords":"labels key","gold":{"file":"en-k02.md","line":16,"start":463,"end":671}}
+{"id":"EN004","lang":"en","question":"How long may the name part of a label key be and what can its first character be?","keywords":"label name","gold":{"file":"en-k02.md","line":62,"start":2218,"end":2444}}
+{"id":"EN005","lang":"en","question":"Which Kubernetes object is recommended for confidential values in place of a ConfigMap?","keywords":"ConfigMap confidential","gold":{"file":"en-k03.md","line":15,"start":232,"end":416}}
+{"id":"EN006","lang":"en","question":"Can a Pod reference a ConfigMap in a different namespace through its Pod spec?","keywords":"Pod ConfigMap","gold":{"file":"en-k03.md","line":65,"start":2535,"end":2691}}
+{"id":"EN007","lang":"en","question":"Will scaling a Deployment alone trigger a rollout?","keywords":"Deployment rollout","gold":{"file":"en-k04.md","line":167,"start":8797,"end":9065}}
+{"id":"EN008","lang":"en","question":"By default, what fraction of the desired Pods can be unavailable during a Deployment update?","keywords":"Deployment unavailable","gold":{"file":"en-k04.md","line":265,"start":11623,"end":11820}}
+{"id":"EN009","lang":"en","question":"What happens to the Pods created by a DaemonSet when it is deleted?","keywords":"DaemonSet Pods","gold":{"file":"en-k05.md","line":21,"start":448,"end":706}}
+{"id":"EN010","lang":"en","question":"What RestartPolicy does a DaemonSet Pod template use if the field is missing?","keywords":"DaemonSet RestartPolicy","gold":{"file":"en-k05.md","line":77,"start":2695,"end":2882}}
+{"id":"EN011","lang":"en","question":"Which kind of Service is required to manage the network identity of StatefulSet Pods?","keywords":"StatefulSet network","gold":{"file":"en-k06.md","line":54,"start":1835,"end":2058}}
+{"id":"EN012","lang":"en","question":"How can I arrange for graceful, ordered Pod termination before deleting a StatefulSet?","keywords":"StatefulSet termination","gold":{"file":"en-k06.md","line":57,"start":2059,"end":2310}}
+{"id":"EN013","lang":"en","question":"Which restartPolicy value is permitted in a ReplicaSet Pod template?","keywords":"ReplicaSet restartPolicy","gold":{"file":"en-k07.md","line":252,"start":8899,"end":8993}}
+{"id":"EN014","lang":"en","question":"How does the API handle a ReplicaSet whose template labels fail to match its selector?","keywords":"ReplicaSet selector","gold":{"file":"en-k07.md","line":265,"start":9320,"end":9434}}
+{"id":"EN015","lang":"en","question":"Does map call the callback for holes in a sparse array?","keywords":"map sparse","gold":{"file":"en-m01.md","line":54,"start":1850,"end":2046}}
+{"id":"EN016","lang":"en","question":"What alternatives does MDN suggest when I use map only for side effects and discard the resulting array?","keywords":"map array","gold":{"file":"en-m01.md","line":58,"start":2252,"end":2448}}
+{"id":"EN017","lang":"en","question":"What does filter return if every element fails the test?","keywords":"filter test","gold":{"file":"en-m02.md","line":45,"start":1629,"end":1806}}
+{"id":"EN018","lang":"en","question":"Will filter visit empty slots?","keywords":"filter slots","gold":{"file":"en-m02.md","line":175,"start":6174,"end":6207}}
+{"id":"EN019","lang":"en","question":"What happens if I call reduce on an empty array without an initialValue?","keywords":"reduce initialValue","gold":{"file":"en-m03.md","line":60,"start":2879,"end":2987}}
+{"id":"EN020","lang":"en","question":"How many times is the reducer called on a one-element array with no initial value?","keywords":"reduce element","gold":{"file":"en-m03.md","line":77,"start":5434,"end":5648}}
+{"id":"EN021","lang":"en","question":"What does slice return when start is exactly the array length?","keywords":"slice start","gold":{"file":"en-m04.md","line":53,"start":1708,"end":1769}}
+{"id":"EN022","lang":"en","question":"What does array slice produce when end resolves to a position before start?","keywords":"slice end","gold":{"file":"en-m04.md","line":59,"start":2317,"end":2426}}
+{"id":"EN023","lang":"en","question":"What can I use instead of splice to keep the original array unchanged?","keywords":"splice original","gold":{"file":"en-m05.md","line":13,"start":447,"end":685}}
+{"id":"EN024","lang":"en","question":"How many elements are removed by splice with a negative deleteCount?","keywords":"splice deleteCount","gold":{"file":"en-m05.md","line":54,"start":2614,"end":2679}}
+{"id":"EN025","lang":"en","question":"Why is there no fixed time complexity for Array.prototype.sort?","keywords":"sort complexity","gold":{"file":"en-m06.md","line":12,"start":568,"end":667}}
+{"id":"EN026","lang":"en","question":"How does sort treat two values when their comparator returns NaN?","keywords":"sort NaN","gold":{"file":"en-m06.md","line":50,"start":1686,"end":1754}}
+{"id":"EN027","lang":"en","question":"How deep does flat go when the depth parameter is omitted?","keywords":"flat depth","gold":{"file":"en-m07.md","line":42,"start":922,"end":1058}}
+{"id":"EN028","lang":"en","question":"Which holes in a sparse nested array disappear when flat runs with depth one?","keywords":"flat sparse","gold":{"file":"en-m07.md","line":54,"start":1458,"end":1808}}
+{"id":"EN029","lang":"en","question":"What does find return if nothing passes the test?","keywords":"find test","gold":{"file":"en-m08.md","line":10,"start":215,"end":445}}
+{"id":"EN030","lang":"en","question":"Which method should replace find if I want every matching element?","keywords":"find matching","gold":{"file":"en-m08.md","line":19,"start":1128,"end":1250}}
+{"id":"NA001","lang":"zh","question":"文档示例里的开发团队每个名字空间实际获批了多少核 CPU？","keywords":"名字空间 CPU","gold":null}
+{"id":"NA002","lang":"zh","question":"使用十万个标签做选择器查询的实测 P99 延迟是多少毫秒？","keywords":"标签 查询","gold":null}
+{"id":"NA003","lang":"zh","question":"示例应用通过环境变量读取的数据库管理员密码有效期是几天？","keywords":"数据库 环境变量","gold":null}
+{"id":"NA004","lang":"zh","question":"文中示例服务在上个季度一共发生过几次 Deployment 回滚？","keywords":"Deployment 回滚","gold":null}
+{"id":"NA005","lang":"zh","question":"日志采集 DaemonSet 每天实际向后端写入多少 GB 数据？","keywords":"DaemonSet 日志","gold":null}
+{"id":"NA006","lang":"zh","question":"示例 StatefulSet 所用云盘的每月账单是多少元？","keywords":"StatefulSet 云盘","gold":null}
+{"id":"NA007","lang":"zh","question":"示例的 ReplicaSet 扩到一万个副本后实测占用了多少内存？","keywords":"ReplicaSet 副本","gold":null}
+{"id":"NA008","lang":"zh","question":"文中的备份 CronJob 实际使用的对象存储桶位于哪个城市？","keywords":"CronJob 备份","gold":null}
+{"id":"NA009","lang":"zh","question":"示例节点为内存型 emptyDir 实际分配的物理内存条型号是什么？","keywords":"emptyDir 内存","gold":null}
+{"id":"NA010","lang":"zh","question":"示例中 9376 端口上周处理了多少个请求？","keywords":"9376 端口","gold":null}
+{"id":"NA011","lang":"zh","question":"MDN 对一百万项整数数组执行 map 的实测耗时是多少毫秒？","keywords":"map 数组","gold":null}
+{"id":"NA012","lang":"zh","question":"文档给出的手机端 sort 排序耗电量是多少毫瓦时？","keywords":"sort 排序","gold":null}
+{"id":"NA013","lang":"zh","question":"示例的 Map 在插入一万条记录后占用多少字节堆内存？","keywords":"Map 内存","gold":null}
+{"id":"NA014","lang":"zh","question":"MDN 统计的生产代码中每千次字符串调用有几次使用 trim？","keywords":"trim 字符串","gold":null}
+{"id":"NA015","lang":"en","question":"What was the peak memory consumption of the default namespace in the sample cluster last Friday?","keywords":"namespace memory","gold":null}
+{"id":"NA016","lang":"en","question":"What measured latency percentile did the example cluster report for ConfigMap updates?","keywords":"ConfigMap updates","gold":null}
+{"id":"NA017","lang":"en","question":"How much did the example Deployment rollout cost in cloud credits?","keywords":"Deployment rollout","gold":null}
+{"id":"NA018","lang":"en","question":"What CPU model did MDN use to benchmark filter on a million array entries?","keywords":"filter array","gold":null}
+{"id":"NA019","lang":"en","question":"What is the measured median runtime of the reduce example on a single ARM core?","keywords":"reduce runtime","gold":null}
+{"id":"NA020","lang":"en","question":"Which browser used the least energy when running the depth-two flat example?","keywords":"flat depth","gold":null}

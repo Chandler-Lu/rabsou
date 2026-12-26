@@ -68,3 +68,7 @@ user.db-*
 /local-models.json
 **/models/embedding/
 **/models/imported/
+
+# 本机评测草稿和标注
+*.rabsou-private*.json
+*.rabsou-private*.jsonl

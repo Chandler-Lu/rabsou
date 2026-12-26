@@ -1,0 +1,230 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>兔搜 · 本机资料标注</title>
+<style>
+  :root {
+    --ink:#172f32; --green:#11675c; --muted:#536c6a; --line:#dce7e4; --mist:#f4f8f7;
+    font:15px/1.6 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    font-variant-numeric:tabular-nums; color:var(--ink);
+  }
+  * { box-sizing:border-box }
+  body, p, h1, h2 { margin:0 }
+  header, .actions, .row, footer { display:flex; align-items:center; gap:12px }
+  header, main { width:min(1056px,94%); margin:auto }
+  header { padding:20px 0; border-bottom:1px solid var(--line) }
+  h1 { font-size:19px; font-weight:600; flex:auto }
+  h2 { font-size:21px; flex:auto }
+  button, input, textarea, select { font:inherit; color:inherit; background:white; border:1px solid #a5bcb6; border-radius:7px; padding:8px 12px }
+  button, select { cursor:pointer; font-size:14px; font-weight:550 }
+  button:hover:enabled { background:var(--mist) }
+  button:disabled { opacity:.48; cursor:default }
+  button.primary { background:var(--green); color:white; border-color:transparent }
+  button.primary:hover:enabled { background:#09584e }
+  :focus-visible { outline:2px solid var(--green); outline-offset:3px }
+  main { display:grid; grid-template-columns:294px 1fr; gap:clamp(24px,5vw,64px); padding:32px 0 }
+  aside { background:var(--mist); border-radius:12px; padding:22px; align-self:start }
+  #progress { font-size:18px; font-weight:600 }
+  nav { display:grid; grid-template-columns:repeat(5,1fr); gap:8px; margin:18px 0 }
+  nav button { border:1px solid var(--line); color:var(--muted); padding:7px 0; font-weight:450 }
+  nav button.done { background:#dcefe9; border-color:transparent; color:var(--green); font-weight:bold }
+  nav button.pending { border-color:#ba7628; color:#90450e }
+  nav button[aria-current=true], nav button[aria-current=true]:hover { background:var(--green); color:white; font-weight:bold }
+  .hint, small, #status { font-size:13px; color:var(--muted); font-weight:400 }
+  aside .hint + .hint { margin-top:16px; border-top:1px solid var(--line); padding-top:14px }
+  label { display:block; margin-top:18px; font-weight:550; min-width:0 }
+  input, textarea { display:block; width:100%; margin-top:6px; font-weight:400 }
+  textarea { resize:vertical; min-height:72px }
+  small { margin-left:8px }
+  ::placeholder { color:#667b79 }
+  .source { display:grid; grid-template-columns:1fr 158px; gap:18px }
+  #excerpt { border-left:4px solid var(--green); background:#fbfdfc }
+  footer { margin-top:20px }
+  #status { flex:auto; min-width:0 }
+  #status.warn { color:#90450e }
+  @media(min-width:801px) and (max-height:780px) {
+    header { padding:9px 0 }
+    main { padding:15px 0 }
+    aside { padding:16px 18px }
+    nav { margin:10px 0; gap:5px }
+    nav button { padding:4px 0 }
+    aside .hint + .hint { padding-top:8px; margin-top:8px }
+    label, footer { margin-top:12px }
+    input, textarea { margin-top:4px }
+    #excerpt { height:120px }
+  }
+  @media(max-width:800px){
+    main { display:flex; flex-direction:column; padding-top:18px }
+    aside { width:100%; padding:14px }
+    nav { grid-template-columns:repeat(10,1fr); gap:5px; margin:10px 0 }
+    nav button { padding:5px 0; font-size:13px }
+    aside .hint + .hint { margin-top:7px; padding-top:7px }
+  }
+  @media(max-width:540px){
+    header, footer { flex-wrap:wrap; gap:8px }
+    header { padding:14px 0 }
+    .actions, .actions button { flex:auto }
+    .actions, #status { flex-basis:100% }
+    .source { grid-template-columns:1fr }
+    .source label + label { margin:0 }
+    small { display:block; margin:0 }
+    nav { gap:3px }
+    nav button { font-size:12px }
+  }
+</style>
+<header>
+  <svg width="38" height="38" viewBox="0 0 128 128" aria-hidden="true">
+    <rect x="4" y="4" width="120" height="120" rx="29" fill="#11675c"/>
+    <g fill="none" stroke="#fffaf0" stroke-width="9" stroke-linecap="round">
+      <path d="M44 50C14 16 38 5 52 45M60 44C60 5 89 9 68 48"/>
+      <circle cx="56" cy="70" r="26"/><path d="m75 89 20 19"/>
+    </g>
+    <circle cx="66" cy="65" r="5" fill="#ffce79"/>
+  </svg>
+  <h1>兔搜 · 本机资料标注</h1>
+  <div class="actions">
+    <input hidden type="file" id="draft" accept=".json" style="display:none">
+    <button id="open">打开草稿</button>
+    <button class="primary" id="save">保存草稿</button>
+  </div>
+</header>
+<main>
+  <aside>
+    <p id="progress"></p>
+    <nav aria-label="题号"></nav>
+    <p class="hint">点题号切换。浅绿表示已填齐，橙框表示待补。摘录位置由本机评测程序校验。</p>
+    <p class="hint">页面离线运行。关闭前请保存草稿，文件含原文，请存放在项目和同步目录之外。</p>
+  </aside>
+  <section spellcheck="false">
+    <div class="row">
+      <h2 id="number"></h2>
+      <select id="lang" aria-label="问题语言"><option value="zh">中文</option><option value="en">English</option></select>
+    </div>
+    <label>问题<textarea autocomplete="off" rows="2" id="question" maxlength="2000" placeholder="例如，设备验收后多久开始计算保修期？"></textarea></label>
+    <label>检索词<small>从问题中选词，用空格隔开</small>
+      <input autocomplete="off" id="keywords" placeholder="验收 保修期">
+    </label>
+    <div class="source">
+      <label>资料相对路径<small>从资料文件夹开始填写</small>
+        <input autocomplete="off" id="file" placeholder="合同/设备采购.docx">
+      </label>
+      <label>第几次出现<small>选填</small>
+        <input autocomplete="off" type="number" id="occurrence" min="1" step="1" placeholder="重复时填写">
+      </label>
+    </div>
+    <label>标准段落<small>从兔搜预览复制能完整回答问题的连续原文</small>
+      <textarea autocomplete="off" rows="6" id="excerpt" placeholder="请粘贴 PDF 或 Word 文档中的原文，保留标点。"></textarea>
+    </label>
+    <footer>
+      <p role="status" id="status"></p>
+      <button id="prev">上一题</button>
+      <button id="next" class="primary">下一题</button>
+    </footer>
+  </section>
+</main>
+<script>
+  'use strict'
+  const byId = id => document.getElementById(id)
+  const fields = ['question', 'keywords', 'file', 'excerpt']
+  const empty = () => ({lang:'zh', question:'', keywords:'', file:'', excerpt:'', occurrence:null})
+  let rows = Array.from({length:50}, empty)
+  let current = 0, dirty = false
+  const started = row => fields.some(k => row[k]) || row.occurrence !== null || row.lang === 'en'
+  function issue(row) {
+    if (fields.some(k => !row[k].trim())) return '请填写问题、检索词、相对路径和标准段落。'
+    if (!/\.(pdf|docx?)$/i.test(row.file) || /[:\\]/.test(row.file) ||
+        row.file.split('/').some(s => !s || s === '.' || s === '..')) return '请填写资料夹内的 PDF、DOC 或 DOCX 相对路径。'
+    if (row.occurrence !== null && (!Number.isSafeInteger(row.occurrence) || row.occurrence < 1)) return '出现次数从 1 开始。'
+    if (rows.some(other => other !== row && other.question.trim() === row.question.trim())) return '问题重复，请修改。'
+    return ''
+  }
+  const buttons = rows.map((_, i) => {
+    const button = document.createElement('button')
+    button.textContent = String(i + 1).padStart(2,'0')
+    button.onclick = () => show(i)
+    document.querySelector('nav').append(button)
+    return button
+  })
+  function status(text, warn = false) {
+    byId('status').textContent = text
+    byId('status').classList.toggle('warn', warn)
+  }
+  function update() {
+    let count = 0
+    rows.forEach((row,i) => {
+      const done = !issue(row)
+      if (done) count++
+      const button = buttons[i]
+      button.className = done ? 'done' : started(row) ? 'pending' : ''
+      button.setAttribute('aria-current', String(i === current))
+      button.setAttribute('aria-label', '第 ' + (i+1) + ' 题，' + (done ? '已填齐' : started(row) ? '待补' : '空白'))
+    })
+    byId('progress').textContent = '已填齐 ' + count + ' / 50 题'
+    byId('save').disabled = !rows.some(started)
+    byId('prev').disabled = current === 0
+    byId('next').textContent = current === 49 ? '检查草稿' : '下一题'
+    status(dirty ? '有修改，请保存草稿。' : '可分批填写，草稿保存在本机。')
+  }
+  function show(i) {
+    current = i
+    byId('number').textContent = '第 ' + (i+1) + ' 题'
+    for (const key of Object.keys(empty())) byId(key).value = rows[i][key] ?? ''
+    update()
+  }
+  for (const key of Object.keys(empty())) {
+    byId(key).oninput = event => {
+      const v = event.target.value
+      rows[current][key] = key === 'occurrence' ? (v ? Number(v) : null) : v
+      dirty = true
+      update()
+    }
+  }
+  byId('prev').onclick = () => show(current-1)
+  byId('next').onclick = () => {
+    const message = issue(rows[current])
+    if (message) return status(message, true)
+    if (current < 49) return show(current+1)
+    const missing = rows.findIndex(issue)
+    if (missing >= 0) show(missing)
+    status(missing < 0 ? '已填齐，请保存草稿并运行本机校验。' : issue(rows[missing]), missing >= 0)
+  }
+  byId('save').onclick = () => {
+    const data = rows.slice(0, rows.findLastIndex(started)+1)
+    const blob = new Blob([JSON.stringify(data,null,2)], {type:'application/json'})
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(blob)
+    link.download = 'draft.rabsou-private.json'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000)
+    dirty = false
+    const missing = data.findIndex(issue)
+    status(missing < 0 ? '请确认下载完成，再用本机程序校验摘录。' : '草稿已导出。第 ' + (missing+1) + ' 题待补，补齐后再校验。', missing >= 0)
+  }
+  byId('open').onclick = () => byId('draft').click()
+  byId('draft').onchange = async event => {
+    const file = event.target.files[0]
+    if (!file) return
+    event.target.value = ''
+    try {
+      const data = JSON.parse(await file.text())
+      if (!Array.isArray(data) || !data.length || data.length > 50 || !data.every(row =>
+        row && ['zh','en'].includes(row.lang) && fields.every(k => typeof row[k] === 'string') &&
+        row.question.length <= 2000 && (row.occurrence == null || Number.isSafeInteger(row.occurrence)) &&
+        Object.keys(row).every(k => Object.hasOwn(empty(),k)))) throw new Error()
+      if (dirty && !confirm('打开草稿将替换尚未保存的内容，继续吗？')) return
+      rows = Array.from({length:50}, (_,i) => ({...empty(), ...data[i]}))
+      dirty = false
+      show(Math.max(0,rows.findIndex(issue)))
+    } catch {
+      status('无法打开，请选择由本页保存的草稿。', true)
+    }
+  }
+  window.addEventListener('beforeunload', event => {
+    if (dirty) { event.preventDefault(); event.returnValue = true }
+  })
+  show(0)
+</script>
+</html>

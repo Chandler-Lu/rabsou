@@ -1,0 +1,202 @@
+[
+  {
+    "file": "zh-k01.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/overview/working-with-objects/namespaces.md",
+    "blake3": "5eb9c94324589573273cad3eb3a8b0575b60f08965b19c66f8c1fbefdefb86a6"
+  },
+  {
+    "file": "zh-k02.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/overview/working-with-objects/labels.md",
+    "blake3": "a920555882fd28d88aee2998d1c508861f85194af8f7e7296024e7be3f337b8a"
+  },
+  {
+    "file": "zh-k03.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/configuration/configmap.md",
+    "blake3": "8c6387a76b0ecbf6838c310718d85cccd805a8f2815dc43467dd0cd2646e9eaf"
+  },
+  {
+    "file": "zh-k04.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/workloads/controllers/deployment.md",
+    "blake3": "be2e49340a33eb202616279a59c5ea241821f80c6f3cc0f0ff5fb8199757bff9"
+  },
+  {
+    "file": "zh-k05.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/workloads/controllers/daemonset.md",
+    "blake3": "d038d3fe5e2b6a1d25d47da490284e01ac51acf0d35d9673ec63498cdcc0c476"
+  },
+  {
+    "file": "zh-k06.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/workloads/controllers/statefulset.md",
+    "blake3": "0b58f02f266bc9e15860fdc3223de9bdf953b9ba4428503c1a144555649f8f40"
+  },
+  {
+    "file": "zh-k07.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/workloads/controllers/replicaset.md",
+    "blake3": "f98805526e059c42eea00fe674a1834bad8c893dd3b918ccca254053194bb944"
+  },
+  {
+    "file": "zh-k08.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/workloads/controllers/cron-jobs.md",
+    "blake3": "7ca89b662e3d7a5beec5e40c583096123d6a9afda986afcb19bdeeeac0983941"
+  },
+  {
+    "file": "zh-k09.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/storage/volumes.md",
+    "blake3": "676df34589afeff59451b58391e0193caeda877b8db23017b8c7602cc2d67e23"
+  },
+  {
+    "file": "zh-k10.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/zh-cn/docs/concepts/services-networking/service.md",
+    "blake3": "19a75dcca06a773497a673369ff370c570f549f6d4f1e6bc1ec35b4bade8931f"
+  },
+  {
+    "file": "zh-m01.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/map/index.md",
+    "blake3": "ae9e967ed7c6052e17d81210d725fd823c2a0cedc7b9701ae2ab7989c1225cf5"
+  },
+  {
+    "file": "zh-m02.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/filter/index.md",
+    "blake3": "f02fa4cfa63e89262bebd326a905e7ba8a33c9f1e1b884d1f95bda49a9f093a5"
+  },
+  {
+    "file": "zh-m03.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/reduce/index.md",
+    "blake3": "f0a3adc62e751c23326267a470dfa5cc262c259f26d21a6f1dc6d1343eb13a19"
+  },
+  {
+    "file": "zh-m04.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/slice/index.md",
+    "blake3": "e2a7f5b141a65a6176feb1ecc32f1878b90f7cfbe4b22705d2e4bb383c83462f"
+  },
+  {
+    "file": "zh-m05.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/splice/index.md",
+    "blake3": "bce6631ab6db247dc43e8ba823feb8573876e9bfc8d35affab001adeb68aa4d2"
+  },
+  {
+    "file": "zh-m06.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/sort/index.md",
+    "blake3": "8faf70ebee130958256699ee5fec13e13bbaec0b200ad525d3fc3606ca4967a6"
+  },
+  {
+    "file": "zh-m07.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/flat/index.md",
+    "blake3": "b552ed4905f39459af047a057dd6e7180b26b83fc9c50e72d995bbae23f8ee02"
+  },
+  {
+    "file": "zh-m08.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/find/index.md",
+    "blake3": "4a85a6ce2a7e2e034c8dee9b553b5577aaec54896b7137d344d1975cbe083fb8"
+  },
+  {
+    "file": "zh-m09.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/includes/index.md",
+    "blake3": "583b14bdfbbe5824d66532cf266c0face39396e309adfef59d5fc7ce0130f54b"
+  },
+  {
+    "file": "zh-m10.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/array/every/index.md",
+    "blake3": "39a88fd0c22b7acb4dbbda95ec41dca6bbbdd217fe7efe2351746ac20b5e0775"
+  },
+  {
+    "file": "zh-m11.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/string/slice/index.md",
+    "blake3": "c1b66da5d38022efbd94b7f3086e44ac8330e951489edc3eb3eabef802cfdb5c"
+  },
+  {
+    "file": "zh-m12.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/string/split/index.md",
+    "blake3": "1401028a99400d0d008afd79f252cdb8f58cdce86da62d6b39aa74e37a5996b1"
+  },
+  {
+    "file": "zh-m13.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/string/trim/index.md",
+    "blake3": "d5574b4912b1f91f32dd57ca38fdfe899a53489b3c2d1069873a75bd1a798f55"
+  },
+  {
+    "file": "zh-m14.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/string/replace/index.md",
+    "blake3": "4ac816b0f23f391053294b909e73f9c5623fa727452e5b9a0555566054889d17"
+  },
+  {
+    "file": "zh-m15.md",
+    "url": "https://raw.githubusercontent.com/mdn/translated-content/24834eaf9b8ed5c6b255e262518ecb580b80685a/files/zh-cn/web/javascript/reference/global_objects/map/index.md",
+    "blake3": "f99e65b7e8a20a899d055210b89197f9dcb9fd0e56ded831be6ea41eefcf87af"
+  },
+  {
+    "file": "en-k01.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/en/docs/concepts/overview/working-with-objects/namespaces.md",
+    "blake3": "d69f925281695a1a34ce79e4e12ac58c527f1cf9a486d702871f9ffa8b8a61c3"
+  },
+  {
+    "file": "en-k02.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/en/docs/concepts/overview/working-with-objects/labels.md",
+    "blake3": "bfcc6d3a1f576fb63198c8dd53df425842bf79019af9a84cdce33c81a0912c78"
+  },
+  {
+    "file": "en-k03.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/en/docs/concepts/configuration/configmap.md",
+    "blake3": "51bff6f94e36445201f69084221d3b8cbb87c1f6cb3ba34c08e20fb378c992c6"
+  },
+  {
+    "file": "en-k04.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/en/docs/concepts/workloads/controllers/deployment.md",
+    "blake3": "edcb0a5c969590efd73b4f2b4ea678c5fdd856bbd1f0f506afaf4436a42ce924"
+  },
+  {
+    "file": "en-k05.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/en/docs/concepts/workloads/controllers/daemonset.md",
+    "blake3": "1450b3ca60feed3b50bde790834832ef12a8bf134decccb6b9213faf2e8ed6c2"
+  },
+  {
+    "file": "en-k06.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/en/docs/concepts/workloads/controllers/statefulset.md",
+    "blake3": "c01b1d327a0be9f82be0fcdad8552b844fc374891f28b8db32e49ceef1269a15"
+  },
+  {
+    "file": "en-k07.md",
+    "url": "https://raw.githubusercontent.com/kubernetes/website/fb6f79ec4d7a599f0f6aee7c707ec3c0f48aa986/content/en/docs/concepts/workloads/controllers/replicaset.md",
+    "blake3": "969222062d541e96749de9a4667d7b72241f018b072dd14feab9d4ab67769f78"
+  },
+  {
+    "file": "en-m01.md",
+    "url": "https://raw.githubusercontent.com/mdn/content/e410d71bf40d25c290f03434cc9eb656a3451348/files/en-us/web/javascript/reference/global_objects/array/map/index.md",
+    "blake3": "40b8347fb1ca84f5266938c120a79c352fdc81fcbbca05521304c940190068f4"
+  },
+  {
+    "file": "en-m02.md",
+    "url": "https://raw.githubusercontent.com/mdn/content/e410d71bf40d25c290f03434cc9eb656a3451348/files/en-us/web/javascript/reference/global_objects/array/filter/index.md",
+    "blake3": "651b038f17b6c6f2375f44b1fd93e661d6d08f5817f954ef89fbd977d74870e0"
+  },
+  {
+    "file": "en-m03.md",
+    "url": "https://raw.githubusercontent.com/mdn/content/e410d71bf40d25c290f03434cc9eb656a3451348/files/en-us/web/javascript/reference/global_objects/array/reduce/index.md",
+    "blake3": "a3128a214330c8e58a3140ce3e78683390f4355610aa6a851e01a794aa0af071"
+  },
+  {
+    "file": "en-m04.md",
+    "url": "https://raw.githubusercontent.com/mdn/content/e410d71bf40d25c290f03434cc9eb656a3451348/files/en-us/web/javascript/reference/global_objects/array/slice/index.md",
+    "blake3": "5143e89355c6c3d66f261b23e11848daf298ccd892cac18069fb13478dc09747"
+  },
+  {
+    "file": "en-m05.md",
+    "url": "https://raw.githubusercontent.com/mdn/content/e410d71bf40d25c290f03434cc9eb656a3451348/files/en-us/web/javascript/reference/global_objects/array/splice/index.md",
+    "blake3": "d4e0858846918fcb7c8470ee7155e3848a5d4ac157178371621fdbc403868813"
+  },
+  {
+    "file": "en-m06.md",
+    "url": "https://raw.githubusercontent.com/mdn/content/e410d71bf40d25c290f03434cc9eb656a3451348/files/en-us/web/javascript/reference/global_objects/array/sort/index.md",
+    "blake3": "e61a3f5ee425eb19dee919bf8978d96267c556be340c41b98bed14a5b535afcc"
+  },
+  {
+    "file": "en-m07.md",
+    "url": "https://raw.githubusercontent.com/mdn/content/e410d71bf40d25c290f03434cc9eb656a3451348/files/en-us/web/javascript/reference/global_objects/array/flat/index.md",
+    "blake3": "99fe873f0d23dafb2ca6dc89abb26de79d0991784215be0e8fb04cb1e8236d35"
+  },
+  {
+    "file": "en-m08.md",
+    "url": "https://raw.githubusercontent.com/mdn/content/e410d71bf40d25c290f03434cc9eb656a3451348/files/en-us/web/javascript/reference/global_objects/array/find/index.md",
+    "blake3": "d70ce82f16f8f9538a268a2c10cf4df0e4579d6c290bd7355febee774025abb6"
+  }
+]
