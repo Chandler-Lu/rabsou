@@ -5,7 +5,7 @@ export const answerText = {
   blockedFiles: (n: number) => '根據對外傳送設定，已排除 ' + n + ' 個檔案。',
   rewriting: '正在擷取搜尋條件…', searching: '正在尋找資料…', embedding: '正在搜尋相關段落…',
   answering: '正在核對資料並產生回答…', cancel: '停止', retry: '重新提問', close: '關閉',
-  keywords: '關鍵字搜尋', combined: '關鍵字與向量搜尋', sources: '出處', unsupported: '無出處',
+  keywords: '關鍵字搜尋', combined: '關鍵字與向量搜尋', sources: '出處', unsupported: '無依據',
   blocked: (n: number) => '根據對外傳送設定，已排除 ' + n + ' 個段落。',
   source: (n: number) => '檢視出處 ' + n, open: '開啟原始檔案', back: '回到回答',
   failed: '無法完成問答，請檢查模型設定。', invalid: '模型回傳的搜尋條件無效',

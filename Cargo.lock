@@ -1342,6 +1342,7 @@ dependencies = [
  "tempfile",
  "text",
  "time",
+ "unicode-normalization",
  "url",
  "uuid",
  "zeroize",

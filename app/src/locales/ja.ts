@@ -11,7 +11,7 @@ export const answerText = {
   blockedFiles: (n: number) => '外部送信の設定により、ファイル ' + n + ' 件を除外しました。',
   rewriting: '検索条件を抽出しています…', searching: '資料を探しています…', embedding: '関連する箇所を検索しています…',
   answering: '資料を確認して回答を生成しています…', cancel: '停止', retry: 'もう一度質問', close: '閉じる',
-  keywords: 'キーワード検索', combined: 'キーワード検索とベクトル検索', sources: '出典', unsupported: '出典なし',
+  keywords: 'キーワード検索', combined: 'キーワード検索とベクトル検索', sources: '出典', unsupported: '根拠なし',
   blocked: (n: number) => '外部送信の設定により、' + n + ' 段落を除外しました。',
   source: (n: number) => '出典 ' + n + ' を表示', open: '元のファイルを開く', back: '回答に戻る',
   failed: '回答を生成できませんでした。モデルの設定を確認してください。', invalid: 'モデルが返した検索条件が無効です',

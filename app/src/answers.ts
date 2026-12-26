@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { backend, type NaturalPlan } from './backend'
+import { backend, type NaturalPlan, type Answer } from './backend'
 import type { Filters } from './filters'
 
 // 模型转换失败时仅对核心的这一种错误回退，拒绝外发等错误仍交给用户处理。
@@ -61,4 +61,24 @@ export function citations(text: string, count: number): Sentence[] {
     result.push({ parts, missing: invalid || (!valid && !abstain) })
   }
   return result
+}
+
+// 后端负责判定编号与数值。仅将当前句已认可的编号转成出处按钮。
+export function checkedRows(answer: Pick<Answer, 'text' | 'sources' | 'sentences'>) {
+  const positions = new Map(answer.sources.map((source, i) => [source.id, i + 1]))
+  return answer.sentences.map(sentence => {
+    const line = answer.text.slice(sentence.start, sentence.end)
+    const parts: Sentence['parts'] = []
+    const allowed = new Set(sentence.ids)
+    let at = 0
+    for (const match of line.matchAll(/\[([AB]?\d+)\]/g)) {
+      const position = positions.get(match[1])
+      if (!position || !allowed.has(match[1])) continue
+      if (match.index > at) parts.push(line.slice(at, match.index))
+      parts.push(position)
+      at = match.index + match[0].length
+    }
+    if (at < line.length) parts.push(line.slice(at))
+    return { parts, reason: sentence.reason, missing: sentence.verdict === 'unsupported', partial: sentence.verdict === 'partial' }
+  })
 }

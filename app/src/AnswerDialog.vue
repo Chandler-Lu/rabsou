@@ -3,7 +3,7 @@
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { backend, type Answer, type NaturalPlan, type Status } from './backend'
-import { applyPlan, citations, localDay, questionPlan } from './answers'
+import { applyPlan, checkedRows, citations, localDay, questionPlan } from './answers'
 import { compileFilters, type Filters } from './filters'
 import { sourceLabel } from './preview'
 import { answerText as t, previewText } from './messages'
@@ -23,11 +23,12 @@ const reused = ref(false)
 const fromResults = ref(false)
 const selected = ref(0)
 const reference = computed(() => answer.value?.sources[selected.value - 1])
+const preview = computed(() => citations(streamed.value, 0))
 const rows = computed(() => {
   if (!answer.value) return []
-  const { text, sources } = answer.value
-  if (/^没有找到依据[。.]?$/.test(text.trim())) return [{ parts: [t.noEvidence], missing: false }]
-  return citations(text, sources.length)
+  const { text } = answer.value
+  if (/^没有找到依据[。.]?$/.test(text.trim())) return [{ parts: [t.noEvidence], missing: false, reason: null, partial: false }]
+  return checkedRows(answer.value)
 })
 let next = Date.now() * 1000
 let current = 0
@@ -168,15 +169,15 @@ defineExpose({ show, forget })
           <small v-if="reused" class="reused">{{ t.reused }}</small>
         </div>
         <p v-if="phase" role="status">{{ phase }}</p>
-        <div v-if="streamed" class="reply">{{ streamed }}</div>
+        <div v-if="streamed" class="reply"><span v-for="(line, i) in preview" :key="i">{{ line.parts.join('') }}</span></div>
         <template v-if="answer">
           <div class="reply">
             <span v-for="(sentence, i) in rows" :key="i">
               <template v-for="(part, j) in sentence.parts" :key="j">
-                <button v-if="typeof part === 'number'" class="citation" :aria-label="t.source(part)" @click="jump(part)">[{{ part }}]</button>
+                <button v-if="typeof part === 'number'" class="citation" :aria-label="t.source(part)" @click="jump(part)">[{{ answer.sources[part - 1]?.id }}]</button>
                 <template v-else>{{ part }}</template>
               </template>
-              <small v-if="sentence.missing" class="caution missing">{{ t.unsupported }}</small>
+              <small v-if="sentence.missing" class="caution missing">{{ sentence.reason ? feedback(sentence.reason) : t.unsupported }}</small>
             </span>
           </div>
           <p v-if="answer.blocked" class="caution blocked">{{ t.blocked(answer.blocked) }}</p>
@@ -185,7 +186,7 @@ defineExpose({ show, forget })
           <div v-if="answer.sources.length" class="stack divider">
             <strong>{{ t.sources }}</strong>
             <button v-for="(source, i) in answer.sources" :key="i" class="line source" @click="jump(i + 1)">
-              <bdi>[{{ i + 1 }}] {{ source.name }}</bdi><small>{{ sourceLabel(source.location) }} ›</small>
+              <bdi>[{{ source.id }}] {{ source.name }}</bdi><small>{{ sourceLabel(source.location) }} ›</small>
             </button>
             <p>{{ t.disclaimer }}</p>
           </div>

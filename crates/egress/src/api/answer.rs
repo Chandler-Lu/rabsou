@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 先剔除禁止外发的资料，再为实际发送的段落从 1 编号。正文只能取自索引快照。
 use super::*;
+mod numbers;
+mod sentences;
+pub use sentences::{Sentence, Verdict, sentences};
 use store::{Reader, vectors::Source};
 use text::Loc;
 
@@ -26,9 +29,12 @@ pub enum AnswerTask<'a> {
     Expansion(&'a str),
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Reference {
+    pub id: String,
+    pub quotes: Vec<String>,
+    pub repeat: bool,
     pub file_id: i64,
     pub name: String,
     pub location: String,
@@ -39,6 +45,7 @@ pub struct Reference {
 
 #[derive(Serialize)]
 pub struct Answer {
+    pub sentences: Vec<Sentence>,
     pub text: String,
     pub sources: Vec<Reference>,
     pub blocked: usize,
@@ -95,6 +102,7 @@ impl Evidence {
             before: doc.text[from..a].into(),
             body: body.into(),
             after: doc.text[b..to].into(),
+            ..Default::default()
         })
     }
 }
@@ -111,7 +119,13 @@ fn references(db: &Reader, chosen: &[&Evidence]) -> Result<Vec<Reference>> {
         }
     }
     sources.sort_unstable_by_key(|(index, _)| *index);
-    Ok(sources.into_iter().map(|(_, r)| r).collect())
+    Ok(sources
+        .into_iter()
+        .map(|(i, mut r)| {
+            r.id = (i + 1).to_string();
+            r
+        })
+        .collect())
 }
 
 pub fn answer(
@@ -172,6 +186,7 @@ fn answer_with(
     }
     if chosen.is_empty() {
         return Ok(Answer {
+            sentences: sentences(EMPTY, question, &[]),
             text: EMPTY.into(),
             sources: vec![],
             blocked,
@@ -282,6 +297,7 @@ fn answer_with(
     db::success(dir, log).map_err(|_| "无法更新外发记录")?;
     verify()?;
     Ok(Answer {
+        sentences: sentences(&text, question, &sources),
         text,
         sources,
         blocked,

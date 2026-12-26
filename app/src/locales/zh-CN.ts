@@ -5,7 +5,7 @@ export const answerText = {
   blockedFiles: (n: number) => '根据外发设置，已排除 ' + n + ' 个文件。',
   rewriting: '正在提取检索条件…', searching: '正在查找资料…', embedding: '正在检索相关段落…',
   answering: '正在核对资料并生成回答…', cancel: '停止', retry: '重新提问', close: '关闭',
-  keywords: '关键词检索', combined: '关键词与向量检索', sources: '出处', unsupported: '无出处',
+  keywords: '关键词检索', combined: '关键词与向量检索', sources: '出处', unsupported: '无依据',
   blocked: (n: number) => '根据外发设置，已排除 ' + n + ' 个段落。',
   source: (n: number) => '查看出处 ' + n, open: '打开原文件', back: '返回回答',
   failed: '无法完成问答，请检查模型设置。', invalid: '模型返回的检索条件无效',

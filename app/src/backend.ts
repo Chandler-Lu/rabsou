@@ -160,8 +160,10 @@ export type FileFilter = {
   sizeMax?: number
 }
 
-export type Reference = { fileId: number, name: string, location: string, body: string, before: string, after: string }
-export type Answer = { text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
+export type Verdict = 'supported' | 'partial' | 'unsupported'
+export type CheckedSentence = { start: number, end: number, ids: string[], verdict: Verdict, reason: string | null }
+export type Reference = { id: string, quotes: string[], repeat: boolean, fileId: number, name: string, location: string, body: string, before: string, after: string }
+export type Answer = { sentences: CheckedSentence[], text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
 export type AnswerRequest = {
   id: number, generation: number, queryId?: number, question: string, text: string, nameOnly: boolean, filter: FileFilter
 }

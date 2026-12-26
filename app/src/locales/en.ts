@@ -14,7 +14,7 @@ export const answerText = {
   blockedFiles: (n: number) => 'Your sharing rules excluded ' + count(n, 'file') + '.',
   rewriting: 'Identifying search criteria…', searching: 'Finding sources…', embedding: 'Finding relevant passages…',
   answering: 'Checking sources and writing an answer…', cancel: 'Stop', retry: 'Ask again', close: 'Close',
-  keywords: 'Keyword search', combined: 'Keyword and vector search', sources: 'Sources', unsupported: 'No citation',
+  keywords: 'Keyword search', combined: 'Keyword and vector search', sources: 'Sources', unsupported: 'Unsupported',
   blocked: (n: number) => 'Your sharing rules excluded ' + count(n, 'passage') + '.',
   source: (n: number) => 'View source ' + n, open: 'Open original', back: 'Back to answer',
   failed: 'Couldn’t generate an answer. Check your model settings.', invalid: 'The model returned invalid search criteria',

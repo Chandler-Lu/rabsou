@@ -248,6 +248,8 @@ export function feedback(message: string) {
   const lang = locale.value
   if (lang === 'zh-CN') return message
   const index = column[lang]
+  const value = /^数值 (.+) 未在出处中找到$/.exec(message)?.[1]
+  if (value) return ['出處中找不到數值 ' + value, 'Value ' + value + ' missing from the cited sources', '出典に数値 ' + value + ' がありません'][index]
   if (Object.hasOwn(messages, message)) return messages[message][index]
   const path = /^第 (\d+) 个路径需要填写完整路径$/.exec(message)
   if (path) {

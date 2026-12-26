@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from 'vitest'
-import { citations } from './answers'
+import { citations, checkedRows } from './answers'
 
 test('只认可当前轮次的独立编号，孤立结论、越界编号与混用无效编号均标记', () => {
   const rows = citations('甲[1]。乙[2][3]。丙。丁[0]。戊[1][9]。没有找到依据。', 3)
@@ -17,4 +17,19 @@ test('保留小数、换行和原始标签，接受标点后的编号', () => {
   const rows = citations(raw, 2)
   expect(rows.flatMap(row => row.parts).map(p => typeof p === 'string' ? p : '[' + p + ']').join('')).toBe(raw)
   expect(citations('温度为 3.14。[1]下一句。', 1).map(s => s.missing)).toEqual([false, true])
+})
+
+test('按后端的 UTF-16 区间显示数值核对结果和非连续编号', () => {
+  const text = '😀95%[9]。[1]'
+  const rows = checkedRows({
+    text, sources: [{ id: '9', fileId: 2, name: '甲', body: '90%', before: '', after: '', location: '第 2 页', repeat: false, quotes: [] }],
+    sentences: [
+      { start: 0, end: 9, ids: ['9'], verdict: 'unsupported', reason: '数值 95% 未在出处中找到' },
+      { start: 9, end: text.length, ids: [], verdict: 'unsupported', reason: null },
+    ],
+  })
+  expect(rows[0].parts).toEqual(['😀95%', 1, '。'])
+  expect(rows[0].reason).toContain('95%')
+  expect(rows[0].missing).toBe(true)
+  expect(rows[1].parts).toEqual(['[1]'])
 })

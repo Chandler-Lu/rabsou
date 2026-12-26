@@ -1390,7 +1390,7 @@ window.checkAnswers = async (keep = false) => {
   const original = core.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
-  const source = { fileId: 2, name: '合成资料.pdf', location: '第 3 页', before: '上文\n', body: '合成原文😀<img>', after: '\n下文' }
+  const source = { id: '1', quotes: [], repeat: false, fileId: 2, name: '合成资料.pdf', location: '第 3 页', before: '上文\n', body: '合成原文😀<img>', after: '\n下文' }
   const text = '假设项目预计在六月交付[1]。另一句话缺少来源。这个编号无效[12]。'
   let phase = 'deliver', calls = 0, opened = 0, stopped = 0, late
   core.invoke = async (cmd, args) => {
@@ -1410,7 +1410,12 @@ window.checkAnswers = async (keep = false) => {
       args.onEvent.onmessage({ event: 'delta', data: '回答中<svg>' })
       if (phase === 'wait') return new Promise(resolve => { late = resolve })
       await pause(75)
-      return { text, sources: [source], semantic: true, blocked: 2 }
+      const a = text.indexOf('。') + 1, b = text.lastIndexOf('这个')
+      return { text, sources: [source], semantic: true, blocked: 2, sentences: [
+        { start: 0, end: a, ids: ['1'], verdict: 'supported' },
+        { start: a, end: b, ids: [], verdict: 'unsupported' },
+        { start: b, end: text.length, ids: [], verdict: 'unsupported' },
+      ] }
     }
     return original(cmd, args)
   }
@@ -1468,7 +1473,8 @@ window.checkSummary = async () => {
       requests++
       args.onEvent.onmessage({ event: 'answering' })
       const text = '结果' + requests + '[1]。'
-      return { text, sources: [{ fileId: 1, name: '合成资料', body: '资料' }], blockedFiles: 1 }
+      return { text, sources: [{ id: '1', quotes: [], repeat: false, fileId: 1, name: '合成资料', body: '资料' }], blockedFiles: 1,
+        sentences: [{ start: 0, end: text.length, ids: ['1'], verdict: 'supported' }] }
     }
     return original(cmd, args)
   }
