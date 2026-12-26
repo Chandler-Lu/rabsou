@@ -45,6 +45,7 @@ __pycache__/
 io.github.chandler-lu.rabsou/
 /.rabsou-data/
 /index/
+/index-next/
 /.writer.lock
 /settings.json
 /local-ocr.json

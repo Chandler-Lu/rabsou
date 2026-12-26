@@ -2582,8 +2582,11 @@ name = "index"
 version = "0.7.0"
 dependencies = [
  "anyhow",
+ "fs4",
  "pinyin",
  "regex",
+ "serde",
+ "serde_json",
  "tantivy",
  "tantivy-fst",
  "tempfile",

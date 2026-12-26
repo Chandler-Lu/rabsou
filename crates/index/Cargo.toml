@@ -15,3 +15,6 @@ tempfile.workspace = true
 text.workspace = true
 pinyin = { version = "0.11", default-features = false, features = ["plain"] }
 tantivy-fst = "0.5"
+serde.workspace = true
+serde_json.workspace = true
+fs4 = "0.13"

@@ -64,12 +64,27 @@ pub fn index_text(s: &str) -> Vec<char> {
 /// 输入为不含 NUL 的规范文本。每篇独立去重，保留首次出现顺序。
 pub fn trigrams(s: &str) -> impl Iterator<Item = [char; 3]> + '_ {
     let mut seen = HashSet::new();
+    all_trigrams(s).filter(move |gram| seen.insert(*gram))
+}
+
+/// 词频档只在次数达到 1、2、3、5、9……时再发出一次相同的片段。
+pub fn frequency_trigrams(s: &str) -> impl Iterator<Item = [char; 3]> + '_ {
+    let mut counts = std::collections::HashMap::<_, u32>::new();
+    all_trigrams(s).filter(move |gram| {
+        let count = counts.entry(*gram).or_default();
+        let emit = *count == 0 || count.is_power_of_two();
+        *count += 1;
+        emit
+    })
+}
+
+fn all_trigrams(s: &str) -> impl Iterator<Item = [char; 3]> + '_ {
     let mut chars = index_chars(s).chain(['\0', '\0']);
     let mut a = chars.next().unwrap();
     let mut b = chars.next().unwrap();
-    chars.filter_map(move |c| {
+    chars.map(move |c| {
         let gram = [a, b, c];
         (a, b) = (b, c);
-        seen.insert(gram).then_some(gram)
+        gram
     })
 }

@@ -55,13 +55,13 @@ pub struct Engine {
 /// 原文和序号在同一个 SQLite 读事务中取得，避免提交超过实际已处理的位置。
 pub fn synchronize(dir: &Path) -> Result<usize> {
     let db = Reader::open(dir)?;
-    index::synchronize(dir, db.sequence()?, |since| {
+    index::synchronize(dir, db.sequence()?, |since, after| {
         let changes = match since {
             Some(seq) => db.changes(seq)?,
             None => db
-                .lengths()?
+                .text_ids_after(after)?
                 .into_iter()
-                .map(|(id, _)| (id, false))
+                .map(|id| (id, false))
                 .collect(),
         };
         Ok(changes.into_iter().map(move |(id, deleted)| {
@@ -93,7 +93,11 @@ impl Engine {
     /// 桌面端在整批结果切换前持有同一事务，旧查询不会读到新文件内容。
     pub fn from_snapshot(dir: &Path, db: Reader) -> Result<Self> {
         let index = Candidates::open(dir, db.sequence()?)?;
-        let lengths: BTreeMap<_, _> = db.lengths()?.into_iter().collect();
+        let lengths = match index.lengths()? {
+            Some(values) => values,
+            None => db.lengths()?,
+        };
+        let lengths: BTreeMap<_, _> = lengths.into_iter().collect();
         let chars = lengths.values().map(|&len| u64::from(len)).sum();
         Ok(Self {
             path: dir.into(),

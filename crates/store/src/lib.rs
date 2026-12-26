@@ -102,6 +102,16 @@ impl Reader {
         Ok(seq)
     }
 
+    /// 重建只枚举断点之后的编号，跳过已提交正文及其压缩帧。
+    pub fn text_ids_after(&self, after: i64) -> Result<Vec<i64>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT id FROM texts WHERE id>?1 ORDER BY id")?;
+        Ok(stmt
+            .query_map([after], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     /// 全量核对从原文库枚举，不能依赖索引是否完整。
     pub fn lengths(&self) -> Result<Vec<(i64, u32)>> {
         let mut stmt = self

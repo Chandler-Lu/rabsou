@@ -6,7 +6,8 @@ mod radicals;
 
 pub use canonical::{CanonicalText, Loc, MAX_TEXT_BYTES, Span, TextBuilder};
 pub use index::{
-    NORM_VERSION, fold, halfwidth, index_text, is_cjk, is_hspace, simple_fold, trigrams,
+    NORM_VERSION, fold, frequency_trigrams, halfwidth, index_text, is_cjk, is_hspace, simple_fold,
+    trigrams,
 };
 
 #[cfg(test)]
