@@ -3,7 +3,8 @@
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { backend, type Hit, type Preview, type PreviewRequest } from './backend'
-import { answerText, previewText as t } from './messages'
+import { selectedRange } from './evidence'
+import { answerText, evidenceText, previewText as t } from './messages'
 import { fullPath, locationLabel } from './preview'
 import PreviewPage from './PreviewPage.vue'
 import PdfView from './PdfView.vue'
@@ -112,6 +113,16 @@ function jump(delta: number) {
   } else void read({ hitIndex: current.value })
 }
 
+async function saveExcerpt() {
+  const selection = document.getSelection()
+  const range = selection?.rangeCount && reader.value && selectedRange(reader.value, selection.getRangeAt(0), props.hit.fileId)
+  if (!range) { emit('notice', evidenceText.select); return }
+  try {
+    await backend.evidenceAdd(props.generation, [range], 'preview')
+    emit('notice', evidenceText.added)
+  } catch (e) { emit('notice', typeof e === 'string' ? feedback(e) : evidenceText.failed) }
+}
+
 async function copy() {
   try {
     await navigator.clipboard.writeText(path.value)
@@ -140,6 +151,9 @@ defineExpose({ jump })
   <section class="preview" :aria-label="t.title">
     <div class="preview-head">
       <strong :title="path || hit.name">{{ hit.name }}</strong>
+      <button v-if="canSummarize && !original" class="add-evidence" :title="evidenceText.add" :aria-label="evidenceText.add" @mousedown.prevent @click="saveExcerpt">
+        <svg viewBox="0 0 24 24"><path d="M5 3h14v18l-7-5-7 5ZM9 9h6m-3-3v6"/></svg>
+      </button>
       <button v-if="canSummarize" class="summarize" :title="answerText.summarize" :aria-label="answerText.summarize" @click="emit('summarize')">
         <svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h4" /></svg>
       </button>

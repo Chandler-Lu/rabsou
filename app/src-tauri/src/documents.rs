@@ -19,6 +19,12 @@ pub struct Document {
 }
 
 impl Session {
+    pub fn evidence_file(&self, source: Source) -> Option<(&str, &str)> {
+        let file = indexer::find_file(&self.files, source.file)?;
+        (file.root == source.root && file.text_id == Some(source.text))
+            .then_some((&file.name, &file.relative))
+    }
+
     pub fn documents(&self, dir: &Path, query_id: u64, ids: &[i64]) -> Result<Vec<Document>> {
         if !(1..=50).contains(&ids.len()) || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
         {

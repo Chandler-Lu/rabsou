@@ -1390,7 +1390,7 @@ window.checkAnswers = async (keep = false) => {
   const original = core.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
-  const source = { id: '1', quotes: ['原文😀'], repeat: false, fileId: 2, name: '合成资料.pdf', location: '第 3 页', before: '上文\n', body: '合成原文😀<img>', after: '\n下文' }
+  const source = { offset: 13, id: '1', quotes: ['原文😀'], repeat: false, fileId: 2, name: '合成资料.pdf', location: '第 3 页', before: '上文\n', body: '合成原文😀<img>', after: '\n下文' }
   const text = '假设项目预计在六月交付[1]。另一句话缺少来源。这个编号无效[12]。'
   let phase = 'deliver', calls = 0, opened = 0, stopped = 0, late
   core.invoke = async (cmd, args) => {
@@ -2687,7 +2687,7 @@ window.checkAnswerCopy = async () => {
   }
 }
 
-window.checkTable = async () => {
+window.checkTable = async (save = false) => {
   const core = window.__TAURI__.core, original = core.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
@@ -2707,7 +2707,7 @@ window.checkTable = async () => {
       const { req, onRow } = args
       if (req.fileIds.join() !== (runs === 1 ? '1,2' : '2') || req.fields[0].name !== '总价') throw Error('请求范围异常')
       for (const fileId of req.fileIds) {
-        const sources = [{ fileId, name: '示例', id: '1', body: '条目 125 元', location: '第 1 页', before: '', after: '', quotes: [] }]
+        const sources = [{ offset: 20, fileId, name: '示例', id: '1', body: '条目 125 元', location: '第 1 页', before: '', after: '', quotes: [] }]
         const cells = { 总价: { value: '125', id: '1', quote: '125 元' } }
         onRow.onmessage({ fileId, name: '示例', relative: '资料/示例', sources, cells, error: fileId === 2 && runs === 1 ? '请求超时' : null })
       }
@@ -2731,6 +2731,7 @@ window.checkTable = async () => {
     await pause(120)
     await click('.table-dialog td.caution button')
     await click('.table-dialog .cell')
+    if (save) await click('.table-dialog .add-evidence')
     if (el('.table-dialog mark')?.textContent !== '125 元') throw Error('引文定位错误')
     await click('.table-dialog .heading button')
     await click('.table-dialog .heading button')
@@ -2805,7 +2806,7 @@ window.checkFileSummary = async () => {
   } finally { el('.answers .heading button')?.click(); core.invoke = original }
 }
 
-window.checkCompare = async () => {
+window.checkCompare = async (save = false) => {
   const core = window.__TAURI__.core, original = core.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
@@ -2818,7 +2819,7 @@ window.checkCompare = async () => {
     if (cmd === 'document_outline') return { name: '示例' + args.fileId, chars: 10, sections: [{ label: '第 1 页', first: 0, end: 1, chars: 10 }] }
     if (cmd === 'compare_files') {
       if (args.req.files.map(f => f.fileId).join() !== '2,1') throw Error('文件顺序错误')
-      const sources = ['A3', 'B7'].map((id, i) => ({ id, fileId: 2 - i, name: '示例', body: '原文' + id, location: '第 1 页', quotes: [] }))
+      const sources = ['A3', 'B7'].map((id, i) => ({ id, offset: 0, fileId: 2 - i, name: '示例', body: '原文' + id, location: '第 1 页', quotes: [] }))
       let text = ''
       const sentences = ['same', 'different', 'only_a', 'only_b'].map((group, i) => {
         const start = text.length, ids = [['A3', 'B7'], ['B7'], ['A3'], ['B7']][i]
@@ -2838,6 +2839,7 @@ window.checkCompare = async () => {
     if (el('.summary .compare')) throw Error('应选两份文件')
     await click('.result[data-index="0"]')
     await click('.summary .compare')
+    if (save) await click('.answers .reply .add-evidence')
     const labels = Array.from(document.querySelectorAll('.answers .group'), e => e.textContent)
     if (labels.length !== 4 || document.querySelectorAll('.answers .missing').length !== 1) throw Error('对比分组错误')
     await click('.answers .citation')
@@ -2846,6 +2848,66 @@ window.checkCompare = async () => {
   } finally {
     el('.answers .heading button')?.click()
     if (el('.summary .pick')?.getAttribute('aria-pressed') === 'true') el('.summary .pick').click()
+    core.invoke = original
+  }
+}
+
+window.checkEvidence = async () => {
+  const core = window.__TAURI__.core, original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  const items = [1, 2].map(id => ({ id, fileId: 1, name: '草稿', relPath: '目录/草稿', created: 1, quote: '摘录' + id, location: '第 1 页', stale: id === 2 }))
+  const saved = [], outputs = []
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'evidence_add') { saved.push(args); return }
+    if (cmd === 'evidence_list') return structuredClone(items)
+    if (cmd === 'evidence_context') return ['前', '摘录1', '后']
+    if (cmd === 'evidence_update') {
+      if (args.order) items.sort((a, b) => args.order.indexOf(a.id) - args.order.indexOf(b.id))
+      else items.find(e => e.id === args.id).note = args.note
+      return
+    }
+    if (cmd === 'evidence_export') { outputs.push(args.output); return true }
+    if (cmd === 'evidence_delete') { items.splice(items.findIndex(e => e.id === args.id), 1); return }
+    return original(cmd, args)
+  }
+  try {
+    await window.checkAnswers(true)
+    await click('.answers .citation')
+    await click('.answers .actions .add-evidence')
+    await click('.answers .heading button')
+    await window.checkCompare(true)
+    await window.checkTable(true)
+    if (el('.summary .pick')?.getAttribute('aria-pressed') === 'true') await click('.summary .pick')
+    await click('.result[data-index="0"]')
+    const range = document.createRange()
+    range.selectNodeContents(el('.preview .reading-text'))
+    const sel = getSelection()
+    sel.removeAllRanges()
+    sel.addRange(range)
+    await click('.preview .add-evidence')
+    if (saved.map(v => v.origin).join() !== 'answer,compare,table,preview' || saved[0].selections[0].start !== 19 ||
+        saved[1].selections.length !== 2 || !saved[3].selections[0].end) throw Error('摘录入口错误')
+    await click('.show-evidence')
+    await click('.evidence .quote')
+    if (el('.evidence mark')?.textContent !== '摘录1') throw Error('回到原文失败')
+    await click('.evidence .heading button')
+    await click('.evidence .edit')
+    el('.evidence textarea').value = '备注示例'
+    el('.evidence textarea').dispatchEvent(new Event('input'))
+    await click('.evidence .save')
+    await click('.evidence article .line:last-child button:nth-child(2)')
+    await click('.evidence .markdown')
+    await click('.evidence input[type="checkbox"]')
+    await click('.evidence .docx')
+    if (items[0].id !== 2 || !outputs[0].body.includes('备注示例') || outputs[0].body.includes('目录') ||
+        !outputs[0].body.includes('原文已变化') || !JSON.stringify(outputs[1]).includes('目录/草稿')) throw Error('管理或导出失败')
+    await click('.evidence .remove')
+    await click('.evidence .remove')
+    if (items.length !== 1) throw Error('删除失败')
+    return { origins: saved.map(v => v.origin), formats: outputs.map(v => v.format), remaining: items.length }
+  } finally {
+    el('.evidence .heading button')?.click()
     core.invoke = original
   }
 }

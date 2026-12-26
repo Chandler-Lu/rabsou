@@ -446,7 +446,7 @@ pub use embedding::{VectorAction, embed, set_embedding};
 mod answer;
 pub use answer::{
     Answer, AnswerTask, Cell, DocumentPlan, Evidence, Field, Followup, Progress, Reference,
-    Sentence, Verdict, Verification, answer, extract_cells, sentences, validate_fields,
+    Sentence, Verdict, Verification, answer, extract_cells, location, sentences, validate_fields,
 };
 
 mod models;

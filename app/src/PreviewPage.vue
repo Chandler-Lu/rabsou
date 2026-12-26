@@ -20,7 +20,7 @@ const gutter = computed(() => Math.max(4.5, (props.page.locs.at(-1)?.label.lengt
       <div class="reading-row" :class="row.loc.kind" :role="row.loc.kind === 'cell' ? 'row' : undefined">
         <span v-if="row.loc.kind === 'line'" aria-hidden="true" class="line-number">{{ row.loc.label }}</span>
         <span v-if="row.loc.kind === 'cell'" class="address" role="rowheader">{{ row.loc.label }}</span>
-        <div class="reading-text" :data-level="row.loc.heading"
+        <div class="reading-text" :data-start="page.offset + row.loc.start" :data-level="row.loc.heading"
           :role="row.loc.heading ? 'heading' : row.loc.kind === 'cell' ? 'cell' : undefined"
           :aria-level="row.loc.heading">
           <template v-for="(piece, i) in row.pieces" :key="i"><mark

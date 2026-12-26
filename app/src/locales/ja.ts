@@ -3,6 +3,30 @@ function pages(values: number[]) {
   return values.map(n => n + 1).join('、') + ' ページ'
 }
 
+export const evidenceText = {
+  title: '証拠集',
+  add: '証拠集に追加',
+  added: '追加しました',
+  select: 'テキストを選択して証拠集に追加できます',
+  stale: '原文が変更されました',
+  note: 'メモ',
+  save: '保存',
+  remove: '削除',
+  confirm: '削除を確定',
+  paths: '相対パスを含める',
+  created: '抜粋日時',
+  exported: '出力日時',
+  count: '件の抜粋',
+  done: '出力しました',
+  close: '閉じる',
+  drag: 'ドラッグして並べ替え',
+  back: '戻る',
+  empty: '抜粋はまだありません',
+  failed: '証拠集にアクセスできません',
+  up: '上へ',
+  down: '下へ',
+}
+
 export const tableText = {
   select: '複数選択',
   cancel: 'キャンセル',

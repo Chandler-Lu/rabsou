@@ -27,6 +27,7 @@ store.workspace = true
 tempfile.workspace = true
 ring = "=0.17.14"
 zeroize = "1"
+quick-xml = "0.42"
 zip = {version="9",default-features=false,features=["deflate-flate2"]}
 
 [target.'cfg(target_os = "macos")'.dependencies]

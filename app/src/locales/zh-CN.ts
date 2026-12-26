@@ -1,4 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+export const evidenceText = {
+  title: '证据包',
+  add: '加入证据包',
+  added: '已加入',
+  select: '选中原文后即可加入证据包',
+  stale: '原文已变化',
+  note: '备注',
+  save: '保存',
+  remove: '删除',
+  confirm: '确定删除',
+  paths: '写入相对路径',
+  created: '摘录于',
+  exported: '导出于',
+  count: '条摘录',
+  done: '导出完成',
+  close: '关闭',
+  drag: '拖动排序',
+  back: '返回',
+  empty: '暂无摘录',
+  failed: '无法访问证据包',
+  up: '向上',
+  down: '向下',
+}
+
 export const tableText = {
   select: '多选',
   cancel: '取消',

@@ -49,6 +49,8 @@ pub struct Reference {
     pub quotes: Vec<String>,
     pub repeat: bool,
     pub file_id: i64,
+    #[serde(default)]
+    pub offset: u32,
     pub name: String,
     pub location: String,
     pub before: String,
@@ -69,7 +71,7 @@ pub struct Answer {
     pub blocked: usize,
 }
 
-fn location(loc: Loc) -> String {
+pub fn location(loc: Loc) -> String {
     match loc {
         Loc::Line { line } => format!("第 {} 行", line + 1),
         Loc::Para { index, .. } => format!("第 {} 段", index + 1),
@@ -115,6 +117,7 @@ impl Evidence {
             .map_or(doc.text.len(), |(i, _)| b + i);
         Ok(Reference {
             file_id: self.source.file,
+            offset: self.start,
             name,
             location: location(loc),
             before: doc.text[from..a].into(),

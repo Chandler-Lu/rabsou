@@ -19,6 +19,8 @@ import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
 import CatalogDialog from './CatalogDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
+import EvidenceDialog from './EvidenceDialog.vue'
+import { evidenceText } from './messages'
 import TableDialog from './TableDialog.vue'
 import { tableText as table } from './messages'
 import AnswerDialog from './AnswerDialog.vue'
@@ -42,6 +44,7 @@ const {
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
 const picking = ref(false)
 const picked = ref<number[]>([])
+const evidenceDialog = ref<InstanceType<typeof EvidenceDialog>>()
 const tableDialog = ref<InstanceType<typeof TableDialog>>()
 function togglePick(id: number) {
   if (picked.value.includes(id)) picked.value = picked.value.filter(v => v !== id)
@@ -590,6 +593,7 @@ onUnmounted(() => {
       <PrivacyDialog ref="privacy" :status="status" :progress="vectorProgress" @editing="answers?.forget()" @warning="notice = $event" />
       <span v-if="wake != null" class="startup" :title="t.wakeHint">{{ t.wake(wake) }}</span>
       <span v-else-if="startup != null" class="startup" :title="t.startupHint">{{ t.startup(startup) }}</span>
+      <button v-if="!temporary && status?.projectId != null" class="show-evidence" @click="evidenceDialog?.show()">{{ evidenceText.title }}</button>
       <button v-if="!temporary" class="show-settings" :aria-label="settingsText.title" :title="settingsText.title" @click="settings?.show()">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.7 2.1 2 .9 2-.9 2 3.5-1.6 1.6v3.6l1.6 1.6-2 3.5-2-.9-2 .9L14 21h-4l-.7-2.1-2-.9-2 .9-2-3.5 1.6-1.6v-3.6L3.3 8.6l2-3.5 2 .9 2-.9Z"/></svg>
       </button>
@@ -604,6 +608,7 @@ onUnmounted(() => {
     @settings="privacy?.show('chat')" />
   <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc="menuFile = 0"
     @click="answers?.showFiles([menuFile]); menuFile = 0">{{ answerText.summarize }}</button>
+  <EvidenceDialog v-if="!temporary && status" ref="evidenceDialog" :generation="status.generation" />
   <TableDialog ref="tableDialog" />
   <SettingsDialog ref="settings" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

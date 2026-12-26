@@ -1,4 +1,28 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+export const evidenceText = {
+  title: '證據包',
+  add: '加入證據包',
+  added: '已加入',
+  select: '選取原文後即可加入證據包',
+  stale: '原文已變更',
+  note: '備註',
+  save: '儲存',
+  remove: '刪除',
+  confirm: '確認刪除',
+  paths: '寫入相對路徑',
+  created: '摘錄於',
+  exported: '匯出於',
+  count: '則摘錄',
+  done: '匯出完成',
+  close: '關閉',
+  drag: '拖曳排序',
+  back: '返回',
+  empty: '暫無摘錄',
+  failed: '無法存取證據包',
+  up: '上移',
+  down: '下移',
+}
+
 export const tableText = {
   select: '多選',
   cancel: '取消',

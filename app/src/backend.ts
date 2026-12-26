@@ -172,7 +172,13 @@ export type Cell = { value: string, id: string, quote: string } | { value: null,
 export type TableRow = { fileId: number, name: string, relative: string, cells: Record<string, Cell>, sources: Reference[], error: string | null }
 export type Verdict = 'supported' | 'partial' | 'unsupported'
 export type CheckedSentence = { group?: 'same' | 'different' | 'only_a' | 'only_b', start: number, end: number, ids: string[], verdict: Verdict, reason: string | null }
-export type Reference = { id: string, quotes: string[], repeat: boolean, fileId: number, name: string, location: string, body: string, before: string, after: string }
+export type Evidence = {
+  id: number, fileId: number, name: string, relPath: string, location: string, quote: string, note: string | null,
+  origin: 'answer' | 'table' | 'preview' | 'compare', question: string | null, created: number, stale: boolean
+}
+export type Selection = { fileId: number, start: number, end?: number, quote?: string }
+export type EvidenceOutput = { format: 'md', body: string } | { format: 'docx', body: { style: string, text: string }[] }
+export type Reference = { offset?: number, id: string, quotes: string[], repeat: boolean, fileId: number, name: string, location: string, body: string, before: string, after: string }
 export type Answer = { conversation: number, turn: number, question: string, standalone: string | null, verified: 'done' | 'skipped' | 'failed', sentences: CheckedSentence[], text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
 export type AnswerRequest = {
   conversation?: number, regenerate?: boolean,
@@ -286,6 +292,14 @@ export const backend = {
     return core().invoke<void>('extract_table', { req, onRow })
   },
   cancelTask: (id: number) => core().invoke<void>('cancel_task', { id }),
+  evidenceAdd: (generation: number, selections: Selection[], origin: Evidence['origin'], question?: string) =>
+    core().invoke<void>('evidence_add', { generation, selections, origin, question }),
+  evidenceList: (generation: number) => core().invoke<Evidence[]>('evidence_list', { generation }),
+  evidenceContext: (generation: number, id: number) => core().invoke<string[]>('evidence_context', { generation, id }),
+  evidenceUpdate: (generation: number, id: number, note?: string, order?: number[]) =>
+    core().invoke<void>('evidence_update', { generation, id, note, order }),
+  evidenceDelete: (generation: number, id: number) => core().invoke<void>('evidence_delete', { generation, id }),
+  evidenceExport: (generation: number, output: EvidenceOutput) => core().invoke<boolean>('evidence_export', { generation, output }),
   exportTable: (fields: Field[], rows: TableRow[]) => core().invoke<boolean>('export_table', { fields, rows }),
   closeConversation: (conversation: number) => core().invoke<void>('close_conversation', { conversation }),
   stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),

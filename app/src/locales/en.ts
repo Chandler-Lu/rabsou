@@ -6,6 +6,30 @@ function pages(values: number[]) {
   return (values.length === 1 ? 'Page ' : 'Pages ') + values.map(n => n + 1).join(', ')
 }
 
+export const evidenceText = {
+  title: 'Evidence',
+  add: 'Add to evidence',
+  added: 'Added',
+  select: 'Select text to add it to your evidence',
+  stale: 'Source changed',
+  note: 'Note',
+  save: 'Save',
+  remove: 'Delete',
+  confirm: 'Confirm deletion',
+  paths: 'Include relative paths',
+  created: 'Saved on',
+  exported: 'Exported on',
+  count: 'excerpts',
+  done: 'Exported',
+  close: 'Close',
+  drag: 'Drag to reorder',
+  back: 'Back',
+  empty: 'No excerpts yet',
+  failed: 'Cannot access evidence',
+  up: 'Move up',
+  down: 'Move down',
+}
+
 export const tableText = {
   select: 'Select',
   cancel: 'Cancel',

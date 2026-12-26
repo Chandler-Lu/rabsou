@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程专用的个人检索库。索引重建与命令行都不打开它。
+pub mod evidence;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};

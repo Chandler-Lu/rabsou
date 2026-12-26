@@ -6,6 +6,7 @@ mod answers;
 mod background;
 mod backup;
 mod diagnosis;
+mod evidence;
 mod history;
 mod login;
 mod models;
@@ -861,6 +862,12 @@ fn main() -> std::process::ExitCode {
             tables::templates_save,
             tables::templates_delete,
             tables::export_table,
+            evidence::evidence_add,
+            evidence::evidence_list,
+            evidence::evidence_update,
+            evidence::evidence_delete,
+            evidence::evidence_export,
+            evidence::evidence_context,
             answers::summary::document_outline,
             answers::summary::summarize_file,
             answers::summary::compare_files,

@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import AddEvidence from './AddEvidence.vue'
 import { computed, nextTick, ref } from 'vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { backend, type Cell, type Field, type Reference, type TableRow, type Template } from './backend'
@@ -146,6 +147,7 @@ defineExpose({ show })
       <button @click="close()">{{ selected ? t.back : t.close }}</button>
     </div>
     <div v-if="selected" class="scroll">
+      <AddEvidence :sources="[selected]" :generation="generation" origin="table" />
       <strong>{{ selected.name }} · {{ sourceLabel(selected.location) }}</strong>
       <div class="excerpt">{{ selected.before }}<template v-for="(part, i) in quoteParts(selected)" :key="i"><mark v-if="part.mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ selected.after }}</div>
     </div>

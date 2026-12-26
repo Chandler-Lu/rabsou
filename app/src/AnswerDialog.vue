@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import AddEvidence from './AddEvidence.vue'
 import AnswerCopy from './AnswerCopy.vue'
 import { comparisonHeading } from './answerCopy'
 import { feedback } from './locales/feedback'
@@ -22,6 +23,7 @@ const warning = ref('')
 const streamed = ref('')
 const turns = shallowRef<Answer[]>([])
 const reference = shallowRef<Reference>()
+const sourceTurn = computed(() => turns.value.find(turn => reference.value && turn.sources.includes(reference.value)))
 const current = ref(0)
 const pendingText = ref('')
 const replacing = ref(false)
@@ -253,6 +255,8 @@ defineExpose({ show, showFiles, forget })
               </template>
               <small v-if="sentence.missing" class="caution missing">{{ sentence.reason ? feedback(sentence.reason) : t.unsupported }}</small>
               <small v-else-if="sentence.partial" class="partial">{{ t.partial }}</small>
+              <AddEvidence v-if="answer.sentences[i]?.group && answer.sentences[i].ids.length" :generation="generation"
+                origin="compare" :question="answer.question" :sources="answer.sources.filter(s => answer.sentences[i].ids.includes(s.id))" />
             </span>
           </div>
           <p v-if="answer.verified === 'failed'" class="caution verification">{{ t.checkFailed }}</p>
@@ -281,6 +285,7 @@ defineExpose({ show, showFiles, forget })
     <p v-if="message" role="alert">{{ feedback(message) }}</p>
     <div v-if="reference" class="actions">
       <button class="back" @click="jump()">{{ t.back }}</button>
+      <AddEvidence v-if="status.projectId != null" :generation="generation" :sources="[reference]" origin="answer" :question="sourceTurn?.question" />
       <button class="primary" @click="openFile">{{ t.open }}</button>
     </div>
     <div v-else-if="message" class="actions">
