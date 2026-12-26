@@ -29,7 +29,7 @@ impl Default for Pool {
 }
 
 #[cfg(target_os = "macos")]
-fn resident_bytes(pid: u32) -> io::Result<u64> {
+pub(crate) fn resident_bytes(pid: u32) -> io::Result<u64> {
     use std::mem::{MaybeUninit, size_of};
     let mut info = MaybeUninit::<libc::proc_taskinfo>::uninit();
     let size = size_of::<libc::proc_taskinfo>() as i32;

@@ -1,18 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 性能测试单独建库，只输出计数和时间。真实文件名、目录和正文均不进入报告。
+pub mod scale;
 use anyhow::{Result, ensure};
 use search::{Engine, Flags, Progress};
 use serde_json::{Value, json};
 use std::{path::Path, process::ExitCode, sync::atomic::AtomicBool, time::Instant};
 
-fn measure(root: &Path, parent: Option<&Path>) -> Result<Value> {
-    ensure!(root.is_dir(), "目录不可读");
+fn scratch(parent: Option<&Path>) -> Result<tempfile::TempDir> {
     let temp = if let Some(parent) = parent {
         std::fs::create_dir_all(parent)?;
         tempfile::tempdir_in(parent)?
     } else {
         tempfile::tempdir()?
     };
+    Ok(temp)
+}
+
+fn measure(root: &Path, parent: Option<&Path>) -> Result<Value> {
+    ensure!(root.is_dir(), "目录不可读");
+    let temp = scratch(parent)?;
     let data = temp.path();
     let start = Instant::now();
     indexer::add_root(data, root)?;

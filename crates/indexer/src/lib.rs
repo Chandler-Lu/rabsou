@@ -32,6 +32,10 @@ mod samples;
 use extract::PdfParser;
 pub use extract::{Extracted, Failure, GlyphBox, Kind, RenderedPage};
 pub use pool::{PageRenderer, Pool};
+#[cfg(target_os = "macos")]
+pub fn current_rss() -> std::io::Result<u64> {
+    pool::resident_bytes(std::process::id())
+}
 pub use samples::{Sample, samples};
 use serde::{Deserialize, Serialize};
 use std::{

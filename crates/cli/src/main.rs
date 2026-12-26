@@ -14,13 +14,16 @@ fn main() -> ExitCode {
         return code;
     }
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args == ["--bench-probe"] {
+        return bench::scale::probe();
+    }
     if args == ["--version"] {
         println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     let Some(options) = Options::parse(args) else {
         eprintln!(
-            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--sort default|score|size|mtime|type] [--asc] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录> | bench <目录>)"
+            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--sort default|score|size|mtime|type] [--asc] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录> | bench <目录> | bench [<公开语料目录>] --scale <文件数>)"
         );
         return ExitCode::from(2);
     };
@@ -41,6 +44,14 @@ fn main() -> ExitCode {
             });
         }
         Command::Extract(path, spans) => return extract(path, spans, options.json),
+        Command::Scale(root, count) => {
+            return bench::scale::run(
+                root.as_deref(),
+                count,
+                options.data.as_deref(),
+                options.json,
+            );
+        }
         Command::Bench(root) => return bench::run(&root, options.data.as_deref(), options.json),
         Command::Samples(root) => return samples::run(&root, options.json),
         Command::Selftest(queries) => queries,
@@ -115,6 +126,7 @@ enum Command {
     Selftest(usize),
     Samples(PathBuf),
     Bench(PathBuf),
+    Scale(Option<PathBuf>, usize),
     Catalog(Operation),
 }
 
@@ -125,6 +137,14 @@ struct Options {
 }
 
 impl Options {
+    fn scale(value: OsString) -> Option<usize> {
+        value
+            .to_str()?
+            .parse::<usize>()
+            .ok()
+            .filter(|n| (1..=i32::MAX as usize).contains(n))
+    }
+
     fn parse(args: Vec<OsString>) -> Option<Self> {
         let mut args = args.into_iter();
         let (mut data, mut json, mut queries, mut command) = (None, false, None, None);
@@ -172,15 +192,29 @@ impl Options {
                     command = Some(Command::Catalog(Operation::Index(true)))
                 }
                 "selftest" if command.is_none() => command = Some(Command::Selftest(2000)),
-                "samples" | "extract" | "bench" if command.is_none() => {
+                "bench" if command.is_none() => {
+                    let root = args.next()?;
+                    if root == "--scale" {
+                        command = Some(Command::Scale(None, Self::scale(args.next()?)?));
+                    } else if root.is_empty() || root.to_string_lossy().starts_with("--") {
+                        return None;
+                    } else {
+                        command = Some(Command::Bench(root.into()));
+                    }
+                }
+                "--scale" => {
+                    let Some(Command::Bench(root)) = command.take() else {
+                        return None;
+                    };
+                    command = Some(Command::Scale(Some(root), Self::scale(args.next()?)?));
+                }
+                "samples" | "extract" if command.is_none() => {
                     let path = args.next()?;
                     if path.is_empty() || path.to_string_lossy().starts_with("--") {
                         return None;
                     }
                     command = Some(if arg == "extract" {
                         Command::Extract(path.into(), false)
-                    } else if arg == "bench" {
-                        Command::Bench(path.into())
                     } else {
                         Command::Samples(path.into())
                     });
