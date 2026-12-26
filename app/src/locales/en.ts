@@ -282,6 +282,14 @@ export const privacyText = {
 }
 
 export const vectorText = {
+  local: 'Uses local CPU time. Available even for folders with sharing turned off.',
+  unavailable: 'Local model unavailable. Check the files before resuming.',
+  storage: 'Vector storage',
+  keep: 'Disable folders using this model first. Your files and model will be kept. Re-enabling rebuilds the vectors.',
+  clear: 'Clear vectors',
+  clearConfirm: 'Clear all vectors for this model?',
+  rate: (v: string) => v + ' passages/s',
+  remaining: (n: number) => 'About ' + n + ' min left',
   title: 'Folder embeddings', enable: 'Enable embeddings', pause: 'Pause', resume: 'Resume', disable: 'Disable',
   explain: 'Enable each folder separately. Changes take effect immediately. Progress counts unique documents by content.',
   save: 'Save the endpoint and sharing rules before enabling embeddings.',
@@ -303,7 +311,7 @@ export const modelText = {
   title: 'Local models',
   groups: { ocr: 'Text recognition models', embedding: 'Embedding models' },
   usage: { ocr: 'Choose a model for text recognition.', embedding: 'Choose a local model for semantic search. BGE is for Chinese, E5 for multiple languages.' },
-  selectionHint: 'This build saves your selection. Embedding and questions still use your configured API.',
+  selectionHint: 'Files and questions are embedded locally. Answers still use your chat service. Re-enable folders after switching models.',
   none: 'No local embedding model',
   states: { missing: 'Not installed', downloading: 'Downloading', ready: 'Ready', incomplete: 'Incomplete', changed: 'Files changed, test passed', unreachable: 'File missing, paused' },
   sources: { builtin: 'Built-in download', imported: 'Imported', path: 'Custom path' },

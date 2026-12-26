@@ -26,6 +26,7 @@ let privacy = { policy: { chat: { model: '', endpoint: '' }, embedding: { model:
   roots: roots.map(({ id }) => ({ id, identity: 'test-' + id, mode: null })) }
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
+  if (command === 'vector_storage') return []
   if (command === 'get_egress') return structuredClone(privacy)
   if (command === 'credential_saved') return false
   if (command === 'set_egress') return privacy = JSON.parse(JSON.stringify(args.edit))
@@ -1357,7 +1358,7 @@ window.checkVectors = async () => {
     if (args.identity !== 'test-1' || args.model !== 'mock') throw Error('授权串用')
     calls.push(args.action)
     privacy.roots[0].vectors = args.action === 'disable' ? null : { model: 'mock', paused: args.action === 'pause' }
-    sendIndex('vectors', { root: 1, done: 1, total: 3, parts: 16, stopped: ['pause', 'disable'].includes(args.action) })
+    sendIndex('vectors', { root: 1, model: 'mock', done: 1, total: 3, parts: 16, stopped: ['pause', 'disable'].includes(args.action) })
     return structuredClone(privacy)
   }
   try {
@@ -2518,4 +2519,48 @@ window.checkImageProfiles = async () => {
     if (privacy.policy.embedded !== null) throw Error('跟随设置未保存')
     return { saved, tested, reopened: true, cancel: true, pdf: true }
   } finally { core.invoke = original; privacy = before }
+}
+
+window.checkLocalVectors = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  const config = structuredClone(privacy)
+  const model = 'local:bge-small-zh-v1.5:int8:512'
+  config.embeddingId = model
+  config.localEmbedding = { name: 'BGE', key: model, ready: true }
+  config.roots[0].mode = 'off'
+  config.policy.global = 'off'
+  let stored = [{ model: 'local:previous:512', bytes: 1024, parts: 2 }]
+  const calls = []
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_egress') return structuredClone(config)
+    if (cmd === 'vector_storage') return stored
+    if (cmd === 'clear_vectors') {
+      if (args.model !== stored[0].model) throw Error('清理模型错误')
+      calls.push('clear')
+      stored = []
+      return
+    }
+    if (cmd !== 'set_embedding') return original(cmd, args)
+    if (args.model !== model || args.identity !== 'test-1') throw Error('模型错误')
+    calls.push(args.action)
+    config.roots[0].vectors = { model, paused: false }
+    sendIndex('vectors', { model, root: 1, done: 1, total: 30, parts: 16, rate: 40, seconds: 85 })
+    return structuredClone(config)
+  }
+  try {
+    await click('footer .local')
+    await click('.api-tabs [value=embedding]')
+    if (!el('.vectors').innerText.includes('1 KB') || el('#api-endpoint')) throw Error('模型占用或本机模式错误')
+    await click('.vectors .enable')
+    if (el('.vector-confirm').open || !el('.vectors').innerText.includes('约剩 2 分钟')) throw Error('禁止外发时本机启用或进度错误')
+    await click('.clear-model')
+    await click('.vector-confirm .primary')
+    if (calls.join() !== 'enable,clear' || el('.clear-model')) throw Error('清理结果错误')
+    checkInsets('.privacy')
+    await click('.privacy .actions button')
+    return { calls, local: true, remaining: 2 }
+  } finally { core.invoke = original }
 }

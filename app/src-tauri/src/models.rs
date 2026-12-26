@@ -14,7 +14,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, State, ipc::Channel};
+use tauri::{AppHandle, Manager, State, ipc::Channel};
 
 #[derive(Default)]
 pub struct Transfer {
@@ -50,7 +50,13 @@ impl Transfer {
         })
         .await;
         self.active.lock().unwrap().take();
-        result.map_err(|_| "模型传输意外停止，请重试")?
+        let result = result.map_err(|_| "模型传输意外停止，请重试")??;
+        app.state::<local_models::EmbeddingCache>().clear();
+        let _ = crate::control(
+            &app.state::<crate::Desktop>(),
+            indexer::Control::RefreshVectors,
+        );
+        Ok(result)
     }
 }
 

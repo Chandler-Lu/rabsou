@@ -462,6 +462,7 @@ impl Scanner {
                 | Control::Pause(_)
                 | Control::Recognized(_)
                 | Control::Embedded(_)
+                | Control::ClearVectors(_)
                 | Control::RefreshVectors => {}
             }
         }

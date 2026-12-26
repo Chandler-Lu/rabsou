@@ -86,10 +86,12 @@ export type ImageSpec = ApiSpec & { image: 'local' | 'baidu' | 'tencent' | 'deep
 export type KeySlot = 'chat' | 'embedding' | ImageSlot | 'pdf'
 export type ApiSpec = { model: string, endpoint: string }
 export type ApiCheck = { elapsedMs: number, dimensions: number | null }
-export type VectorProgress = { root: number, done: number, total: number, parts: number, stopped: boolean }
+export type VectorUsage = { model: string, bytes: number, parts: number }
+export type VectorProgress = { model: string, rate: number | null, seconds: number | null, root: number, done: number, total: number, parts: number, stopped: boolean }
 export type VectorAction = 'enable' | 'pause' | 'resume' | 'disable'
 export type Privacy = {
   embeddingId?: string | null
+  localEmbedding?: { name: string, key: string, ready: boolean } | null
   policy: ImageSpec & { chat: ApiSpec, embedding: ApiSpec, global: Mode, trusted: string[], embedded: ImageSpec | null,
     pdf: 'local' | 'pages' | 'deepseek' | 'ocrspace' | 'mineru' | 'uniparser', pdfEndpoint?: string }
   roots: { id: number, identity: string, mode: Mode | null, vectors?: { model: string, paused: boolean } | null }[]
@@ -247,6 +249,8 @@ export const backend = {
   },
   setApiKey: (kind: 'chat' | 'embedding', spec: ApiSpec, key: string | null) =>
     core().invoke<void>('set_api_key', { kind, spec, key }),
+  vectorStorage: () => core().invoke<VectorUsage[]>('vector_storage'),
+  clearVectors: (model: string) => core().invoke<void>('clear_vectors', { model }),
   setVectors: (identity: string, model: string, action: VectorAction) =>
     core().invoke<Privacy>('set_embedding', { identity, model, action }),
   ask(req: AnswerRequest, receive: Channel<AnswerEvent>['onmessage']) {

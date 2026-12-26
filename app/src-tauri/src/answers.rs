@@ -92,7 +92,12 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
                             return Err("问答已关闭");
                         }
                         emit(Event::Embedding)?;
-                        api::question_vector(&dir, &prompts, stamp, &req.question)
+                        if stamp.starts_with("local:") {
+                            app.state::<local_models::EmbeddingCache>()
+                                .with(&dir, stamp, |model| model.query(&req.question))
+                        } else {
+                            api::question_vector(&dir, &prompts, stamp, &req.question)
+                        }
                     },
                 )?,
                 0,

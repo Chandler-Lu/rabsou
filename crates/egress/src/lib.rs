@@ -91,6 +91,8 @@ pub struct Settings {
     pub bypass: bool,
     #[serde(default)]
     pub embedding_id: Option<String>,
+    #[serde(skip_deserializing)]
+    pub local_embedding: Option<local_models::Selection>,
 }
 
 fn parse(value: &str) -> Result<Url> {
@@ -243,6 +245,7 @@ fn settings(snapshot: &Snapshot) -> Result<Settings> {
         .collect::<Result<_>>()?;
     Ok(Settings {
         embedding_id: api::fingerprint(&policy),
+        local_embedding: None,
         policy,
         roots,
         bypass,
@@ -250,7 +253,16 @@ fn settings(snapshot: &Snapshot) -> Result<Settings> {
 }
 
 pub fn load(dir: &Path) -> Result<Settings> {
-    settings(&db::load(dir).map_err(|_| READ)?)
+    with_embedding(dir, &db::load(dir).map_err(|_| READ)?)
+}
+
+fn with_embedding(dir: &Path, snapshot: &Snapshot) -> Result<Settings> {
+    let mut cfg = settings(snapshot)?;
+    if let Some(local) = local_models::selected_embedding(dir)? {
+        cfg.embedding_id = Some(local.key.clone());
+        cfg.local_embedding = Some(local);
+    }
+    Ok(cfg)
 }
 
 pub fn save(dir: &Path, mut edit: Settings) -> Result<Settings> {

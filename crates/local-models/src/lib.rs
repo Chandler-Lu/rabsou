@@ -3,6 +3,7 @@
 mod builtin;
 mod custom;
 mod embedding;
+mod selection;
 pub use builtin::{BGE, E5, Kind, builtin, ocr_id, ocr_model, preset};
 use builtin::{BUILTINS, UNKNOWN};
 pub use custom::CustomModel;
@@ -12,6 +13,7 @@ use ocr::{
     Recognizer,
     models::{Asset, Model, Preferences, Result},
 };
+pub use selection::{EmbeddingCache, Selection, selected_embedding};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},

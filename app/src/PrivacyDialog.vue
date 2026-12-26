@@ -8,7 +8,7 @@ import ModelName from './ModelName.vue'
 import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backend, type ApiKind, type ImageSlot, type ImageSpec, type KeySlot, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
-import { locale, folderText as f, privacyText as t } from './messages'
+import { locale, folderText as f, modelText, privacyText as t } from './messages'
 
 const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
 const emit = defineEmits<{ warning: [message: string], editing: [] }>()
@@ -413,6 +413,10 @@ defineExpose({ show, refresh })
             </div>
           </template>
         </fieldset>
+        <div v-else-if="tab === 'embedding' && rules.localEmbedding" class="stack">
+          <strong>{{ rules.localEmbedding.name }}</strong>
+          <p>{{ modelText.selectionHint }}</p>
+        </div>
         <fieldset v-else :key="tab" :disabled="busy" class="api-fields stack">
           <p>{{ tab === 'chat' ? t.chatHint : t.embeddingHint }}</p>
           <label v-if="tab === 'chat'" class="line">{{ t.protocol }}
@@ -436,7 +440,7 @@ defineExpose({ show, refresh })
             <label class="remove"><input type="checkbox" v-model="keys[tab].remove" />{{ t.remove }}</label>
           </div>
         </fieldset>
-        <div v-if="tab !== 'ocr'" class="stack">
+        <div v-if="tab === 'chat' || (tab === 'embedding' && !rules.localEmbedding)" class="stack">
           <div class="line">
             <button class="probe link" :disabled="busy" @click="save(tab)">{{ probing ? t.probing : t.probe }}</button>
             <small v-if="result" class="connected" role="status">{{ result }}</small>
@@ -462,7 +466,7 @@ defineExpose({ show, refresh })
             </select>
           </label>
         </section>
-        <VectorSettings v-if="tab === 'embedding' && folders.length" :folders="folders" :progress="progress"
+        <VectorSettings v-if="tab === 'embedding'" :local="rules.localEmbedding" :folders="folders" :progress="progress"
           :policy="rules.policy" :model="rules.embeddingId" :disabled="busy || unsaved" @warning="message = $event"
           @changed="(id, grant) => { const rule = rules?.roots.find(r => r.id === id); if (rule) rule.vectors = grant }" />
         <details class="divider" :open="!!rules.policy.trusted.length">

@@ -3,7 +3,11 @@
 use crate::{quantize, split};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::{
+    collections::{HashMap, VecDeque},
+    path::Path,
+    time::Instant,
+};
 use store::{
     Reader, egress,
     vectors::{Batch, Index},
@@ -16,10 +20,37 @@ pub struct Progress {
     pub total: usize,
     pub parts: usize,
     pub stopped: bool,
+    pub model: String,
+    pub seconds: Option<u64>,
+    pub rate: Option<f64>,
+}
+
+#[derive(Default)]
+struct Speed(VecDeque<f64>);
+impl Speed {
+    fn sample(&mut self, count: usize, seconds: f64) -> Option<f64> {
+        for _ in 0..count {
+            if self.0.len() == 200 {
+                self.0.pop_front();
+            }
+            self.0.push_back(seconds / count as f64);
+        }
+        let elapsed = self.0.iter().sum::<f64>();
+        (elapsed > 0.).then(|| self.0.len() as f64 / elapsed)
+    }
 }
 
 pub fn run(
     dir: &Path,
+    embed: impl FnMut(Batch) -> Option<Vec<Vec<f32>>>,
+    update: impl FnMut(Progress),
+) -> Result<()> {
+    run_selected(dir, |_| true, embed, update)
+}
+
+pub fn run_selected(
+    dir: &Path,
+    selected: impl Fn(&str) -> bool,
     mut embed: impl FnMut(Batch) -> Option<Vec<Vec<f32>>>,
     mut update: impl FnMut(Progress),
 ) -> Result<()> {
@@ -28,15 +59,29 @@ pub fn run(
         return Ok(());
     }
     let mut index = Index::open(dir)?;
+    if snapshot.grants.is_empty() {
+        return Ok(());
+    }
+    let lengths = Reader::open(dir)?
+        .lengths()?
+        .into_iter()
+        .collect::<HashMap<_, _>>();
     for root in &snapshot.roots {
         let Some(grant) = snapshot.grants.get(&root.identity) else {
             continue;
         };
-        if grant.paused {
+        if grant.paused || !selected(&grant.model) {
             continue;
         }
         let sources = Reader::open(dir)?.sources(root.id)?;
+        // 尚未切块的文件按正文长度估计。进入每份文件后用实际剩余块数替换。
+        let estimate = |s: &store::vectors::Source| {
+            lengths.get(&s.text).copied().unwrap_or(0).div_ceil(450) as usize
+        };
+        let mut remaining = sources.iter().map(estimate).sum::<usize>();
+        let mut speed = Speed::default();
         let mut state = Progress {
+            model: grant.model.clone(),
             root: root.id,
             total: sources.len(),
             ..Default::default()
@@ -47,6 +92,7 @@ pub fn run(
             Ok(fresh.grants.get(&root.identity) == Some(grant))
         };
         'file: for source in sources {
+            remaining -= estimate(&source);
             if state.done.is_multiple_of(32) && !active()? {
                 state.stopped = true;
                 break;
@@ -65,6 +111,7 @@ pub fn run(
                 let chunks = split(&doc);
                 let pending = index.prepare(source, &grant.model, &chunks)?;
                 state.parts += chunks.len() - pending.len();
+                let mut pending_count = pending.len();
                 for ids in pending.chunks(16) {
                     if !active()? {
                         state.stopped = true;
@@ -80,6 +127,7 @@ pub fn run(
                         source,
                         texts,
                     };
+                    let start = Instant::now();
                     let Some(rows) = embed(job) else {
                         state.stopped = true;
                         break 'file;
@@ -91,6 +139,11 @@ pub fn run(
                         .collect::<Option<Vec<_>>>()
                         .ok_or_else(|| anyhow::anyhow!("无效向量"))?;
                     index.save(source, &grant.model, ids, &packed)?;
+                    pending_count -= ids.len();
+                    state.rate = speed.sample(ids.len(), start.elapsed().as_secs_f64());
+                    state.seconds = state
+                        .rate
+                        .map(|rate| ((remaining + pending_count) as f64 / rate).ceil() as u64);
                     state.parts += ids.len();
                     update(state.clone());
                 }
@@ -100,6 +153,7 @@ pub fn run(
                 update(state.clone());
             }
         }
+        state.seconds = None;
         update(state);
     }
     Ok(())
@@ -109,6 +163,16 @@ pub fn run(
 mod tests {
     use super::*;
     use store::{Input, Writer, catalog, egress::Grant};
+    #[test]
+    fn only_last_two_hundred_parts_affect_speed() {
+        let mut speed = Speed::default();
+        speed.sample(50, 500.);
+        for _ in 0..13 {
+            speed.sample(16, 8.);
+        }
+        assert_eq!(speed.0.len(), 200);
+        assert_eq!(speed.sample(1, 0.5), Some(2.0));
+    }
     #[test]
     fn pause_resume_restart_and_change_model_without_duplicate_requests() -> Result<()> {
         let d = tempfile::tempdir()?;

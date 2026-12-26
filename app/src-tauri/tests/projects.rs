@@ -288,6 +288,7 @@ fn progress_and_retry() {
     loop {
         match monitor.next_event().unwrap() {
             MonitorEvent::Embed(_)
+            | MonitorEvent::VectorsCleared(_, _)
             | MonitorEvent::VectorProgress(_)
             | MonitorEvent::VectorError => panic!("未启用向量化"),
             MonitorEvent::Recognize(_) => panic!("未启用外部识别"),

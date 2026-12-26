@@ -279,6 +279,14 @@ export const privacyText = {
 }
 
 export const vectorText = {
+  local: '端末の CPU を使います。送信禁止のフォルダーも有効にできます。',
+  unavailable: 'モデルファイルを確認して再開してください。',
+  storage: 'ベクトルの使用容量',
+  keep: 'このモデルのフォルダーを無効にしてから削除してください。ファイルとモデルは残り、再度有効にすると再計算されます。',
+  clear: 'ベクトルを削除',
+  clearConfirm: 'このモデルの全ベクトルを削除しますか？',
+  rate: (v: string) => v + ' 件/秒',
+  remaining: (n: number) => '残り約 ' + n + ' 分',
   title: 'フォルダーのベクトル化', enable: 'ベクトル化を有効にする', pause: '一時停止', resume: '再開', disable: '無効にする',
   explain: 'フォルダーごとに有効にします。変更はすぐに反映されます。進捗は重複を除いた本文の件数で表示します。',
   save: '有効にする前に、接続先と外部送信のルールを保存してください。',
@@ -300,7 +308,7 @@ export const modelText = {
   title: 'ローカルモデル',
   groups: { ocr: '文字認識モデル', embedding: '埋め込みモデル' },
   usage: { ocr: '文字認識に使用するモデルを選択します。', embedding: '意味検索に使うモデルを選択します。中国語には BGE、多言語には E5 が適しています。' },
-  selectionHint: '現在のビルドでは選択を保存します。ベクトル化と質問には引き続き設定済みの API を使用します。',
+  selectionHint: 'ファイルと質問のベクトルをローカルで計算します。回答にはチャットサービスを使用します。モデル変更後はフォルダーを再度有効にしてください。',
   none: 'ローカルの埋め込みモデルを使用しない',
   states: { missing: '未インストール', downloading: 'ダウンロード中', ready: '使用可能', incomplete: '不完全', changed: 'ファイル変更済み・テスト成功', unreachable: 'ファイルが見つからないため一時停止中' },
   sources: { builtin: '組み込み', imported: 'インポート済み', path: 'カスタムパス' },

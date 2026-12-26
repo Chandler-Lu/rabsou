@@ -332,6 +332,14 @@ export const privacyText = {
 }
 
 export const vectorText = {
+  local: '在本機使用 CPU 計算，可為禁止外發的資料夾啟用。',
+  unavailable: '本機模型無法使用，請檢查模型檔案後繼續。',
+  storage: '向量資料用量',
+  keep: '清除前請先停用使用此模型的資料夾。原檔和模型保留，重新啟用時會重算向量。',
+  clear: '清除向量',
+  clearConfirm: '清除此模型的所有向量？',
+  rate: (v: string) => v + ' 段/秒',
+  remaining: (n: number) => '約剩 ' + n + ' 分鐘',
   title: '資料夾向量化', enable: '啟用向量化', pause: '暫停', resume: '繼續', disable: '停用',
   explain: '各資料夾可分別啟用，變更立即生效。進度依排除重複內容後的文件數計算。',
   save: '請先儲存 API 和對外傳送規則，再啟用資料夾。',
@@ -352,7 +360,7 @@ export const modelText = {
   title: '本機模型',
   groups: { ocr: '文字辨識模型', embedding: '向量模型' },
   usage: { ocr: '選擇目前使用的辨識模型。', embedding: '選擇用於語意檢索的本機模型。BGE 適合中文，E5 支援多種語言。' },
-  selectionHint: '目前版本只儲存本機模型選擇。向量化與提問仍使用已設定的介面。',
+  selectionHint: '目前使用本機向量模型。檔案和問題的向量均在本機計算。回答仍使用對話服務。切換模型後請重新啟用相應資料夾。',
   none: '不使用本機向量模型',
   states: { missing: '未安裝', downloading: '下載中', ready: '可用', incomplete: '不完整', changed: '檔案已變更，試執行通過', unreachable: '找不到檔案，已暫停' },
   sources: { builtin: '內建下載', imported: '匯入', path: '自訂路徑' },

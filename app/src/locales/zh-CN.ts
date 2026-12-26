@@ -332,6 +332,14 @@ export const privacyText = {
 }
 
 export const vectorText = {
+  local: '在本机使用 CPU 计算，可为禁止外发的文件夹启用。',
+  unavailable: '本地模型不可用，请检查模型文件后继续。',
+  storage: '向量数据占用',
+  keep: '清理前请先停用使用该模型的文件夹。原文件和模型保留，重新启用时会重算向量。',
+  clear: '清理向量',
+  clearConfirm: '清理该模型的全部向量？',
+  rate: (v: string) => v + ' 段/秒',
+  remaining: (n: number) => '约剩 ' + n + ' 分钟',
   title: '文件夹向量化', enable: '启用向量化', pause: '暂停', resume: '继续', disable: '停用',
   explain: '逐个文件夹启用，操作立即生效。进度按去重后的正文统计。',
   save: '请先保存接口和外发规则，再启用文件夹。',
@@ -352,7 +360,7 @@ export const modelText = {
   title: '本地模型',
   groups: { ocr: '文字识别模型', embedding: '向量模型' },
   usage: { ocr: '选择当前使用的识别模型。', embedding: '选择用于语义检索的本地模型。BGE 适合中文，E5 支持多种语言。' },
-  selectionHint: '当前版本仅保存本地模型选择。向量化和提问仍沿用已配置的接口。',
+  selectionHint: '当前使用本地向量模型。文件和提问的向量均在本机计算。回答仍使用对话服务。切换模型后请重新启用相应文件夹。',
   none: '不使用本地向量模型',
   states: { missing: '未安装', downloading: '下载中', ready: '可用', incomplete: '不完整', changed: '文件已变化，试运行通过', unreachable: '找不到文件，已暂停' },
   sources: { builtin: '内置下载', imported: '导入', path: '自定义路径' },

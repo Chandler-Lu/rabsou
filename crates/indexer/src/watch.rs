@@ -30,6 +30,7 @@ pub enum MonitorEvent {
     Embed(store::vectors::Batch),
     VectorProgress(semantic::build::Progress),
     VectorError,
+    VectorsCleared(String, bool),
     Recognize(store::egress::Document),
     Current(Vec<(i64, String)>),
     // 根目录编号、已处理文件数、待处理总数。
@@ -43,6 +44,7 @@ pub enum Control {
     Current,
     FormatsChanged,
     RefreshVectors,
+    ClearVectors(String),
     Embedded(Option<Vec<Vec<f32>>>),
     Plan(store::egress::Plan),
     Recognized(Option<Vec<Vec<text::OcrLine>>>),
@@ -69,6 +71,8 @@ impl Controller {
 pub(crate) struct Gate {
     current: Mutex<std::collections::HashMap<std::thread::ThreadId, (i64, String)>>,
     paused: Mutex<bool>,
+    scanning: Mutex<bool>,
+    scanned: Condvar,
     reply: Mutex<Option<Reply>>,
     wake: Condvar,
 }
@@ -125,6 +129,15 @@ impl Gate {
         while *paused {
             paused = self.wake.wait(paused).unwrap();
         }
+    }
+
+    fn wait_for_scan(&self) {
+        let mut active = self.scanning.lock().unwrap();
+        while *active {
+            active = self.scanned.wait(active).unwrap();
+        }
+        drop(active);
+        self.wait();
     }
 
     fn set(&self, paused: bool) {
@@ -225,6 +238,17 @@ fn notify_roots(
     Some(watcher)
 }
 
+fn clear_vectors(dir: &Path, model: &str) -> Result<()> {
+    let snapshot = store::egress::load(dir)?;
+    anyhow::ensure!(
+        !snapshot.grants.values().any(|g| g.model == model),
+        "请先停用该模型的文件夹"
+    );
+    let mut index = store::vectors::Index::open(dir)?;
+    index.clear_model(model)?;
+    Ok(())
+}
+
 pub(crate) enum Mode {
     Once,
     Watch,
@@ -253,13 +277,38 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     if projects {
         let dir = data.clone();
         let wait = gate.clone();
+        let (clears, deletions) = mpsc::channel::<String>();
         std::thread::spawn(move || {
             let publish = |event| ipc::send(&mut io::stdout().lock(), &event);
+            let cache = local_models::EmbeddingCache::default();
             while refresh.recv().is_ok() {
-                let result = semantic::build::run(
+                for model in deletions.try_iter() {
+                    let result = clear_vectors(&dir, &model);
+                    let _ = publish(MonitorEvent::VectorsCleared(model, result.is_ok()));
+                }
+                wait.wait_for_scan();
+                let Ok(active) = local_models::selected_embedding(&dir) else {
+                    let _ = publish(MonitorEvent::VectorError);
+                    continue;
+                };
+                let selected = |key: &str| match &active {
+                    Some(m) => m.key == key,
+                    None => !key.starts_with("local:"),
+                };
+                let result = semantic::build::run_selected(
                     &dir,
+                    selected,
                     |job| {
-                        wait.wait();
+                        wait.wait_for_scan();
+                        if job.model.starts_with("local:") {
+                            let texts = job.texts.iter().map(String::as_str).collect::<Vec<_>>();
+                            return cache
+                                .with(&dir, &job.model, |model| model.documents(&texts))
+                                .ok();
+                        }
+                        if local_models::selected_embedding(&dir).ok()?.is_some() {
+                            return None;
+                        }
                         publish(MonitorEvent::Embed(job)).ok()?;
                         responses.recv().ok()?
                     },
@@ -280,6 +329,11 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
             while let Ok(command) = ipc::receive::<Control>(&mut input) {
                 if let Control::Embedded(rows) = command {
                     let _ = answers.send(rows);
+                    continue;
+                }
+                if let Control::ClearVectors(model) = command {
+                    let _ = clears.send(model);
+                    let _ = refresh.try_send(());
                     continue;
                 }
                 if let Control::RefreshVectors = command {
@@ -316,6 +370,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
         let previous = scanner.roots.clone();
         gate.wait();
         let jobs = commands.try_iter().collect::<Vec<_>>();
+        *gate.scanning.lock().unwrap() = true;
         let report = scanner.scan(&data, &mut writer, initial, &jobs, &gate, |counts| {
             if projects {
                 let entries = counts
@@ -326,6 +381,8 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
             }
             Ok(())
         })?;
+        *gate.scanning.lock().unwrap() = false;
+        gate.scanned.notify_all();
         if watch && (initial || scanner.roots != previous) {
             watcher = notify_roots(&scanner, &data, tx.clone());
         }

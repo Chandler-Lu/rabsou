@@ -187,3 +187,54 @@ pub async fn list_models(
         .await
         .map_err(|_| "无法获取模型列表")?
 }
+
+#[derive(Default)]
+pub struct Clearing(
+    std::sync::Mutex<std::collections::HashMap<String, std::sync::mpsc::Sender<bool>>>,
+);
+impl Clearing {
+    pub fn finish(&self, model: &str, ok: bool) {
+        if let Some(tx) = self.0.lock().unwrap().remove(model) {
+            let _ = tx.send(ok);
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn vector_storage(app: AppHandle) -> egress::Result<Vec<store::vectors::Usage>> {
+    let dir = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || store::vectors::usage(&dir))
+        .await
+        .map_err(|_| "无法读取向量占用")?
+        .map_err(|_| "无法读取向量占用")
+}
+
+#[tauri::command]
+pub async fn clear_vectors(app: AppHandle, model: String) -> egress::Result<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Clearing>();
+        let (tx, rx) = std::sync::mpsc::channel();
+        {
+            let mut pending = state.0.lock().unwrap();
+            if pending.contains_key(&model) {
+                return Err("正在清理");
+            }
+            pending.insert(model.clone(), tx);
+        }
+        let sent = crate::control(
+            &app.state::<crate::Desktop>(),
+            indexer::Control::ClearVectors(model.clone()),
+        );
+        let done = sent.is_ok()
+            && rx
+                .recv_timeout(std::time::Duration::from_secs(60))
+                .unwrap_or(false);
+        if !done {
+            state.finish(&model, false);
+            return Err("未能清理向量，请先停用使用该模型的文件夹");
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| "未能清理向量")?
+}

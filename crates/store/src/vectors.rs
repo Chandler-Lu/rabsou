@@ -256,3 +256,79 @@ impl Cache {
         Ok(&self.rows)
     }
 }
+
+#[derive(Serialize)]
+pub struct Usage {
+    pub model: String,
+    pub bytes: i64,
+    pub parts: i64,
+}
+
+/// 向量行的最后一段是原文序号。模型键自身也可能含有多个冒号。
+pub fn usage(dir: &Path) -> Result<Vec<Usage>> {
+    let path = dir.join("vectors.db");
+    if !path.is_file() {
+        return Ok(vec![]);
+    }
+    let db = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut statement =
+        db.prepare("SELECT model, sum(length(v)),count(*) FROM vectors GROUP BY model")?;
+    let mut rows = statement.query([])?;
+    let mut models = std::collections::BTreeMap::new();
+    while let Some(row) = rows.next()? {
+        let key: String = row.get(0)?;
+        let Some((model, _)) = key.rsplit_once(':') else {
+            continue;
+        };
+        let entry = models.entry(model.to_owned()).or_insert_with(|| Usage {
+            model: model.into(),
+            bytes: 0,
+            parts: 0,
+        });
+        entry.bytes += row.get::<_, i64>(1)?;
+        entry.parts += row.get::<_, i64>(2)?;
+    }
+    Ok(models.into_values().collect())
+}
+
+impl Index {
+    pub fn clear_model(&mut self, model: &str) -> Result<usize> {
+        ensure!(!model.is_empty());
+        // 完整匹配原文序号，保留其他模型的向量和所有共享分块。
+        Ok(self.0.execute("DELETE FROM vectors WHERE model=?1||':'||CAST(CAST(substr(model,length(?1)+2) AS INTEGER) AS TEXT)", [model])?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn deletes_one_model_with_colons_and_preserves_shared_chunks() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let _w = crate::Writer::create(dir.path())?;
+        let mut i = Index::open(dir.path())?;
+        let s = Source {
+            root: 1,
+            file: 1,
+            text: 1,
+            seq: 71,
+        };
+        let parts = [Chunk {
+            start: 0,
+            end: 3,
+            heading: String::new(),
+        }];
+        for model in ["local:test:512", "local:test:512:64", "local:test:51"] {
+            let ids = i.prepare(s, model, &parts)?;
+            i.save(s, model, &ids, &[vec![1, -2]])?;
+        }
+        assert_eq!(usage(dir.path())?.len(), 3);
+        assert_eq!(i.clear_model("local:test:512")?, 1);
+        assert_eq!(i.cached(s, "local:test:512:64")?, Some(1));
+        assert_eq!(i.cached(s, "local:test:512")?, None);
+        let left = usage(dir.path())?;
+        assert_eq!(left.len(), 2);
+        assert_eq!(left[0].bytes, 2);
+        Ok(())
+    }
+}

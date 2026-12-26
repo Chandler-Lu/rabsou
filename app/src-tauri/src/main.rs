@@ -241,6 +241,9 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                             let _ = channel.send(Update::Vectors(progress));
                         }
                     }
+                    indexer::MonitorEvent::VectorsCleared(model, ok) => {
+                        app.state::<privacy::Clearing>().finish(&model, ok);
+                    }
                     indexer::MonitorEvent::VectorError => {
                         if let Some(channel) = state.updates.lock().unwrap().as_ref() {
                             let _ = channel.send(Update::Warning(
@@ -783,7 +786,9 @@ fn main() -> std::process::ExitCode {
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(false);
     builder
+        .manage(privacy::Clearing::default())
         .manage(answers::Active::default())
+        .manage(local_models::EmbeddingCache::default())
         .manage(egress::Confirmations::default())
         .manage(models::Transfer::default())
         .manage(backup::Pending::default())
@@ -851,6 +856,8 @@ fn main() -> std::process::ExitCode {
             answers::ask,
             answers::stop_answer,
             privacy::set_embedding,
+            privacy::clear_vectors,
+            privacy::vector_storage,
             privacy::get_egress,
             privacy::set_credential,
             privacy::set_egress,

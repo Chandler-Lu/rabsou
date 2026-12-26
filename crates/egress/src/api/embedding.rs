@@ -33,7 +33,7 @@ pub fn set_embedding(
     action: VectorAction,
 ) -> Result<crate::Settings> {
     let snapshot = db::load(dir).map_err(|_| crate::READ)?;
-    let config = settings(&snapshot)?;
+    let config = crate::with_embedding(dir, &snapshot)?;
     let root = config
         .roots
         .iter()
@@ -41,7 +41,12 @@ pub fn set_embedding(
         .ok_or(CHANGED)?;
     let current = snapshot.grants.get(identity);
     let next = match action {
-        VectorAction::Disable => None,
+        VectorAction::Disable => {
+            if current.is_none_or(|g| g.model != model) {
+                return Err(CHANGED);
+            }
+            None
+        }
         VectorAction::Pause => {
             let mut grant = current.cloned().ok_or(CHANGED)?;
             if grant.model != model {
@@ -56,12 +61,18 @@ pub fn set_embedding(
             {
                 return Err(CHANGED);
             }
-            let policy = &config.policy;
-            let url = parse(&policy.embedding.endpoint)?;
-            if root.mode == Some(crate::Mode::Off)
-                || decide(&url, policy.global, root.mode, &policy.trusted) == Decision::Deny
-            {
-                return Err(BLOCKED);
+            if let Some(local) = &config.local_embedding {
+                if !local.ready {
+                    return Err(CHANGED);
+                }
+            } else {
+                let policy = &config.policy;
+                let url = parse(&policy.embedding.endpoint)?;
+                if root.mode == Some(crate::Mode::Off)
+                    || decide(&url, policy.global, root.mode, &policy.trusted) == Decision::Deny
+                {
+                    return Err(BLOCKED);
+                }
             }
             Some(db::Grant {
                 model: model.into(),
@@ -84,6 +95,9 @@ fn embed_with(
     transport: &dyn Transport,
 ) -> Result<Vec<Vec<f32>>> {
     let snapshot = db::load(dir).map_err(|_| crate::READ)?;
+    if job.model.starts_with("local:") || local_models::selected_embedding(dir)?.is_some() {
+        return Err(CHANGED);
+    }
     let source = job.source;
     let config = settings(&snapshot)?;
     let policy = &config.policy;
@@ -140,7 +154,7 @@ fn embed_with(
         request = request.bearer_auth(key);
     }
     let request = request.build().map_err(|_| FAILED)?;
-    if current()? != name {
+    if current()? != name || local_models::selected_embedding(dir)?.is_some() {
         return Err(CHANGED);
     }
     let log = db::begin(

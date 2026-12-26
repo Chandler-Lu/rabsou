@@ -47,7 +47,7 @@ impl Session {
                 .roots
                 .iter()
                 .filter(|r| {
-                    r.mode != Some(egress::Mode::Off)
+                    (model.starts_with("local:") || r.mode != Some(egress::Mode::Off))
                         && r.vectors
                             .as_ref()
                             .is_some_and(|g| !g.paused && g.model == model)

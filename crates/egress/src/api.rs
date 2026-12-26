@@ -293,7 +293,8 @@ fn call(
             (Kind::Chat, question, "自然语言找文件")
         }
         Task::Vector(expected, question) => {
-            if fingerprint(&policy).as_deref() != Some(expected)
+            if local_models::selected_embedding(dir)?.is_some()
+                || fingerprint(&policy).as_deref() != Some(expected)
                 || !snapshot
                     .grants
                     .values()
@@ -355,6 +356,9 @@ fn call(
         request = request.bearer_auth(key);
     }
     let request = request.build().map_err(|_| FAILED)?;
+    if matches!(task, Task::Vector(..)) && local_models::selected_embedding(dir)?.is_some() {
+        return Err("向量模型已变更，请重新提问");
+    }
     let log = db::begin(
         dir,
         &snapshot,
