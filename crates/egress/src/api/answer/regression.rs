@@ -19,6 +19,16 @@ fn reply(req: &Value) -> String {
     let materials = data["materials"].as_array();
     assert!(!raw.contains("合成目录"));
     if let Some(rows) = data["sentences"].as_array() {
+        if rows[0]["ids"] == json!(["399", "400"]) {
+            let refs = materials.unwrap();
+            assert_eq!(refs.len(), 2);
+            assert!(refs[0]["text"].as_str().unwrap().contains("验收预算"));
+            assert!(refs[1]["text"].as_str().unwrap().contains("１.５\n亿"));
+            return json!({"checks":[{"s":"1","verdict":"supported","quotes":[
+                {"id":"399","text":"验收预算"},{"id":400,"text":"1.5亿"}
+            ]}]})
+            .to_string();
+        }
         let checks = rows
             .iter()
             .map(|row| {
@@ -44,12 +54,17 @@ fn reply(req: &Value) -> String {
     }
     if let Some(notes) = data["points"].as_array() {
         assert!(!raw.contains(MARKER));
+        if notes.last().unwrap()["ids"] == json!([399, 400]) {
+            assert_eq!(notes.len(), 17);
+            return "验收预算为 15000 万元[P17]。".into();
+        }
         let first = notes[0]["ids"][0].as_u64().unwrap();
         for (i, point) in notes.iter().enumerate() {
             assert_eq!(point["ids"], json!([first + 24 * i as u64]));
+            assert_eq!(point["key"], format!("P{}", i + 1));
         }
-        let last = &notes.last().unwrap()["ids"][0];
-        return format!("{QUOTE}[{last}]。");
+        let key = notes.last().unwrap()["key"].as_str().unwrap();
+        return format!("{QUOTE}【{key}】。");
     }
     if let Some(history) = data["history"].as_array() {
         assert!((1..=2).contains(&history.len()));
@@ -82,6 +97,20 @@ fn reply(req: &Value) -> String {
     assert!((1..=12000).contains(&length));
     let id = m[0]["id"].as_str().unwrap().parse::<usize>().unwrap();
     let prompt = req["messages"][0]["content"].as_str().unwrap();
+    if prompt.contains("每条一行") {
+        assert!(prompt.contains(&format!("[{id}]")));
+        if raw.contains("验收预算") {
+            assert_eq!(id, 385);
+            return "验收预算为 15000 万元【399，400】。".into();
+        }
+        if matches!(id, 74 | 98) {
+            return "无效要点[9999]。".into();
+        }
+        if id == 50 {
+            return r#"{"points":"非数组"}"#.into();
+        }
+        return format!("无编号的标题\n{QUOTE}【{id}】。");
+    }
     assert!(prompt.contains(&format!(r#""ids":["{id}"]"#)));
     if id == 1 {
         return json!({"points":[{"text":QUOTE,"ids":[id]}]}).to_string();
@@ -140,7 +169,12 @@ fn fixture(p: &Path, local: &Local) -> Vec<Vec<Evidence>> {
         let mut ranges = vec![];
         for n in 0..blocks {
             let start = text.len() as u32;
-            let line = format!("{QUOTE}{MARKER}甲公司乙公司 125 元 2026年3月2日 合同{i} 段{n}");
+            let mut line = format!("{QUOTE}{MARKER}甲公司乙公司 125 元 2026年3月2日 合同{i} 段{n}");
+            if i == 9 && n == 398 {
+                line.push_str("验收预算");
+            } else if i == 9 && n == 399 {
+                line.push_str("金额为１.５\n亿元");
+            }
             text.push_str(&line);
             text.push_str(&"文".repeat(500 - line.chars().count()));
             ranges.push((start, text.len() as u32));
@@ -263,7 +297,16 @@ fn evidence_loopback_regression() {
         let a = plan(i)
             .summarize(p, &prompts, true, || true, |_| Ok(()))
             .unwrap();
-        validate(&a);
+        if i == 9 {
+            assert_eq!(a.verified, Verification::Done);
+            assert_eq!(a.text, "验收预算为 15000 万元[399][400]。");
+            assert_eq!(a.sentences[0].verdict, Verdict::Supported);
+            assert_eq!(a.sources[398].quotes, ["验收预算"]);
+            assert_eq!(a.sources[399].quotes, ["１.５\n亿"]);
+            println!("20 万字末尾跨块核对=399,400，换行、全角与单位换算均可回到原文");
+        } else {
+            validate(&a);
+        }
         let b = plan(i)
             .compare(plan((i + 1) % 10), p, &prompts, true, || true, |_| Ok(()))
             .unwrap();
@@ -297,6 +340,32 @@ fn evidence_loopback_regression() {
     assert_eq!(selected.sentences[0].ids, ["49"]);
     assert_eq!(local.sent.load(SeqCst) - before, 4);
     println!("选区=25..49 分段=2 合并=1 复核=1 原文引用=49");
+    for (first, requests) in [(25, 4), (73, 2)] {
+        let before = local.sent.load(SeqCst);
+        let answer = DocumentPlan::new(p, docs[1][first..first + 25].to_vec(), first)
+            .unwrap()
+            .summarize(p, &prompts, true, || true, |_| Ok(()))
+            .unwrap();
+        assert!(answer.local_excerpts);
+        assert!(answer.text.contains(MARKER));
+        assert!(!answer.text.contains("无效要点"));
+        assert!(!answer.text.contains("非数组"));
+        assert_eq!(
+            answer.sentences.last().unwrap().end,
+            answer.text.encode_utf16().count()
+        );
+        for row in &answer.sentences {
+            assert_eq!(row.verdict, Verdict::Supported);
+            assert!(!row.ids.is_empty());
+            for id in &row.ids {
+                let r = answer.sources.iter().find(|s| s.id == *id).unwrap();
+                assert!(answer.text[row.bytes.clone()].contains(&format!("[{id}]")));
+                assert!(r.quotes.iter().any(|quote| r.body.contains(quote)));
+            }
+        }
+        assert_eq!(local.sent.load(SeqCst) - before, requests);
+    }
+    println!("单段异常与全部异常均可定位原文，自动重发=0");
     let mut logs = 0;
     let mut cursor = None;
     loop {

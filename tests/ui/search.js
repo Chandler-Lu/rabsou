@@ -2806,9 +2806,9 @@ window.checkFileSummary = async () => {
         if (runs === 2) throw '分段要点的出处编号与原文不符，无法合并'
         if (runs === 3) throw '模型响应无效，请检查接口类型和模型名称'
       }
-      return { conversation: id, question: req.question, text: '总结[1]。', sources: [
-        { fileId: 1, name: '示例', location: '第 1 页', id: '1', body: '内容', quotes: [] }
-      ], sentences: [{ start: 0, end: 6, ids: ['1'] }] }
+      return { conversation: id, question: req.question, text: '总结[399]。', sources: [
+        { fileId: 1, name: '示例', location: '第 1 页', id: '399', body: '原文内容', quotes: ['内容'] }
+      ], sentences: [{ start: 0, end: 8, ids: ['399'] }] }
     }
     return original(cmd, args)
   }
@@ -2841,7 +2841,7 @@ window.checkFileSummary = async () => {
     await click('.answers .actions .primary')
     if (runs !== 4 || error()) throw Error('重试未恢复总结')
     await click('.answers .citation')
-    if (!el('.answers .excerpt')?.textContent.includes('内容')) throw Error('总结出处跳转错误')
+    if (el('.answers .excerpt mark')?.textContent !== '内容' || !el('#answer-title').textContent.includes('399')) throw Error('总结出处跳转错误')
     await click('.answers .back')
     type('.answers .follow input', '还有吗')
     await nextFrame()

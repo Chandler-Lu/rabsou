@@ -204,16 +204,13 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
             })
             .collect::<Result<Vec<_>>>()?;
         if !dialog.scope.is_empty() {
-            items = items
-                .into_iter()
-                .filter_map(|p| {
-                    dialog
-                        .scope
-                        .iter()
-                        .find(|e| e.source.file == p.source.file && e.end == p.end)
-                        .cloned()
-                })
-                .collect();
+            let original = &dialog.turns.first().ok_or("请开始新的问答")?.1.sources;
+            items = summary::scoped_passages(
+                &dialog.scope,
+                original,
+                &items,
+                standalone.as_deref().unwrap_or(&req.text),
+            )?;
         }
         emit(Event::Answering)?;
         let task = if let Some(f) = &follow {

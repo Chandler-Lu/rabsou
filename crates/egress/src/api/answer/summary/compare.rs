@@ -118,8 +118,16 @@ impl DocumentPlan {
             progress.done += 1;
             emit(progress)
         };
-        let a = self.map(&batch, &valid, &mut report)?;
-        let b = other.map(&batch, &valid, report)?;
+        let a = self
+            .map(&batch, grounding::Mode::Compare, &valid, &mut report)?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+        let b = other
+            .map(&batch, grounding::Mode::Compare, &valid, report)?
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
         let data = json!({"a":a,"b":b});
         let counts = [
             (self.count().0, data["a"].to_string().chars().count()),

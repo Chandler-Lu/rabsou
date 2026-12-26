@@ -110,6 +110,64 @@ fn select(dir: &Path, info: &rabsou::Document, selection: &Selection) -> Result<
     api::DocumentPlan::new(dir, items, first)
 }
 
+// 召回块有交叠，首轮总结的原文块已去重。按实际交集找回命中两侧，保留原编号。
+pub(super) fn scoped_passages(
+    scope: &[api::Evidence],
+    sources: &[api::Reference],
+    hits: &[api::Evidence],
+    question: &str,
+) -> Result<Vec<api::Evidence>> {
+    if sources.len() != scope.len()
+        || scope.iter().zip(sources).any(|(block, source)| {
+            source.file_id != block.source.file || source.offset != block.start
+        })
+    {
+        return Err(STALE);
+    }
+    let query = search::parse(question, search::Flags::default()).map_err(|_| "检索条件无效")?;
+    let mut selected = vec![];
+    let mut used = std::collections::BTreeSet::new();
+    for hit in hits {
+        let mut overlap = vec![];
+        for (i, block) in scope.iter().enumerate() {
+            if hit.source.file == block.source.file
+                && hit.source.text == block.source.text
+                && hit.start < block.end
+                && block.start < hit.end
+            {
+                overlap.push(i);
+            }
+        }
+        // 正文已覆盖关键词时，让主块排在只贡献交叠上下文的前一块之前。
+        if let [prefix, main] = overlap.as_slice()
+            && query.passage_matches(&sources[*main].body).0 > 0
+            && query.passage_matches(&sources[*prefix].body).0 == 0
+        {
+            overlap.swap(0, 1);
+        }
+        for i in overlap {
+            if used.insert(i) {
+                selected.push(scope[i].clone());
+            }
+        }
+    }
+    // 整份文件的前 50 个命中可能都在选区外。只在首轮已发送的选区内补查关键词。
+    if selected.len() < 8 && !query.has_exclusions() {
+        let mut ranked = vec![];
+        for (i, source) in sources.iter().enumerate() {
+            if !used.contains(&i) {
+                let score = query.passage_matches(&source.body);
+                if score.0 > 0 {
+                    ranked.push((std::cmp::Reverse(score), i));
+                }
+            }
+        }
+        ranked.sort_unstable();
+        selected.extend(ranked.into_iter().map(|(_, i)| scope[i].clone()));
+    }
+    Ok(selected)
+}
+
 #[tauri::command]
 pub async fn document_outline(app: AppHandle, query_id: u64, file_id: i64) -> Result<Outline> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -214,9 +272,11 @@ async fn run(
             turn: 1,
             question: req.question,
             standalone: None,
+            warning: answer
+                .local_excerpts
+                .then_some("部分分段未能生成可核对的要点，已在末尾附上原文摘录"),
             answer,
             semantic: false,
-            warning: None,
             blocked_files: 0,
         })
     })
@@ -227,6 +287,51 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn followup_preserves_overlap_and_searches_only_the_selected_blocks() {
+        let block = |start, end| api::Evidence {
+            source: store::vectors::Source {
+                root: 1,
+                file: 2,
+                text: 3,
+                seq: 4,
+            },
+            identity: "测试".into(),
+            start,
+            end,
+            heading: String::new(),
+        };
+        let scope = [block(100, 200), block(200, 300), block(300, 400)];
+        let sources =
+            [(100, "试验总"), (200, "预算"), (300, "计划验收时间")].map(|(offset, body)| {
+                api::Reference {
+                    file_id: 2,
+                    offset,
+                    body: body.into(),
+                    ..Default::default()
+                }
+            });
+        let hits = [
+            block(50, 100),
+            block(180, 300),
+            block(180, 300),
+            block(400, 500),
+        ];
+        let found = scoped_passages(&scope, &sources, &hits, "总预算").unwrap();
+        assert_eq!(
+            found.iter().map(|p| p.start).collect::<Vec<_>>(),
+            [100, 200]
+        );
+        let found = scoped_passages(&scope, &sources, &[], "计划 验收时间").unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].start, 300);
+        assert!(
+            scoped_passages(&scope, &sources, &[], "计划 -预算")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
     #[test]
     fn page_ranges_and_chunk_overlap_preserve_source_boundaries() {
         let mut b = text::TextBuilder::default();

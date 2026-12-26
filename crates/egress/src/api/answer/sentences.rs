@@ -26,7 +26,34 @@ pub struct Sentence {
     pub bytes: Range<usize>,
 }
 
-static CITATION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([AB]?[0-9]+)\]").unwrap());
+pub(super) static CITATION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[([ABP]?[0-9]+)\]").unwrap());
+
+// 将模型常用的成组编号还原为独立标记。保留每个编号，后续仍逐个检查。
+pub(super) fn normalize_citations(text: &str) -> String {
+    static LIST: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?m)^[ \t]*[1-9][0-9]?(?:[.．)）][ \t]+|、[ \t]*)").unwrap());
+    static GROUP: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"[\[【［][ \t]*([ABP]?[0-9]+(?:[ \t]*[,，、][ \t]*[ABP]?[0-9]+)*)[ \t]*[\]】］]",
+        )
+        .unwrap()
+    });
+    // 多行有序列表的序号只控制排版，不参与原文数值校验。
+    let body = if LIST.find_iter(text).nth(1).is_some() {
+        LIST.replace_all(text, "• ")
+    } else {
+        std::borrow::Cow::Borrowed(text)
+    };
+    GROUP
+        .replace_all(&body, |caps: &regex::Captures<'_>| {
+            caps[1]
+                .split([',', '，', '、'])
+                .map(|n| format!("[{}]", n.trim()))
+                .collect::<String>()
+        })
+        .into_owned()
+}
 
 static AFTER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:[ \t]*\[[AB]?[0-9]+\])+").unwrap());
@@ -145,6 +172,19 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn list_labels_do_not_split_claims_or_hide_numbers() {
+        let text = normalize_citations("1. 预算 3.5 万元【32】。\n2. 用时 90 天［33］。");
+        let refs = [
+            reference("32", "预算35000元"),
+            reference("33", "用时 60 天"),
+        ];
+        let rows = sentences(&text, "", &refs);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].verdict, Verdict::Supported);
+        assert_eq!(rows[1].reason.as_deref(), Some("数值 90 未在出处中找到"));
+    }
+
     #[test]
     fn punctuation_utf16_abstention_and_mixed_citations() {
         let text = "😀甲。[1][2]\n乙[3]。丙[0][1]。丁？！ 没有找到依据。\n";

@@ -79,6 +79,8 @@ pub struct Reference {
 #[derive(Serialize, Clone)]
 pub struct Answer {
     #[serde(skip)]
+    pub local_excerpts: bool,
+    #[serde(skip)]
     snapshot: Arc<db::Snapshot>,
     #[serde(skip)]
     memory: Vec<Evidence>,
@@ -256,6 +258,7 @@ fn answer_with(
     }
     if chosen.is_empty() {
         return Ok(Answer {
+            local_excerpts: false,
             snapshot,
             memory: vec![],
             verified: Verification::Skipped,
@@ -420,6 +423,9 @@ fn answer_with(
     })?;
     db::success(dir, log).map_err(|_| "无法更新外发记录")?;
     verify()?;
+    if !matches!(task, AnswerTask::Expansion(_)) {
+        text = sentences::normalize_citations(&text);
+    }
     let mut rows = sentences(&text, question, &sources);
     let mut status = Verification::Skipped;
     let mut quotes = vec![];
@@ -484,6 +490,7 @@ fn answer_with(
         }
     }
     Ok(Answer {
+        local_excerpts: false,
         snapshot,
         memory,
         verified: status,
