@@ -97,7 +97,6 @@ export const answerText = {
   followConsent: '追問改寫與本輪資料傳送',
   scope: '將檢索改寫後的問題，傳送最多 8 段原文及先前核實的引文',
   verify: '回答後複核出處',
-  verifyHint: '複核會將回答和引用段落再次傳給同一模型，增加輸入用量。',
   confirmReview: '回答和複核各傳送一次',
   review: '複核出處',
   response: '回答',
@@ -112,8 +111,8 @@ export const answerText = {
   keywords: '關鍵字搜尋', combined: '關鍵字與向量搜尋', sources: '出處', unsupported: '無依據',
   blocked: (n: number) => '根據對外傳送設定，已排除 ' + n + ' 個段落。',
   source: (n: number | string) => '檢視出處 ' + n, open: '開啟原始檔案', back: '回到回答',
-  failed: '無法完成問答，請檢查模型設定。', invalid: '模型回傳的搜尋條件無效',
-  fallback: '未能擷取條件，已用原問題尋找資料。', settings: '模型設定',
+  failed: '無法完成問答，請檢查介面設定。', invalid: '模型回傳的搜尋條件無效',
+  fallback: '未能擷取條件，已用原問題尋找資料。', settings: '介面設定',
   disclaimer: '編號指向本次傳送的原文片段。請核對原文後再採用結論。',
 }
 
@@ -121,7 +120,7 @@ export const naturalText = {
   run: '智慧找檔', hint: '一併搜尋中英文同義詞和拼音首字母。依對外傳送設定，問題和日期會送至對話模型。確認縮寫時，可能另送出縮寫和最多 4 段符合的原文。一般搜尋在本機執行。',
   checking: '正在核對縮寫和拼音首字母', updated: '已補搜專案中的相關名稱', unchanged: '無法確認全名，已保留原搜尋詞',
   pending: '轉換中…', undo: '復原', applied: '已轉換為可編輯的搜尋條件',
-  fallback: '已按原句進行關鍵字搜尋', failed: '無法連線至對話模型', settings: '模型設定', dismiss: '收起提示',
+  fallback: '已按原句進行關鍵字搜尋', failed: '無法連線至對話模型', settings: '介面設定', dismiss: '收起提示',
 }
 
 export const regexHelp = {
@@ -226,9 +225,6 @@ export const searchText = {
   nameGuide: '用 * 比對任意多個字元，用 ? 比對一個字元。例如 預算?.xlsx',
   textGuide: '空格表示同時包含，OR 表示任選其一，減號排除關鍵字。用雙引號搜尋詞組。',
   local: '僅本機',
-  wake: (ms: number) => '喚出 ' + ms + ' ms',
-  wakeHint: '從顯示視窗指令到搜尋欄恢復焦點並繪製',
-  startupHint: '從主程式啟動到搜尋欄首次可輸入',
   stale: '結果已更新',
   sortFailed: '排序失敗，請重試',
   searchFailed: '搜尋失敗，請重試',
@@ -237,7 +233,6 @@ export const searchText = {
   elapsed: (ms: number) => `耗時 ${ms} 毫秒`,
   matches: (count: number) => `內文 ${count} 次`,
   ready: (count: number) => `可以搜尋 ${count} 個檔案了`,
-  startup: (ms: number) => `啟動 ${ms} ms`,
 }
 
 export const folderText = {
@@ -375,8 +370,6 @@ export const settingsText = {
   autoStart: '開機自動啟動', silentStart: '靜默啟動',
   loginUnavailable: '無法讀取系統登入項目。請檢查系統設定後重新開啟設定。',
   loginApproval: '請在系統設定的登入項目中允許兔搜自動啟動。',
-  silentMac: '啟動時隱藏主視窗。按一下選單列圖示或再次開啟兔搜即可顯示。',
-  silentWin: '啟動時隱藏主視窗。按一下系統匣圖示或再次開啟兔搜即可顯示。',
   searchSettings: '搜尋', history: '保留搜尋紀錄', clearHistory: '清除搜尋紀錄', clearConfirm: '要清除搜尋紀錄嗎？已儲存的搜尋會保留。', distance: 'NEAR 預設距離',
   language: '介面語言', system: '依系統設定',
   appearance: '外觀模式', modes: { system: '跟隨系統', light: '淺色', dark: '暗夜' },
@@ -398,7 +391,7 @@ export const settingsText = {
 }
 
 export const privacyText = {
-  title: '模型設定', logs: '對外傳送記錄', close: '關閉', settings: '返回設定',
+  title: '介面設定', logs: '對外傳送記錄', close: '關閉', settings: '返回設定',
   embedded: 'Office 內嵌圖片', followImage: '跟隨獨立圖片', embeddedHint: '請在「管理專案」中為資料夾開啟文件內嵌圖片的文字搜尋。',
   image: '獨立圖片', pdf: 'PDF 解析', vision: '基底網址或完整的視覺 API 網址',
   images: { local: '本機辨識', baidu: '百度通用文字辨識', tencent: '騰訊通用文字辨識', deepseek: 'DeepSeek 文字辨識', ocrspace: 'OCR.Space 文字辨識', http: '通用 HTTP', vision: '視覺語言模型' },
@@ -475,7 +468,7 @@ export const modelText = {
   verifying: '正在驗證…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
   title: '本機模型',
   groups: { ocr: '文字辨識模型', embedding: '向量模型' },
-  usage: { ocr: '選擇目前使用的辨識模型。', embedding: '選擇用於語意檢索的本機模型。BGE 適合中文，E5 支援多種語言。' },
+  localLabel: { ocr: '本機辨識模型', embedding: '本機向量模型' },
   selectionHint: '目前使用本機向量模型。檔案和問題的向量均在本機計算。回答仍使用對話服務。切換模型後請重新啟用相應資料夾。',
   none: '不使用本機向量模型',
   states: { missing: '未安裝', downloading: '下載中', ready: '可用', incomplete: '不完整', changed: '檔案已變更，試執行通過', unreachable: '找不到檔案，已暫停' },

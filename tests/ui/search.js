@@ -26,6 +26,7 @@ let privacy = { policy: { chat: { model: '', endpoint: '' }, embedding: { model:
   roots: roots.map(({ id }) => ({ id, identity: 'test-' + id, mode: null })) }
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
+  if (command === 'local_models') return missingOcrModels()
   if (command === 'vector_storage') return []
   if (command === 'get_egress') return structuredClone(privacy)
   if (command === 'credential_saved') return false
@@ -743,7 +744,7 @@ window.checkDesktop = async () => {
     window.dispatchEvent(new Event('rabsou-show'))
     await wait()
     await wait()
-    has('footer', '唤出 42 ms')
+    if (el('footer .startup') || /(?:启动|唤出) \d+ ms/.test(el('footer').innerText)) throw Error('底栏仍显示启动或唤出时间')
     if (document.activeElement !== field || controls !== 2 || attempts !== 1) throw Error('唤出焦点或索引控制错误')
     return { states: 6, project: [7, 16], controls, attempts, settings: true, proxy: true, conflict: true, focus: true, iconModes: 2, dock: mac }
   } finally {
@@ -826,16 +827,35 @@ window.checkModels = async () => {
   const old = commands.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
+  const select = async (kind, id) => {
+    const field = el('#local-' + kind)
+    field.value = id
+    field.dispatchEvent(new Event('change'))
+    await nextFrame()
+  }
   const data = missingOcrModels()
+  const config = structuredClone(privacy)
+  const endpoint = 'https://vectors.example.test/v1'
+  config.policy.embedding = { endpoint, model: 'original' }
   let downloads = 0, imports = 0, manual = 0, reject, files = 0
   commands.invoke = async (cmd, args) => {
+    if (cmd === 'get_egress') return structuredClone(config)
+    if (cmd === 'set_egress') {
+      Object.assign(config, JSON.parse(JSON.stringify(args.edit)))
+      return structuredClone(config)
+    }
     if (cmd === 'open_model_page') {
       if (Object.keys(args).sort().join() !== 'id,kind' || args.id !== 'medium') throw Error('下载页面只接收模型标识')
       manual++
       return
     }
     if (cmd === 'local_models') return structuredClone(data)
-    if (cmd === 'set_local_model') { data[args.kind] = args.id; return structuredClone(data) }
+    if (cmd === 'set_local_model') {
+      data[args.kind] = args.id
+      const model = data.models.find(m => m.id === args.id)
+      if (model?.state === 'changed') model.state = 'ready'
+      return structuredClone(data)
+    }
     if (cmd === 'choose_model_file') return '/sample/test' + ++files
     if (cmd === 'add_custom_model') {
       imports++
@@ -875,17 +895,14 @@ window.checkModels = async () => {
     if (manual !== 1 || downloads || imports || document.querySelectorAll('.models details[open] code').length !== 3)
       throw Error('手动下载错误')
     checkInsets('.models')
-    if (!el('.models input[value=medium]').checked || el('.models .download').disabled || el('.models input[type=checkbox]'))
-      throw Error('应可直接下载默认档位，无需额外开关')
-    await click('.models input[value=small]')
-    if (data.ocr !== 'small' || downloads) throw Error('切换档位应只保存模型')
-    await click('.models .ocr .entry:has(:checked) .download')
+    if (el('.models .download').disabled || el('.models input, .models select')) throw Error('模型管理页应只保留管理操作')
+    await click('.models .ocr .entry:nth-of-type(2) .download')
     checkInsets('.models')
     if (el('.models progress').position !== 0.2) throw Error('没有显示进度')
     await click('.models .transfer button')
     if (!el('.models [role=alert]')) throw Error('没有提示中断')
-    await click('.models .ocr .entry:has(:checked) .download')
-    if (el('.models .ocr .entry:has(:checked) .download') || downloads !== 2) throw Error('恢复失败')
+    await click('.models .ocr .entry:nth-of-type(2) .download')
+    if (el('.models .ocr .entry:nth-of-type(2) .download') || downloads !== 2) throw Error('恢复失败')
     await click('.models .embedding .add')
     await click('.models .segmented label:last-child input')
     const name = el('.models form input[required]')
@@ -895,8 +912,39 @@ window.checkModels = async () => {
     await click('.models .presets button:last-child')
     await click('.models .primary')
     if (downloads !== 2 || imports !== 1 || data.models.length !== 5) throw Error('离线导入异常')
-    await click('.models .embedding .entry:last-of-type input')
-    if (data.embedding !== 'custom-123456789012') throw Error('本地向量选择错误')
+    if (data.embedding !== null) throw Error('导入后自动切换向量模型')
+    await click('.models .heading button')
+    await click('.open-api')
+    await click('.api-tabs [value=ocr]')
+    if (el('#local-ocr').value !== 'medium') throw Error('默认识别模型错误')
+    await select('ocr', 'small')
+    await click('.api-tabs [value=embedding]')
+    if (!el('#local-embedding option[value="bge-small-zh-v1.5"]').disabled) throw Error('未安装的向量模型可选')
+    await select('embedding', 'custom-123456789012')
+    if (el('#api-endpoint') || el('.vectors') || data.embedding !== null) throw Error('本地向量草稿影响了当前模型')
+    await click('.privacy .actions button')
+    if (data.ocr !== 'medium' || data.embedding !== null) throw Error('取消后更改了模型')
+    await click('.open-api')
+    await click('.api-tabs [value=embedding]')
+    if (el('#local-embedding').value !== '' || !el('#api-endpoint')) throw Error('取消后未还原接口')
+    if (Math.abs(el('#local-embedding').getBoundingClientRect().left - el('#api-endpoint').getBoundingClientRect().left) > 1)
+      throw Error('向量设置控件未对齐')
+    el('#api-endpoint').value = ''
+    el('#api-endpoint').dispatchEvent(new Event('input'))
+    await nextFrame()
+    await select('embedding', 'custom-123456789012')
+    await click('.api-tabs [value=ocr]')
+    await select('ocr', 'small')
+    await click('.privacy .primary')
+    if (data.ocr !== 'small' || data.embedding !== 'custom-123456789012' || downloads !== 2) throw Error('保存后模型选择错误')
+    await click('.open-api')
+    await click('.api-tabs [value=embedding]')
+    if (el('#local-embedding').value !== data.embedding || el('#api-endpoint')) throw Error('重开后本地模型丢失')
+    await select('embedding', '')
+    if (el('#api-endpoint')?.value !== endpoint || el('#api-model')?.value !== 'original') throw Error('未恢复原有向量接口')
+    await click('.privacy .primary')
+    if (data.embedding !== null) throw Error('未切换回接口向量模型')
+    await click('.open-models')
     await click('.models .embedding .remove')
     await click('.models .confirm button:last-child')
     if (data.models.length !== 4 || data.embedding !== null) throw Error('移除记录错误')
@@ -907,11 +955,20 @@ window.checkModels = async () => {
     for (const pick of document.querySelectorAll('.models .pick')) { pick.click(); await nextFrame() }
     await click('.models .primary')
     if (downloads !== 2 || imports !== 2 || !el('.models .ocr .entry:last-of-type .remove')) throw Error('识别导入异常')
-    await click('.models .ocr .entry:last-of-type input')
-    if (data.ocr !== 'custom-123456789013') throw Error('自定义识别模型选择错误')
     await click('.models .heading button')
+    await click('.open-api')
+    await click('.api-tabs [value=ocr]')
+    await select('ocr', 'custom-123456789013')
+    await click('.privacy .primary')
+    if (data.ocr !== 'custom-123456789013') throw Error('自定义识别模型选择错误')
+    data.models.at(-1).state = 'changed'
+    await click('.open-api')
+    await click('.api-tabs [value=ocr]')
+    await click('.confirm-model')
+    await click('.privacy .primary')
+    if (data.models.at(-1).state !== 'ready') throw Error('变化后的模型未确认')
     await click('.settings .actions button')
-    return { imports, downloads, manual, files, progress: true, retry: true, removed: true }
+    return { imports, downloads, manual, files, progress: true, retry: true, removed: true, cancelled: true, restored: true, confirmed: true }
   } finally { commands.invoke = old }
 }
 
@@ -1575,7 +1632,7 @@ window.checkModelList = async () => {
     checkKey('#api-key', '已保存')
     const fields = [...document.querySelectorAll('.api-fields > .line')].map(node => node.getBoundingClientRect())
     const steps = fields.slice(1).map((field, i) => Math.round(field.y - fields[i].bottom))
-    if (fields.length !== 4 || new Set(steps).size !== 1) throw Error('模型设置行间距不一致')
+    if (fields.length !== 4 || new Set(steps).size !== 1) throw Error('接口设置行间距不一致')
     if (calls.length) throw Error('输入地址自动联网')
     await click('.fetch-models')
     if (saves || el('#api-model').tagName !== 'SELECT' || el('#api-model').value) throw Error('获取列表误选或保存了模型')
@@ -1994,6 +2051,7 @@ window.checkStartup = async () => {
     await click('.show-settings')
     if (edits.length || el(auto).checked || el(silent).checked) throw Error('取消后启动偏好被保存')
     await click(silent)
+    if (el('.settings').textContent.includes('启动时隐藏主窗口')) throw Error('静默启动说明仍然显示')
     checkInsets('.settings')
     await click('.settings .primary')
     if (!settings.silentStart || settings.background || edits.length) throw Error('静默启动影响其他开关')
@@ -2055,10 +2113,11 @@ window.checkSettingsEntries = async () => {
     if (reads || /清空搜索历史|允许手动检查更新|模型 API|内容外发|开启 MCP/.test(main.textContent)) {
       throw Error('主设置仍包含旧入口或提前读取了 MCP 授权')
     }
+    if (main.textContent.includes('复核会把回答')) throw Error('复核说明仍然显示')
     const links = [...main.querySelectorAll('.links button')].map(item => item.textContent.replace('›', '').trim())
-    if (links.length !== 4 || links.slice(2).join() !== '模型设置,MCP设置') throw Error('设置入口顺序错误')
+    if (links.join() !== '接口设置,本地模型,格式,MCP设置') throw Error('设置入口顺序错误')
     await click('.open-api')
-    if (el('#privacy-heading').textContent !== '模型设置' || !el('#chat-protocol')) throw Error('模型设置未打开对话模型')
+    if (el('#privacy-heading').textContent !== '接口设置' || !el('#chat-protocol')) throw Error('接口设置未打开对话模型')
     await click('.privacy .actions button')
     await click('.settings .proxy input')
     await click('.open-mcp')
@@ -2535,6 +2594,9 @@ window.checkLocalVectors = async () => {
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
   const config = structuredClone(privacy)
+  const local = missingOcrModels()
+  local.embedding = local.models[2].id
+  local.models[2].state = 'ready'
   const model = 'local:bge-small-zh-v1.5:int8:512'
   config.embeddingId = model
   config.localEmbedding = { name: 'BGE', key: model, ready: true }
@@ -2544,6 +2606,7 @@ window.checkLocalVectors = async () => {
   const calls = []
   core.invoke = async (cmd, args) => {
     if (cmd === 'get_egress') return structuredClone(config)
+    if (cmd === 'local_models') return structuredClone(local)
     if (cmd === 'vector_storage') return stored
     if (cmd === 'clear_vectors') {
       if (args.model !== stored[0].model) throw Error('清理模型错误')

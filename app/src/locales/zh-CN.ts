@@ -97,7 +97,6 @@ export const answerText = {
   followConsent: '追问改写和本轮资料发送',
   scope: '将检索改写后的问题，发送最多 8 段原文及先前核实的引文',
   verify: '回答后复核出处',
-  verifyHint: '复核会把回答和引用段落再发给同一模型，增加输入用量。',
   confirmReview: '回答和复核各发送一次',
   review: '复核出处',
   response: '回答',
@@ -112,8 +111,8 @@ export const answerText = {
   keywords: '关键词检索', combined: '关键词与向量检索', sources: '出处', unsupported: '无依据',
   blocked: (n: number) => '根据外发设置，已排除 ' + n + ' 个段落。',
   source: (n: number | string) => '查看出处 ' + n, open: '打开原文件', back: '返回回答',
-  failed: '无法完成问答，请检查模型设置。', invalid: '模型返回的检索条件无效',
-  fallback: '未能提取条件，已用原问题查找资料。', settings: '模型设置',
+  failed: '无法完成问答，请检查接口设置。', invalid: '模型返回的检索条件无效',
+  fallback: '未能提取条件，已用原问题查找资料。', settings: '接口设置',
   disclaimer: '编号指向本次发送的原文片段。请核对原文后再采用结论。',
 }
 
@@ -121,7 +120,7 @@ export const naturalText = {
   run: '智能找文件', hint: '扩展中英文同义词和拼音首字母。按外发设置向对话模型发送问题和日期，核对缩写时可发送缩写和最多 4 段命中原文。普通搜索在本机完成。',
   checking: '正在核对缩写和拼音首字母', updated: '已补搜项目中的相关名称', unchanged: '未确认全称，已保留原词',
   pending: '转换中…', undo: '撤销转换', applied: '已转换为可编辑的检索条件',
-  fallback: '已按原句进行关键词检索', failed: '无法连接对话模型', settings: '模型设置', dismiss: '收起提示',
+  fallback: '已按原句进行关键词检索', failed: '无法连接对话模型', settings: '接口设置', dismiss: '收起提示',
 }
 
 export const regexHelp = {
@@ -226,9 +225,6 @@ export const searchText = {
   nameGuide: '用 * 匹配任意多个字符，用 ? 匹配一个字符。例如 预算?.xlsx',
   textGuide: '空格表示同时包含，OR 表示任选其一，减号排除关键词。用双引号搜索短语。',
   local: '仅本机',
-  wake: (ms: number) => '唤出 ' + ms + ' ms',
-  wakeHint: '从显示窗口指令到搜索框恢复焦点并绘制',
-  startupHint: '从主程序入口到搜索框首次可输入',
   stale: '结果已更新',
   sortFailed: '排序失败，请重试',
   searchFailed: '搜索失败，请重试',
@@ -237,7 +233,6 @@ export const searchText = {
   elapsed: (ms: number) => `用时 ${ms} 毫秒`,
   matches: (count: number) => `正文 ${count} 次`,
   ready: (count: number) => `可以搜索 ${count} 个文件了`,
-  startup: (ms: number) => `启动 ${ms} ms`,
 }
 
 export const folderText = {
@@ -375,8 +370,6 @@ export const settingsText = {
   autoStart: '开机自启', silentStart: '静默启动',
   loginUnavailable: '无法读取系统登录项。请检查系统设置后重新打开设置。',
   loginApproval: '请在系统设置的登录项中允许兔搜开机自启。',
-  silentMac: '启动时隐藏主窗口。点击菜单栏图标或再次打开兔搜即可显示。',
-  silentWin: '启动时隐藏主窗口。点击托盘图标或再次打开兔搜即可显示。',
   searchSettings: '检索', history: '记录搜索历史', clearHistory: '清空搜索历史', clearConfirm: '清空搜索历史？保存的搜索会保留。', distance: 'NEAR 默认距离',
   language: '界面语言', system: '跟随系统',
   appearance: '外观模式', modes: { system: '跟随系统', light: '浅色', dark: '暗夜' },
@@ -398,7 +391,7 @@ export const settingsText = {
 }
 
 export const privacyText = {
-  title: '模型设置', logs: '外发记录', close: '关闭', settings: '返回设置',
+  title: '接口设置', logs: '外发记录', close: '关闭', settings: '返回设置',
   embedded: 'Office 内嵌图片', followImage: '跟随独立图片', embeddedHint: '在「管理项目」中为文件夹开启「搜索文档内嵌图片中的文字」后生效。',
   image: '独立图片', pdf: 'PDF 解析', vision: '基础地址或完整的视觉接口地址',
   images: { local: '本地识别', baidu: '百度通用文字识别', tencent: '腾讯通用文字识别', deepseek: 'DeepSeek 文字识别', ocrspace: 'OCR.Space 文字识别', http: '通用 HTTP', vision: '视觉大模型' },
@@ -475,7 +468,7 @@ export const modelText = {
   verifying: '正在校验…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
   title: '本地模型',
   groups: { ocr: '文字识别模型', embedding: '向量模型' },
-  usage: { ocr: '选择当前使用的识别模型。', embedding: '选择用于语义检索的本地模型。BGE 适合中文，E5 支持多种语言。' },
+  localLabel: { ocr: '本地识别模型', embedding: '本地向量模型' },
   selectionHint: '当前使用本地向量模型。文件和提问的向量均在本机计算。回答仍使用对话服务。切换模型后请重新启用相应文件夹。',
   none: '不使用本地向量模型',
   states: { missing: '未安装', downloading: '下载中', ready: '可用', incomplete: '不完整', changed: '文件已变化，试运行通过', unreachable: '找不到文件，已暂停' },

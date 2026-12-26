@@ -95,8 +95,6 @@ const prompt = computed(() => {
   if (options.regex) return options.nameOnly ? t.regularName : t.regularContent
   return options.nameOnly ? t.namePrompt : t.contentPrompt
 })
-const startup = ref<number>()
-const wake = ref<number | null>(null)
 const input = ref<HTMLInputElement>()
 const filterDialog = ref<InstanceType<typeof FilterDialog>>()
 const projects = ref<InstanceType<typeof ProjectDialog>>()
@@ -176,7 +174,7 @@ function focusSearch() {
     input.value?.focus()
     input.value?.select()
     requestAnimationFrame(() => requestAnimationFrame(async () => {
-      if (document.activeElement === input.value) wake.value = await backend.wake().catch(() => null)
+      if (document.activeElement === input.value) await backend.wake().catch(() => null)
     }))
   }
 }
@@ -336,7 +334,7 @@ onMounted(() => {
   if (window.__TAURI__) void monitor()
   requestAnimationFrame(() => requestAnimationFrame(async () => {
     if (window.__TAURI__) {
-      startup.value = await backend.ready()
+      await backend.ready()
     }
   }))
 })
@@ -591,8 +589,6 @@ onUnmounted(() => {
       <button v-if="building" class="vector-state" @click="privacy?.show('embedding')">{{ modelText.building(building.done, building.total) }}</button>
       </template>
       <PrivacyDialog ref="privacy" :status="status" :progress="vectorProgress" @editing="answers?.forget()" @warning="notice = $event" />
-      <span v-if="wake != null" class="startup" :title="t.wakeHint">{{ t.wake(wake) }}</span>
-      <span v-else-if="startup != null" class="startup" :title="t.startupHint">{{ t.startup(startup) }}</span>
       <button v-if="!temporary && status?.projectId != null" class="show-evidence" @click="evidenceDialog?.show()">{{ evidenceText.title }}</button>
       <button v-if="!temporary" class="show-settings" :aria-label="settingsText.title" :title="settingsText.title" @click="settings?.show()">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.7 2.1 2 .9 2-.9 2 3.5-1.6 1.6v3.6l1.6 1.6-2 3.5-2-.9-2 .9L14 21h-4l-.7-2.1-2-.9-2 .9-2-3.5 1.6-1.6v-3.6L3.3 8.6l2-3.5 2 .9 2-.9Z"/></svg>

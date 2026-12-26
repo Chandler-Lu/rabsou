@@ -248,7 +248,7 @@ footer button:enabled:hover { color: var(--green); text-decoration: underline; }
 footer svg { width: 17px; }
 .index-progress progress { width: 64px; margin: 0; }
 @media (max-width: 800px) {
-  .index-progress progress, footer:has(.index-progress) .startup { display: none; }
+  .index-progress progress { display: none; }
 }
 .interpret { display: flex; align-items: center; gap: 5px; padding: 5px 9px; background: var(--active); color: var(--green); font-size: 13px; border-radius: 7px; }
 .interpret svg { width: 16px; }

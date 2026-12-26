@@ -147,7 +147,6 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
         <label class="line switch silent-start">{{ t.silentStart }}
           <input type="checkbox" v-model="draft.silentStart" :disabled="saving" />
         </label>
-        <p v-if="draft.silentStart">{{ mac ? t.silentMac : t.silentWin }}</p>
         <label v-if="mac" class="line switch dock">{{ t.hideDock }}<input type="checkbox" v-model="draft.hideDock" /></label>
         <div class="line tray-style" role="group" :aria-label="mac ? t.menuIcon : t.trayIcon">
           <strong>{{ mac ? t.menuIcon : t.trayIcon }}</strong>
@@ -185,21 +184,20 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
       </div>
       <div class="stack divider">
         <label class="line switch verify">{{ answerText.verify }}<input type="checkbox" v-model="draft.answers.verify" /></label>
-        <small>{{ answerText.verifyHint }}</small>
         <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" /></label>
       </div>
       <div class="links divider">
-        <button type="button" class="open-formats" @click="formatDialog?.show()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h4"/></svg>
-          {{ formatsText.title }}<span aria-hidden="true">›</span>
+        <button type="button" class="open-api" @click="emit('privacy', 'chat')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5"/></svg>
+          {{ privacyText.title }}<span aria-hidden="true">›</span>
         </button>
         <button type="button" class="open-models" @click="models?.show()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M8 9V8h8v1m-4 0v7m-2 0h4"/></svg>
           {{ modelText.title }}<span aria-hidden="true">›</span>
         </button>
-        <button type="button" class="open-api" @click="emit('privacy', 'chat')">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5"/></svg>
-          {{ privacyText.title }}<span aria-hidden="true">›</span>
+        <button type="button" class="open-formats" @click="formatDialog?.show()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h4"/></svg>
+          {{ formatsText.title }}<span aria-hidden="true">›</span>
         </button>
         <button type="button" class="open-mcp" :disabled="saving" @click="mcpOpen = true">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8m-5 9v4"/></svg>

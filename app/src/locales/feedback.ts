@@ -154,7 +154,7 @@ const messages: Record<string, Translation> = {
   '发送完成，无法更新记录': ['已傳送，但無法更新記錄。', 'Sent, but the history couldn’t be updated.', '送信済みですが、履歴を更新できませんでした。'],
   '无法访问系统钥匙串或凭据管理器': ['無法存取系統鑰匙圈或認證管理員。', 'Can’t access Keychain or Credential Manager.', 'キーチェーンまたは資格情報マネージャーにアクセスできません。'],
   '无法解析兔搜的钥匙串条目，已保留原内容': ['無法讀取兔搜的鑰匙圈項目，已保留原內容。', 'Couldn’t read the RabSou keychain entry. It was left unchanged.', 'RabSou のキーチェーン項目を読み取れないため、元の内容を保持しました。'],
-  '请在模型设置中保存所选服务的密钥': ['請在模型設定中儲存所選服務的金鑰。', 'Save the service key under Model settings.', 'モデル設定でサービスのキーを保存してください。'],
+  '请在接口设置中保存所选服务的密钥': ['請在介面設定中儲存所選服務的金鑰。', 'Save the service key under API settings.', 'API 設定でサービスのキーを保存してください。'],
   '导入失败，密钥未能还原，请检查系统凭据': ['無法還原金鑰，請檢查系統認證。', 'Couldn’t restore keys. Check system credentials.', 'キーを復元できません。システムの資格情報を確認してください。'],
   '导入失败，部分密钥未能还原，请检查系统凭据': ['部分金鑰未能還原，請檢查系統認證。', 'Some keys couldn’t be restored. Check system credentials.', '一部のキーを復元できません。システムの資格情報を確認してください。'],
   '备份中的服务和密钥不匹配': ['備份中的服務與金鑰不符。', 'Backup keys don’t match the services.', 'バックアップのサービスとキーが一致しません。'],

@@ -39,9 +39,6 @@ async function show() {
   status.value = undefined
   await update(backend.models)
 }
-function select(kind: ModelKind, id: string | null) {
-  return update(() => backend.setModel(kind, id))
-}
 function add(input: CustomModel) {
   return update(() => backend.addModel(input))
 }
@@ -85,20 +82,11 @@ defineExpose({ show, need })
       <template v-else-if="status">
         <fieldset v-for="kind in groups" :key="kind" :disabled="busy" class="stack" :class="kind">
           <legend>{{ t.groups[kind] }}</legend>
-          <p>{{ t.usage[kind] }}</p>
-          <p v-if="kind === 'embedding' && status.embedding" class="caution">{{ t.selectionHint }}</p>
-          <label v-if="kind === 'embedding'" class="none">
-            <input type="radio" name="embedding" :checked="status.embedding === null" @change="select('embedding', null)" />
-            {{ t.none }}
-          </label>
           <section v-for="m in status.models.filter(item => item.kind === kind)" :key="m.id" class="entry">
             <div class="line">
-              <label class="option">
-                <input type="radio" :name="kind" :value="m.id" :checked="status[kind] === m.id"
-                  :disabled="m.state !== 'ready' && m.state !== 'changed' && !(kind === 'ocr' && m.source === 'builtin')"
-                  @change="select(kind, m.id)" />
+              <div class="option">
                 <span>{{ m.name }}<small v-if="kind === 'ocr' && m.source === 'builtin'">{{ m.id === 'medium' ? t.high : t.light }}</small></span>
-              </label>
+              </div>
               <button v-if="m.source === 'builtin' && m.state !== 'ready'" class="link download" :aria-label="t.get + ' · ' + m.name" @click="download(m)">
                 {{ m.state === 'incomplete' ? t.retry : t.get }}
               </button>
@@ -108,7 +96,6 @@ defineExpose({ show, need })
               <small :class="{ caution: m.reason || m.state === 'changed' }">{{ t.states[downloading === m.id ? 'downloading' : m.state] }}</small>
               <small>{{ m.state === 'incomplete' ? t.size(m.received) + ' / ' : '' }}{{ t.size(m.total) }} · {{ t.sources[m.source] }}</small>
               <small v-if="m.source !== 'builtin' && !m.checked">{{ t.unverified }}</small>
-              <button v-if="m.state === 'changed'" class="link" @click="select(kind, m.id)">{{ t.use }}</button>
             </div>
             <small v-if="m.reason" class="caution">{{ feedback(m.reason) }}</small>
             <details v-if="m.assets.length">
@@ -144,12 +131,9 @@ defineExpose({ show, need })
 .models { width: min(570px, calc(100vw - 32px)); }
 legend { font-weight: 600; padding: 0 0 6px; }
 .entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
-.entry:has(:checked) { background: var(--active); }
-.option, .none, .meta { display: flex; align-items: center; gap: 8px; }
 .option, .transfer div, .confirm small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .option small { margin-inline-start: 6px; }
-.meta { flex-wrap: wrap; gap: 0 10px; }
-.meta, details, .entry > small { margin-inline-start: 22px; }
+.meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; }
 details { margin-top: 6px; }
 code { display: block; }
 .add { align-self: start; }

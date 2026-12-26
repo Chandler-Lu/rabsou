@@ -101,7 +101,6 @@ export const answerText = {
   followConsent: '質問の書き換えと今回の資料送信',
   scope: '書き換えた質問で検索し、最大 8 段落と確認済み引用を送信します。',
   verify: '回答後に出典を再確認',
-  verifyHint: '回答と引用箇所を同じモデルに再送するため、入力使用量が増えます。',
   confirmReview: '回答と再確認で各 1 回送信します。',
   review: '出典の再確認',
   response: '回答',
@@ -118,8 +117,8 @@ export const answerText = {
   keywords: 'キーワード検索', combined: 'キーワード検索とベクトル検索', sources: '出典', unsupported: '根拠なし',
   blocked: (n: number) => '外部送信の設定により、' + n + ' 段落を除外しました。',
   source: (n: number | string) => '出典 ' + n + ' を表示', open: '元のファイルを開く', back: '回答に戻る',
-  failed: '回答を生成できませんでした。モデルの設定を確認してください。', invalid: 'モデルが返した検索条件が無効です',
-  fallback: '検索条件を抽出できなかったため、質問文をそのまま使って検索しました。', settings: 'モデル設定',
+  failed: '回答を生成できませんでした。API 設定を確認してください。', invalid: 'モデルが返した検索条件が無効です',
+  fallback: '検索条件を抽出できなかったため、質問文をそのまま使って検索しました。', settings: 'API 設定',
   disclaimer: '番号をクリックすると、今回送信した原文の該当箇所が表示されます。回答を利用する前に原文を確認してください。',
 }
 
@@ -127,7 +126,7 @@ export const naturalText = {
   run: 'スマート検索', hint: '中国語と英語の類義語やピンインの頭文字も検索します。外部送信の設定に従い、質問と日付をチャットモデルに送信します。略語の確認には、略語と検索結果の原文を最大 4 か所送信することがあります。通常の検索はこの端末で行います。',
   checking: '略語とピンインの頭文字を確認しています', updated: 'プロジェクト内の関連する名称も検索しました', unchanged: '正式名称を特定できなかったため、元の検索語を使用しました',
   pending: '変換中…', undo: '変換を取り消す', applied: '検索条件に変換しました。条件は編集できます。',
-  fallback: '元の文でキーワード検索しました。', failed: 'チャットモデルに接続できませんでした', settings: 'モデル設定', dismiss: 'メッセージを閉じる',
+  fallback: '元の文でキーワード検索しました。', failed: 'チャットモデルに接続できませんでした', settings: 'API 設定', dismiss: 'メッセージを閉じる',
 }
 
 export const regexHelp = {
@@ -209,13 +208,11 @@ export const searchText = {
   regexGuide: '入力全体を 1 つの正規表現として扱います。空文字列に一致する式は使えません。',
   nameGuide: '* は任意の長さの文字列、? は任意の 1 文字に一致します（例 予算?.xlsx）。',
   textGuide: 'スペースで AND 検索、OR でいずれかの語を検索します。除外する語には - を付け、フレーズは二重引用符で囲みます。',
-  local: 'この端末のみ', wake: (ms: number) => '再表示 ' + ms + ' ms',
-  wakeHint: 'ウィンドウの表示指示から検索欄にフォーカスが戻り描画されるまでの時間',
-  startupHint: 'アプリの起動から検索欄に入力できるまでの時間',
+  local: 'この端末のみ',
   stale: '検索結果が更新されました', sortFailed: '並べ替えに失敗しました。再試行してください。', searchFailed: '検索に失敗しました。再試行してください。',
   openFailed: '元のファイルを開けません', found: (n: number) => n + ' 件のファイル',
   elapsed: (ms: number) => ms + ' ミリ秒', matches: (n: number) => '本文 ' + n + ' 件',
-  ready: (n: number) => n + ' 件のファイルを検索できます', startup: (ms: number) => '起動 ' + ms + ' ms',
+  ready: (n: number) => n + ' 件のファイルを検索できます',
 }
 
 export const folderText = {
@@ -322,8 +319,6 @@ export const settingsText = {
   autoStart: 'ログイン時に自動起動', silentStart: 'ウィンドウを隠して起動',
   loginUnavailable: 'ログイン項目を読み込めません。システム設定を確認してから設定を開き直してください。',
   loginApproval: 'システム設定のログイン項目で RabSou の自動起動を許可してください。',
-  silentMac: '起動時にウィンドウを隠します。メニューバーのアイコンをクリックするか、RabSou をもう一度開くと表示されます。',
-  silentWin: '起動時にウィンドウを隠します。トレイのアイコンをクリックするか、RabSou をもう一度開くと表示されます。',
   searchSettings: '検索', history: '検索履歴を残す', clearHistory: '検索履歴を消去', clearConfirm: '検索履歴を消去しますか？保存した検索条件は残ります。', distance: 'NEAR の既定の距離',
   language: '表示言語', system: 'システム設定に従う',
   appearance: '外観モード', modes: { system: 'システム', light: 'ライト', dark: 'ダーク' },
@@ -345,7 +340,7 @@ export const settingsText = {
 }
 
 export const privacyText = {
-  title: 'モデル設定', logs: '送信履歴', close: '閉じる', settings: '設定に戻る',
+  title: 'API 設定', logs: '送信履歴', close: '閉じる', settings: '設定に戻る',
   embedded: 'Office 内の画像', followImage: '画像ファイルと同じ', embeddedHint: 'プロジェクト管理でフォルダーごとに文書内の画像の文字検索を有効にしてください。',
   image: '画像ファイル', pdf: 'PDF 解析', vision: 'ベース URL または画像認識 API の完全な URL',
   images: { local: 'この端末で認識', baidu: 'Baidu 汎用文字認識', tencent: 'Tencent 汎用文字認識', deepseek: 'DeepSeek 文字認識', ocrspace: 'OCR.Space 文字認識', http: '汎用 HTTP', vision: '画像認識モデル' },
@@ -423,7 +418,7 @@ export const modelText = {
   verifying: '検証中…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
   title: 'ローカルモデル',
   groups: { ocr: '文字認識モデル', embedding: '埋め込みモデル' },
-  usage: { ocr: '文字認識に使用するモデルを選択します。', embedding: '意味検索に使うモデルを選択します。中国語には BGE、多言語には E5 が適しています。' },
+  localLabel: { ocr: 'ローカル認識モデル', embedding: 'ローカル埋め込みモデル' },
   selectionHint: 'ファイルと質問のベクトルをローカルで計算します。回答にはチャットサービスを使用します。モデル変更後はフォルダーを再度有効にしてください。',
   none: 'ローカルの埋め込みモデルを使用しない',
   states: { missing: '未インストール', downloading: 'ダウンロード中', ready: '使用可能', incomplete: '不完全', changed: 'ファイル変更済み・テスト成功', unreachable: 'ファイルが見つからないため一時停止中' },

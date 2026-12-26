@@ -4,6 +4,7 @@ import { sourceLabel } from './preview'
 import { feedback } from './locales/feedback'
 import { detectProtocol, protocolEndpoint, type Protocol } from './protocol'
 import { useKeyStatus } from './keyStatus'
+import { useModelSelection } from './modelSelection'
 import ModelName from './ModelName.vue'
 import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
@@ -45,6 +46,10 @@ const empty = () => ({ key: '', secret: '', remove: false })
 const emptyKeys = () => ({ image: empty(), embedded: empty(), pdf: empty(), chat: empty(), embedding: empty() })
 const keys = ref(emptyKeys())
 const tab = ref<keyof typeof t.tabs>('ocr')
+const { catalog, error: modelError, options, edits, selection, selected, embedding, embeddingChanged, choose, saveModels }
+  = useModelSelection(opened, tab)
+const localEmbedding = computed(() => embedding.value === undefined ? !!rules.value?.localEmbedding : !!embedding.value)
+const savedEmbedding = ref<Privacy['policy']['embedding']>()
 const tested = ref<ApiKind>()
 const probing = ref(false)
 const result = ref('')
@@ -66,8 +71,6 @@ function pdfNotice(endpoint: string) {
   if (endpoint.startsWith('https://uniparser.dp.tech/')) return pdfNotes.value.uniparser
   return ''
 }
-const enabled = computed(() => rules.value && (hasApi(rules.value.policy) || !!whole.value ||
-  imageRows.value.some(({ spec }) => spec && (preset(spec.image) || (custom(spec) && !!spec.endpoint.trim())))))
 function imageAddress(spec: ImageSpec, slot: ImageSlot) {
   // 旧版允许自定义视觉请求路径，未编辑时保留原地址。
   return spec.image === 'vision' && editVisionAddress.value[slot]
@@ -78,11 +81,15 @@ const draftPolicy = computed(() => {
   const p = rules.value!.policy
   return {
     ...p,
+    // 使用本地模型时保留已存的向量接口，隐藏的编辑内容留在本次草稿中。
+    embedding: localEmbedding.value && savedEmbedding.value ? savedEmbedding.value : p.embedding,
     chat: { ...p.chat, endpoint: protocolEndpoint(p.chat.endpoint, chatProtocol.value) },
     endpoint: imageAddress(p, 'image'),
     embedded: p.embedded ? { ...p.embedded, endpoint: imageAddress(p.embedded, 'embedded') } : null,
   }
 })
+const enabled = computed(() => rules.value && (hasApi(draftPolicy.value) || !!whole.value ||
+  imageRows.value.some(({ spec }) => spec && (preset(spec.image) || (custom(spec) && !!spec.endpoint.trim())))))
 const { states, stored } = useKeyStatus(slot => {
   // 状态跟随本次打开的设置和接口地址，不随标签或外发记录页面切换。
   if (!opened.value || !rules.value) return ''
@@ -160,6 +167,7 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
     tab.value = initial
     result.value = ''
     savedRules.value = signature(data)
+    savedEmbedding.value = { ...data.policy.embedding }
     rules.value = data
     chatProtocol.value = detectProtocol(data.policy.chat.endpoint) ?? 'chat'
     for (const slot of imageSlots) {
@@ -232,7 +240,7 @@ function changeApi(kind: 'chat' | 'embedding', address: boolean) {
 }
 
 async function credentials(draft: Privacy) {
-  const apis = ['chat', 'embedding'] as const
+  const apis = localEmbedding.value ? ['chat'] as const : ['chat', 'embedding'] as const
   const ocr = [...imageSlots, 'pdf'] as const
   for (const kind of apis) {
     const spec = draft.policy[kind]
@@ -275,7 +283,12 @@ async function save(test?: ApiKind) {
   draft.policy.trusted = trusted.value.split('\n').map(line => line.trim()).filter(Boolean)
   try {
     await credentials(draft)
-    const saved = await backend.savePrivacy({ ...draft, roots: folders.value.map(row => row.rule) })
+    let saved = await backend.savePrivacy({ ...draft, roots: folders.value.map(row => row.rule) })
+    const refreshModel = test && embeddingChanged.value
+    await saveModels()
+    if (refreshModel) saved = await backend.privacy()
+    savedEmbedding.value = { ...saved.policy.embedding }
+    if (localEmbedding.value) keys.value.embedding = empty()
     summary(saved)
     savedRules.value = signature(saved)
     trusted.value = saved.policy.trusted.join('\n')
@@ -338,6 +351,27 @@ defineExpose({ show, refresh })
             <input v-model="tab" type="radio" name="api-tab" :value="code" :disabled="busy" />{{ text }}
           </label>
         </div>
+        <fieldset v-if="tab !== 'chat'" class="local-choice stack" :class="tab" :disabled="busy">
+          <p v-if="modelError" class="caution">{{ feedback(modelError) }}</p>
+          <p v-else-if="!catalog">{{ modelText.loading }}</p>
+          <template v-else>
+            <label class="line">{{ modelText.localLabel[tab] }}
+              <select :id="'local-' + tab" :value="selection ?? ''" @change="choose(tab, ($event.target as HTMLSelectElement).value || null)">
+                <option v-if="tab === 'embedding'" value="">{{ modelText.none }}</option>
+                <option v-for="m in options" :key="m.id" :value="m.id"
+                  :disabled="m.state !== 'ready' && m.state !== 'changed' && !(m.kind === 'ocr' && m.source === 'builtin')">
+                  {{ m.name }}<template v-if="m.kind === 'ocr' && m.source === 'builtin'"> · {{ m.id === 'medium' ? modelText.high : modelText.light }}</template>
+                  <template v-if="m.state !== 'ready'"> · {{ modelText.states[m.state] }}</template>
+                </option>
+              </select>
+            </label>
+            <div v-if="selected && selected.source !== 'builtin'" class="line">
+              <small>{{ modelText.sources[selected.source] }} · {{ modelText.unverified }}</small>
+              <button v-if="selected.state === 'changed' && edits[tab] === undefined" class="link confirm-model"
+                @click="choose(tab, selected.id)">{{ modelText.use }}</button>
+            </div>
+          </template>
+        </fieldset>
         <fieldset v-if="tab === 'ocr'" :disabled="busy" class="providers stack">
           <section v-for="{ slot, spec, kind } in imageRows" :key="slot" class="stack" :class="{ divider: slot === 'embedded' }">
             <label class="line">{{ t[slot] }}
@@ -417,10 +451,7 @@ defineExpose({ show, refresh })
             </div>
           </template>
         </fieldset>
-        <div v-else-if="tab === 'embedding' && rules.localEmbedding" class="stack">
-          <strong>{{ rules.localEmbedding.name }}</strong>
-          <p>{{ modelText.selectionHint }}</p>
-        </div>
+        <p v-else-if="tab === 'embedding' && localEmbedding">{{ modelText.selectionHint }}</p>
         <fieldset v-else :key="tab" :disabled="busy" class="api-fields stack">
           <p>{{ tab === 'chat' ? t.chatHint : t.embeddingHint }}</p>
           <label v-if="tab === 'chat'" class="line">{{ t.protocol }}
@@ -444,7 +475,7 @@ defineExpose({ show, refresh })
             <label class="remove"><input type="checkbox" v-model="keys[tab].remove" />{{ t.remove }}</label>
           </div>
         </fieldset>
-        <div v-if="tab === 'chat' || (tab === 'embedding' && !rules.localEmbedding)" class="stack">
+        <div v-if="tab === 'chat' || (tab === 'embedding' && !localEmbedding)" class="stack">
           <div class="line">
             <button class="probe link" :disabled="busy" @click="save(tab)">{{ probing ? t.probing : t.probe }}</button>
             <small v-if="result" class="connected" role="status">{{ result }}</small>
@@ -470,7 +501,7 @@ defineExpose({ show, refresh })
             </select>
           </label>
         </section>
-        <VectorSettings v-if="tab === 'embedding'" :local="rules.localEmbedding" :folders="folders" :progress="progress"
+        <VectorSettings v-if="tab === 'embedding' && !embeddingChanged" :local="rules.localEmbedding" :folders="folders" :progress="progress"
           :policy="rules.policy" :model="rules.embeddingId" :disabled="busy || unsaved" @warning="message = $event"
           @changed="(id, grant) => { const rule = rules?.roots.find(r => r.id === id); if (rule) rule.vectors = grant }" />
         <details class="divider" :open="!!rules.policy.trusted.length">
@@ -512,9 +543,9 @@ defineExpose({ show, refresh })
 .local.automatic, .caution { color: var(--warning); }
 .local.automatic i { background: currentColor; }
 .scroll button { color: var(--green); }
-.providers { --field-width: min(70%, calc(100% - 110px)); }
+.providers, .local-choice.ocr { --field-width: min(70%, calc(100% - 110px)); }
 .providers .line, .api-fields .line { white-space: nowrap; }
-:is(.providers, .api-fields) label.line > :is(input, select) { width: var(--field-width); text-overflow: ellipsis; }
+:is(.providers, .api-fields, .local-choice) label.line > :is(input, select) { width: var(--field-width); text-overflow: ellipsis; }
 .key-note { display: flex; flex-wrap: wrap; gap: var(--row-gap); align-items: flex-start; }
 .key-note p { flex: 1 1 220px; }
 .remove { flex: none; }

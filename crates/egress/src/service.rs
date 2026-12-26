@@ -185,7 +185,7 @@ impl Policy {
 
 const VAULT: &str = "无法访问系统钥匙串或凭据管理器";
 const SERVICE: &str = "io.github.chandler-lu.rabsou";
-pub(super) const MISSING: &str = "请在模型设置中保存所选服务的密钥";
+pub(super) const MISSING: &str = "请在接口设置中保存所选服务的密钥";
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

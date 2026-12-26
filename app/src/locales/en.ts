@@ -104,7 +104,6 @@ export const answerText = {
   followConsent: 'Rewrite and send materials for this turn',
   scope: 'The rewritten question will be used to search. Up to 8 passages and earlier verified quotes will be sent.',
   verify: 'Verify citations after answering',
-  verifyHint: 'Verification sends the answer and cited passages to the same model again, increasing input usage.',
   confirmReview: 'Two requests will be sent, one for the answer and one for verification.',
   review: 'Verify citations',
   response: 'Answer',
@@ -121,8 +120,8 @@ export const answerText = {
   keywords: 'Keyword search', combined: 'Keyword and vector search', sources: 'Sources', unsupported: 'Unsupported',
   blocked: (n: number) => 'Your sharing rules excluded ' + count(n, 'passage') + '.',
   source: (n: number | string) => 'View source ' + n, open: 'Open original', back: 'Back to answer',
-  failed: 'Couldn’t generate an answer. Check your model settings.', invalid: 'The model returned invalid search criteria',
-  fallback: 'Couldn’t extract search criteria. Searched for your original question instead.', settings: 'Model settings',
+  failed: 'Couldn’t generate an answer. Check your API settings.', invalid: 'The model returned invalid search criteria',
+  fallback: 'Couldn’t extract search criteria. Searched for your original question instead.', settings: 'API settings',
   disclaimer: 'Each number links to an excerpt sent for this answer. Check the original text before relying on the answer.',
 }
 
@@ -130,7 +129,7 @@ export const naturalText = {
   run: 'Smart search', hint: 'Find synonyms in English and Chinese and expand pinyin initials. Depending on your sharing rules, the chat model receives your query and the date. To check an abbreviation, it may also receive the abbreviation and up to 4 matching excerpts. Regular searches run locally.',
   checking: 'Checking abbreviations and pinyin initials', updated: 'Also searched for related names in this project', unchanged: 'Couldn’t verify the full name. Kept your original term.',
   pending: 'Interpreting…', undo: 'Undo', applied: 'Search criteria ready to edit',
-  fallback: 'Ran a keyword search with your original query.', failed: 'Couldn’t connect to the chat model', settings: 'Model settings', dismiss: 'Dismiss',
+  fallback: 'Ran a keyword search with your original query.', failed: 'Couldn’t connect to the chat model', settings: 'API settings', dismiss: 'Dismiss',
 }
 
 export const regexHelp = {
@@ -212,13 +211,11 @@ export const searchText = {
   regexGuide: 'The entire query is one regular expression. It must not match an empty string.',
   nameGuide: 'Use * for any number of characters and ? for a single character. Try budget?.xlsx.',
   textGuide: 'Use spaces to require all terms, OR for alternatives, a minus sign to exclude a term, and double quotes for phrases.',
-  local: 'Local only', wake: (ms: number) => 'Show window ' + ms + ' ms',
-  wakeHint: 'Time from requesting the window to displaying the focused search box',
-  startupHint: 'Time from launching the app until the search box accepts input',
+  local: 'Local only',
   stale: 'Results have changed', sortFailed: 'Couldn’t sort results. Try again.', searchFailed: 'Search failed. Try again.',
   openFailed: 'Couldn’t open the original file', found: (n: number) => count(n, 'file') + ' found',
   elapsed: (ms: number) => ms + ' ms', matches: (n: number) => count(n, 'match', 'matches'),
-  ready: (n: number) => count(n, 'file') + ' ready to search', startup: (ms: number) => 'Startup ' + ms + ' ms',
+  ready: (n: number) => count(n, 'file') + ' ready to search',
 }
 
 export const folderText = {
@@ -325,8 +322,6 @@ export const settingsText = {
   autoStart: 'Launch at login', silentStart: 'Start silently',
   loginUnavailable: 'Couldn’t read login items. Check system settings and reopen Settings.',
   loginApproval: 'Allow RabSou under Login Items in System Settings.',
-  silentMac: 'Start with the window hidden. Click the menu bar icon or open RabSou again to show it.',
-  silentWin: 'Start with the window hidden. Click the system tray icon or open RabSou again to show it.',
   searchSettings: 'Search', history: 'Keep search history', clearHistory: 'Clear search history', clearConfirm: 'Clear search history? Saved searches will be kept.', distance: 'Default NEAR distance',
   language: 'Language', system: 'Use system language',
   appearance: 'Appearance', modes: { system: 'System', light: 'Light', dark: 'Dark' },
@@ -348,7 +343,7 @@ export const settingsText = {
 }
 
 export const privacyText = {
-  title: 'Model settings', logs: 'Sharing history', close: 'Close', settings: 'Back to settings',
+  title: 'API settings', logs: 'Sharing history', close: 'Close', settings: 'Back to settings',
   embedded: 'Office images', followImage: 'Use image file settings', embeddedHint: 'Enable text search in embedded Office images for each folder under Manage projects.',
   image: 'Image files', pdf: 'PDF processing', vision: 'Base URL or full vision endpoint URL',
   images: { local: 'On-device OCR', baidu: 'Baidu General OCR', tencent: 'Tencent General OCR', deepseek: 'DeepSeek OCR', ocrspace: 'OCR.Space', http: 'Custom HTTP', vision: 'Vision model' },
@@ -426,7 +421,7 @@ export const modelText = {
   verifying: 'Verifying…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
   title: 'Local models',
   groups: { ocr: 'Text recognition models', embedding: 'Embedding models' },
-  usage: { ocr: 'Choose a model for text recognition.', embedding: 'Choose a local model for semantic search. BGE is for Chinese, E5 for multiple languages.' },
+  localLabel: { ocr: 'Local OCR model', embedding: 'Local embedding model' },
   selectionHint: 'Files and questions are embedded locally. Answers still use your chat service. Re-enable folders after switching models.',
   none: 'No local embedding model',
   states: { missing: 'Not installed', downloading: 'Downloading', ready: 'Ready', incomplete: 'Incomplete', changed: 'Files changed, test passed', unreachable: 'File missing, paused' },
