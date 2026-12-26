@@ -288,6 +288,7 @@ export const backend = {
   evidenceUpdate: (generation: number, id: number, note?: string, order?: number[]) =>
     core().invoke<void>('evidence_update', { generation, id, note, order }),
   evidenceDelete: (generation: number, id: number) => core().invoke<void>('evidence_delete', { generation, id }),
+  evidenceClear: (generation: number, ids: number[]) => core().invoke<boolean>('evidence_clear', { generation, ids }),
   evidenceExport: (generation: number, output: EvidenceOutput) => core().invoke<boolean>('evidence_export', { generation, output }),
   closeConversation: (conversation: number) => core().invoke<void>('close_conversation', { conversation }),
   stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),

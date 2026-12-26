@@ -2909,6 +2909,7 @@ window.checkEvidence = async () => {
   const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
   const items = [1, 2].map(id => ({ id, fileId: 1, name: '草稿', relPath: '目录/草稿', created: 1, quote: '摘录' + id, location: '第 1 页', stale: id === 2 }))
   const saved = [], outputs = []
+  const clears = []
   core.invoke = async (cmd, args) => {
     if (cmd === 'evidence_add') { saved.push(args); return }
     if (cmd === 'evidence_list') return structuredClone(items)
@@ -2920,6 +2921,12 @@ window.checkEvidence = async () => {
     }
     if (cmd === 'evidence_export') { outputs.push(args.output); return true }
     if (cmd === 'evidence_delete') { items.splice(items.findIndex(e => e.id === args.id), 1); return }
+    if (cmd === 'evidence_clear') {
+      clears.push(args)
+      if (args.ids.join() !== items.map(row => row.id).join()) return false
+      items.length = 0
+      return true
+    }
     return original(cmd, args)
   }
   try {
@@ -2943,6 +2950,7 @@ window.checkEvidence = async () => {
     if (el('.evidence mark')?.textContent !== '摘录1') throw Error('回到原文失败')
     await click('.evidence .heading button')
     await click('.evidence .edit')
+    if (!el('.evidence .clear-all').disabled) throw Error('编辑备注时仍可清空')
     el('.evidence textarea').value = '备注示例'
     el('.evidence textarea').dispatchEvent(new Event('input'))
     await click('.evidence .save')
@@ -2955,7 +2963,28 @@ window.checkEvidence = async () => {
     await click('.evidence .remove')
     await click('.evidence .remove')
     if (items.length !== 1) throw Error('删除失败')
-    return { origins: saved.map(v => v.origin), formats: outputs.map(v => v.format), remaining: items.length }
+    await click('.evidence .heading button')
+    items.push({ ...items[0], id: 3, fileId: 2, name: '草稿二', stale: true })
+    await click('.show-evidence')
+    await click('.evidence .clear-all')
+    const confirmation = el('.evidence-clear')
+    if (!confirmation.open || !confirmation.textContent.includes('研发项目') || !confirmation.textContent.includes('2 条摘录')
+        || !confirmation.textContent.includes('原文件') || document.activeElement !== el('.evidence-clear [autofocus]')) throw Error('清空确认范围或焦点错误')
+    await click('.evidence-clear [autofocus]')
+    if (confirmation.open || clears.length || items.length !== 2) throw Error('取消清空失败')
+    await click('.evidence .clear-all')
+    items.push({ ...items[0], id: 4, quote: '新摘录' })
+    await click('.evidence-clear .primary')
+    if (clears[0]?.ids.join() !== '1,3' || !el('.evidence [role=status]')?.textContent.includes('已更新')
+        || document.querySelectorAll('.evidence article').length !== 3) throw Error('清单变化未保留摘录')
+    await click('.evidence .clear-all')
+    await click('.evidence-clear .primary')
+    if (clears.length !== 2 || clears[1].generation !== saved[0].generation || clears[1].ids.join() !== '1,3,4'
+        || items.length || el('.evidence .actions') || !el('.evidence').textContent.includes('暂无摘录')) throw Error('删除全部失败')
+    await click('.evidence .heading button')
+    await click('.show-evidence')
+    if (el('.evidence .clear-all') || el('.evidence article')) throw Error('清空后重新打开失败')
+    return { origins: saved.map(v => v.origin), formats: outputs.map(v => v.format), cancelled: true, refreshed: true, cleared: clears[1].ids.length, remaining: items.length }
   } finally {
     el('.evidence .heading button')?.click()
     core.invoke = original

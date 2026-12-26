@@ -2,13 +2,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { backend, type Evidence } from './backend'
-import { evidenceText as t, answerText } from './messages'
+import { evidenceText as t, answerText, folderText } from './messages'
 import { feedback } from './locales/feedback'
 import { sourceLabel } from './preview'
 import { evidenceOutput, grouped, timestamp } from './evidence'
 
-const props = defineProps<{ generation: number }>()
+const props = defineProps<{ generation: number, projectName: string }>()
 const dialog = ref<HTMLDialogElement>()
+const confirmation = ref<HTMLDialogElement>()
 const rows = ref<Evidence[]>([])
 const groups = computed(() => grouped(rows.value))
 const paths = ref(false)
@@ -22,8 +23,7 @@ const context = ref<string[]>([])
 let dragging: Evidence | undefined
 let version = 0
 
-function close() {
-  dialog.value?.close()
+function reset() {
   rows.value = []
   selected.value = undefined
   context.value = []
@@ -31,6 +31,11 @@ function close() {
   note.value = notice.value = ''
   paths.value = false
   dragging = undefined
+}
+function close() {
+  confirmation.value?.close()
+  dialog.value?.close()
+  reset()
 }
 watch(() => props.generation, close)
 async function perform(action: () => Promise<void>) {
@@ -67,6 +72,24 @@ function remove(row: Evidence) {
     await backend.evidenceDelete(version, row.id)
     removing.value = 0
     await reload()
+  })
+}
+function requestClear() {
+  if (busy.value || editing.value || !rows.value.length) return
+  removing.value = 0
+  notice.value = ''
+  confirmation.value?.showModal()
+}
+function clearAll() {
+  if (!confirmation.value?.open) return
+  confirmation.value.close()
+  void perform(async () => {
+    const cleared = await backend.evidenceClear(version, rows.value.map(row => row.id))
+    if (cleared) reset()
+    else {
+      await reload()
+      notice.value = t.changed
+    }
   })
 }
 function move(from: Evidence | undefined, to: Evidence) {
@@ -147,9 +170,21 @@ defineExpose({ show })
     </div>
     <p v-if="notice" role="status">{{ notice }}</p>
     <div v-if="!selected && rows.length" class="actions">
+      <button class="clear-all" :disabled="busy || !!editing" @click="requestClear">{{ t.clear }}</button>
       <label><input v-model="paths" type="checkbox" /> {{ t.paths }}</label>
       <button class="markdown" :disabled="busy || !!editing" @click="download(false)">Markdown</button>
       <button class="primary docx" :disabled="busy || !!editing" @click="download(true)">DOCX</button>
+    </div>
+  </dialog>
+  <dialog ref="confirmation" class="sheet evidence-clear" aria-labelledby="clear-title" aria-describedby="clear-description">
+    <div class="heading"><h2 id="clear-title">{{ t.clearTitle }}</h2></div>
+    <div id="clear-description" class="scroll stack">
+      <strong>{{ t.clearScope(projectName, rows.length) }}</strong>
+      <p>{{ t.clearHint }}</p>
+    </div>
+    <div class="actions">
+      <button autofocus @click="confirmation?.close()">{{ folderText.cancel }}</button>
+      <button class="primary" :disabled="busy" @click="clearAll">{{ t.clear }}</button>
     </div>
   </dialog>
 </template>
@@ -162,5 +197,10 @@ article { background: var(--mist); padding: 12px; border-radius: 9px; }
 .quote { border-inline-start: 3px solid var(--green); border-radius: 0; padding: 3px 10px; overflow-wrap: anywhere; }
 .handle { cursor: grab; }
 textarea { flex: 1; min-width: 0; }
-.actions label { margin-inline-end: auto; }
+.evidence .actions .clear-all { color: var(--warning); padding-inline: 8px; margin-inline: -8px auto; }
+.evidence .actions .clear-all:enabled:hover { background: var(--warning-bg); color: var(--warning); }
+.actions label { margin-inline-end: 6px; }
+.evidence-clear { overflow-wrap: anywhere; }
+.evidence-clear .primary { background: var(--warning); color: var(--paper); }
+.evidence-clear .primary:enabled:hover { background: color-mix(in srgb, var(--warning) 82%, var(--ink)); }
 </style>

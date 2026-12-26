@@ -858,6 +858,7 @@ fn main() -> std::process::ExitCode {
             evidence::evidence_list,
             evidence::evidence_update,
             evidence::evidence_delete,
+            evidence::evidence_clear,
             evidence::evidence_export,
             evidence::evidence_context,
             answers::summary::document_outline,

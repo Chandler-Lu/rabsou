@@ -601,6 +601,6 @@ onUnmounted(() => {
     @settings="privacy?.show('chat')" />
   <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc="menuFile = 0"
     @click="answers?.showFiles([menuFile]); menuFile = 0">{{ answerText.summarize }}</button>
-  <EvidenceDialog v-if="!temporary && status" ref="evidenceDialog" :generation="status.generation" />
+  <EvidenceDialog v-if="!temporary && status && active" ref="evidenceDialog" :generation="status.generation" :project-name="active.name" />
   <SettingsDialog ref="settings" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

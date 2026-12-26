@@ -118,6 +118,52 @@ impl User {
         );
         Ok(())
     }
+
+    /// 只清空用户确认的项目清单。确认期间增删或调整过顺序时保留全部摘录。
+    pub fn clear_evidence(&mut self, project: i64, expected: &[i64]) -> Result<bool> {
+        let tx = self.0.transaction()?;
+        let ids = tx
+            .prepare("SELECT id FROM evidence WHERE project_id=?1 ORDER BY ord,id")?
+            .query_map([project], |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<i64>>>()?;
+        if ids.is_empty() || ids != expected {
+            return Ok(false);
+        }
+        ensure!(tx.execute("DELETE FROM evidence WHERE project_id=?1", [project])? == ids.len());
+        tx.commit()?;
+        Ok(true)
+    }
+}
+
+#[test]
+fn clear_only_confirmed_project_entries() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut db = User::open(dir.path())?;
+    let entry = |file_id| Entry {
+        file_id,
+        quote: "原文".into(),
+        end: "原文".len(),
+        origin: "preview".into(),
+        ..Default::default()
+    };
+    db.add_evidence(1, &[entry(10), entry(11)])?;
+    db.add_evidence(2, &[entry(10)])?;
+    db.update_evidence(1, 1, Some("备注"), Some(&[2, 1]))?;
+    assert!(!db.clear_evidence(2, &[2, 1])?);
+    assert!(!db.clear_evidence(1, &[2, 3])?);
+    assert!(!db.clear_evidence(1, &[1, 2])?);
+    db.add_evidence(1, &[entry(12)])?;
+    assert!(!db.clear_evidence(1, &[2, 1])?);
+    assert_eq!(db.evidence(1)?[1].note.as_deref(), Some("备注"));
+    assert!(db.clear_evidence(1, &[2, 1, 4])?);
+    drop(db);
+    let mut db = User::open(dir.path())?;
+    assert!(db.evidence(1)?.is_empty());
+    assert!(!db.clear_evidence(1, &[])?);
+    assert_eq!(db.evidence(2)?[0].id, 3);
+    db.add_evidence(1, &[entry(10)])?;
+    assert_eq!(db.evidence(1)?.len(), 1);
+    Ok(())
 }
 
 #[test]

@@ -240,6 +240,18 @@ pub fn evidence_delete(app: AppHandle, generation: u64, id: i64) -> Result<()> {
         .map_err(|_| FAILED)
 }
 
+#[tauri::command]
+pub async fn evidence_clear(app: AppHandle, generation: u64, ids: Vec<i64>) -> Result<bool> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_, project) = session(&app, generation)?;
+        history::db(&app)?
+            .clear_evidence(project, &ids)
+            .map_err(|_| FAILED)
+    })
+    .await
+    .map_err(|_| FAILED)?
+}
+
 #[test]
 fn preview_offsets_and_changed_sources() {
     let doc = CanonicalText::from_lines("😀原文");
