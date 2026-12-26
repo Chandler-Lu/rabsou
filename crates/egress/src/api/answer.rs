@@ -477,4 +477,6 @@ fn answer_with(
 }
 
 #[cfg(test)]
+mod regression;
+#[cfg(test)]
 mod tests;

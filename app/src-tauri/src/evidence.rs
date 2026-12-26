@@ -147,6 +147,17 @@ fn list(app: &AppHandle, generation: u64) -> Result<Vec<Entry>> {
     let (s, project) = session(app, generation)?;
     let db = history::db(app)?;
     let reader = Reader::open(&data_dir(app)?).map_err(|_| FAILED)?;
+    let entries = refresh(&s, project, &db, &reader)?;
+    session(app, generation)?;
+    Ok(entries)
+}
+
+fn refresh(
+    s: &rabsou::Session,
+    project: i64,
+    db: &store::user::User,
+    reader: &Reader,
+) -> Result<Vec<Entry>> {
     let mut entries = db.evidence(project).map_err(|_| FAILED)?;
     for e in &mut entries {
         e.stale = true;
@@ -172,7 +183,6 @@ fn list(app: &AppHandle, generation: u64) -> Result<Vec<Entry>> {
         }
         e.stale = false;
     }
-    session(app, generation)?;
     Ok(entries)
 }
 
@@ -247,4 +257,88 @@ fn preview_offsets_and_changed_sources() {
     assert_eq!(e.location, "第 2 行");
     assert!(!relocate(&mut e, &CanonicalText::from_lines("删除")));
     assert_eq!(e.quote, "原文");
+}
+
+#[test]
+#[ignore = "需先构建 rabsou-cli"]
+fn reopen_after_edit_and_removal() {
+    use std::{fs, process::Command};
+    let cli = std::env::current_exe()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join(format!("rabsou-cli{}", std::env::consts::EXE_SUFFIX));
+    let tmp = tempfile::tempdir().unwrap();
+    let docs = tmp.path().join("docs");
+    let data = tmp.path().join("db");
+    fs::create_dir(&docs).unwrap();
+    let file = docs.join("sample.txt");
+    fs::write(&file, "原文").unwrap();
+    let run = || {
+        let mut c = Command::new(&cli);
+        c.arg("--data").arg(&data);
+        c
+    };
+    assert!(
+        run()
+            .args(["root", "add"])
+            .arg(&docs)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let open = || {
+        assert!(run().arg("index").output().unwrap().status.success());
+        rabsou::Session::open(&data, 1, 0).unwrap()
+    };
+    let s = open();
+    let project = s.status.project_id.unwrap();
+    let source = Reader::open(&data)
+        .unwrap()
+        .file_sources()
+        .unwrap()
+        .into_values()
+        .next()
+        .unwrap();
+    let mut db = store::user::User::open(&data).unwrap();
+    db.add_evidence(
+        project,
+        &[Entry {
+            file_id: source.file,
+            text_id: source.text,
+            seq: source.seq,
+            start: 0,
+            end: 6,
+            quote: "原文".into(),
+            location: "第 1 行".into(),
+            origin: "preview".into(),
+            name: "sample.txt".into(),
+            ..Default::default()
+        }],
+    )
+    .unwrap();
+    drop(db);
+    drop(s);
+    let inspect = || {
+        let s = open();
+        let db = store::user::User::open(&data).unwrap();
+        let reader = Reader::open(&data).unwrap();
+        refresh(&s, project, &db, &reader).unwrap().pop().unwrap()
+    };
+    fs::write(&file, "添加前言\n原文").unwrap();
+    let moved = inspect();
+    assert!(!moved.stale);
+    assert_eq!(moved.location, "第 2 行");
+    assert_eq!(moved.start, "添加前言\n".len());
+    fs::write(&file, "其他内容").unwrap();
+    assert!(inspect().stale);
+    fs::write(&file, "原文已恢复").unwrap();
+    assert!(!inspect().stale);
+    fs::remove_file(file).unwrap();
+    let deleted = inspect();
+    assert!(deleted.stale);
+    assert_eq!(deleted.quote, "原文");
 }

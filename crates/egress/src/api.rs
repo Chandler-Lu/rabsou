@@ -157,7 +157,16 @@ trait Transport {
 }
 
 struct Network;
-impl Transport for Network {}
+impl Transport for Network {
+    // 单元测试只使用无密钥的回环模拟服务。生产构建沿用系统凭据。
+    #[cfg(test)]
+    fn key(&self, _: Kind, url: &Url, _: &Policy) -> Result<String> {
+        if url.host_str() != Some("127.0.0.1") {
+            return Err(FAILED);
+        }
+        Ok(String::new())
+    }
+}
 
 fn response_status(status: u16) -> Result<()> {
     match status {

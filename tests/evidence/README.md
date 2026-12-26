@@ -120,3 +120,32 @@ python3 tests/evidence/check.py "$E" "$PUBLIC"
 ```
 
 第二条命令在临时目录生成合成 Word 文档，检查分批保存、全文定位、路径限制、原文变化、完整集合并和错误输出。
+
+## v0.7 功能回归
+
+以下命令在项目根目录运行。模型和 PDFium 动态库沿用上文的放置方式。测试中的服务只在随机端口监听本机回环地址，输入为临时生成的合成文本。测试中核对请求体、引文和记录时，只输出统计及测试状态。
+
+```sh
+cargo build -p rabsou-cli -p rabsou --bins
+cargo test -p egress --lib evidence_loopback_regression -- --ignored --nocapture
+cargo test -p egress --lib both_loopback_sockets_close_and_old_tokens_expire -- --ignored
+cargo test -p rabsou-cli --test mcp -- --ignored
+cargo test -p rabsou --bin rabsou reopen_after_edit_and_removal -- --ignored
+cargo test -p egress --lib off_never_enters_prompt
+```
+
+- 五轮对话共 20 组。核实被重新选中的段落、只带旧引文的段落、请求次数、编号和轮次。关闭复核的一轮请求体以 v0.6 对应测试输入为基准，分别比对 Chat Completions 和 Responses 两种协议的字节摘要。
+- 10 份长文各含 5 万至 20 万字，按相邻文件循环对比 10 组。模拟服务逐窗检查字数和块号，检查归并与对比请求中是否夹带原文。首批返回后取消另一个任务，统计后续请求数。
+- 20 份合成材料各抽取 6 项。覆盖有效金额、日期、文本、错误引文和缺少字段。全部请求数与外发记录数一致才通过。真实回答及抽取值的准确率仍需另行人工评分。
+- 证据包使用临时目录和实际索引进程。修改文档使引文移动、移除引文、恢复引文，再删除文件。每次重建检索会话，检查原文位置、状态与保留的摘录。
+
+## 两线程向量测速
+
+在各平台构建同一份程序，分别使用同一批文档。将公开 Markdown 放在一个平面目录，将模型放在另一个目录下的 `bge` 和 `e5` 子目录。示例仅输出计数和时间，正式测速要求输出的来源块至少为 10000。来源不足时程序会循环取样，该结果仅供调试。两个模型先测 512 字元；估算十万块超过一小时才会用更短的长度重试。
+
+```sh
+cargo build --locked -p indexer --example embedding_speed
+target/debug/examples/embedding_speed target/bench/markdown target/bench/models 10000
+```
+
+在 Windows 上用 `target\debug\examples\embedding_speed.exe` 和同目录的 `onnxruntime.dll`。两台机器分别记录处理器、输入上限、来源块数、处理块数、每秒块数和十万块估算时间。评分、测时和人工抽查各保留独立记录。

@@ -42,6 +42,15 @@ impl Transport for Fake {
         let content: Value = serde_json::from_str(user["content"].as_str().unwrap()).unwrap();
         let docs = content["materials"].as_array().unwrap();
         let expansion = content["question"] == "dsth";
+        // v0.6（06d0ac0）同一合成样本的一轮问答请求体。分别锁定两种协议的全量字节。
+        if !expansion && body["model"] == "合成" {
+            let expected = if responses {
+                "ff150fd69906d43a465f82555b7ddbba03cea9eca9d4571528e5d5dc8d156918"
+            } else {
+                "4c427701173ca748adc688c7d155b39398d8c74f8e825093cbcca57ee67433a2"
+            };
+            assert_eq!(blake3::hash(raw.as_bytes()).to_hex().as_str(), expected);
+        }
         let instructions = if responses {
             &body["instructions"]
         } else {
