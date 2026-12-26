@@ -20,6 +20,8 @@ pub struct Sentence {
     pub ids: Vec<String>,
     pub verdict: Verdict,
     pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<&'static str>,
     #[serde(skip)]
     pub bytes: Range<usize>,
 }
@@ -73,13 +75,22 @@ fn boundaries(text: &str) -> Vec<Range<usize>> {
 }
 
 pub fn sentences(text: &str, question: &str, sources: &[Reference]) -> Vec<Sentence> {
+    check_ranges(text, question, sources, boundaries(text))
+}
+
+pub(super) fn check_ranges(
+    text: &str,
+    question: &str,
+    sources: &[Reference],
+    ranges: Vec<Range<usize>>,
+) -> Vec<Sentence> {
     let question = numbers::keys(question);
     let facts = sources
         .iter()
         .map(|r| (r.id.as_str(), numbers::keys(&r.body)))
         .collect::<HashMap<_, _>>();
     let mut offset = 0;
-    boundaries(text)
+    ranges
         .into_iter()
         .map(|bytes| {
             let line = &text[bytes.clone()];
@@ -118,6 +129,7 @@ pub fn sentences(text: &str, question: &str, sources: &[Reference]) -> Vec<Sente
                 ids,
                 verdict,
                 reason,
+                group: None,
             }
         })
         .collect()

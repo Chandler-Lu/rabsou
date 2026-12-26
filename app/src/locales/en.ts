@@ -47,6 +47,7 @@ export const tableText = {
   task: 'Extract table',
 }
 export const answerText = {
+  compare: 'Compare files', same: 'In common', different: 'Differences', unique: 'Only in one file',
   summarize: 'Summarize this file',
   range: 'Select range',
   rangeHint: 'Select up to 200,000 characters',
@@ -94,7 +95,7 @@ export const answerText = {
   answering: 'Checking sources and writing an answer…', cancel: 'Stop', retry: 'Ask again', close: 'Close',
   keywords: 'Keyword search', combined: 'Keyword and vector search', sources: 'Sources', unsupported: 'Unsupported',
   blocked: (n: number) => 'Your sharing rules excluded ' + count(n, 'passage') + '.',
-  source: (n: number) => 'View source ' + n, open: 'Open original', back: 'Back to answer',
+  source: (n: number | string) => 'View source ' + n, open: 'Open original', back: 'Back to answer',
   failed: 'Couldn’t generate an answer. Check your model settings.', invalid: 'The model returned invalid search criteria',
   fallback: 'Couldn’t extract search criteria. Searched for your original question instead.', settings: 'Model settings',
   disclaimer: 'Each number links to an excerpt sent for this answer. Check the original text before relying on the answer.',

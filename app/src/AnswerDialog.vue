@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
-import AnswerCopy from "./AnswerCopy.vue"
+import AnswerCopy from './AnswerCopy.vue'
+import { comparisonHeading } from './answerCopy'
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { backend, type Answer, type NaturalPlan, type Reference, type Outline, type Status } from './backend'
@@ -26,6 +27,8 @@ const pendingText = ref('')
 const replacing = ref(false)
 const visible = computed(() => replacing.value && current.value ? turns.value.slice(0, -1) : turns.value)
 const documents = ref<(Outline & { fileId: number, start: number, stop: number })[]>([])
+const comparing = computed(() => documents.value.length === 2)
+const documentAction = computed(() => comparing.value ? t.compare : t.summarize)
 const choosing = ref(false)
 const documentMode = ref(false)
 const totals = computed(() => documents.value.map(doc => doc.sections.slice(doc.start, doc.stop + 1).reduce((n, section) => n + section.chars, 0)))
@@ -66,7 +69,7 @@ async function summarize() {
   choosing.value = false
   message.value = ''
   phase.value = t.progress
-  pendingText.value = t.summarize
+  pendingText.value = documentAction.value
   try {
     const files = documents.value.map(doc => ({ fileId: doc.fileId, first: doc.sections[doc.start].first, end: doc.sections[doc.stop].end }))
     const answer = await backend.summarize({ id, generation, queryId, question: pendingText.value, files }, event => {
@@ -207,7 +210,7 @@ defineExpose({ show, showFiles, forget })
 <template>
   <dialog ref="dialog" class="sheet answers" aria-labelledby="answer-title" @cancel.prevent="reference ? jump() : forget()">
     <div class="heading">
-      <h2 id="answer-title">{{ reference ? t.source(Number(reference.id)) : t.run }}</h2>
+      <h2 id="answer-title">{{ reference ? t.source(reference.id) : t.run }}</h2>
       <button @click="forget">{{ phase ? t.cancel : t.close }}</button>
     </div>
     <div ref="panel" class="scroll" tabindex="-1">
@@ -231,20 +234,21 @@ defineExpose({ show, showFiles, forget })
             </div>
             <small>{{ totals[index] }} {{ t.chars }}</small>
           </div>
-          <button class="primary summarize" :disabled="totals.some(n => !n || n > 200000)" @click="summarize">{{ t.startSummary }}</button>
+          <button class="primary summarize" :disabled="totals.some(n => !n || n > 200000)" @click="summarize">{{ comparing ? t.compare : t.startSummary }}</button>
         </div>
         <article v-for="(answer, index) in visible" :key="index" class="turn">
           <div class="stack">
             <strong class="question">{{ answer.question }}</strong>
-            <small v-if="!index && documentMode">{{ documents.map(d => d.name).join(' · ') }}</small>
+            <small v-if="!index && documentMode">{{ documents.map((d, i) => (comparing ? (i ? 'B · ' : 'A · ') : '') + d.name).join(' · ') }}</small>
             <small v-else-if="!index && queryId != null">{{ t.results }}</small>
             <small v-else>{{ answer.semantic ? t.combined : t.keywords }} · {{ answer.standalone ?? plan?.text }}</small>
           </div>
           <p v-if="!index && warning" class="caution">{{ warning }}</p>
           <div class="reply">
             <span v-for="(sentence, i) in rows(answer)" :key="i">
+              <strong v-if="comparisonHeading(answer.sentences, i)" class="group">{{ comparisonHeading(answer.sentences, i) }}</strong>
               <template v-for="(part, j) in sentence.parts" :key="j">
-                <button v-if="typeof part === 'number'" class="citation" :aria-label="t.source(Number(answer.sources[part - 1].id))" @click="jump(answer.sources[part - 1])">[{{ answer.sources[part - 1]?.id }}]</button>
+                <button v-if="typeof part === 'number'" class="citation" :aria-label="t.source(answer.sources[part - 1].id)" @click="jump(answer.sources[part - 1])">[{{ answer.sources[part - 1]?.id }}]</button>
                 <template v-else>{{ part }}</template>
               </template>
               <small v-if="sentence.missing" class="caution missing">{{ sentence.reason ? feedback(sentence.reason) : t.unsupported }}</small>
@@ -281,7 +285,7 @@ defineExpose({ show, showFiles, forget })
     </div>
     <div v-else-if="message" class="actions">
       <button @click="emit('settings')">{{ t.settings }}</button>
-      <button v-if="!documentMode || documents.length" class="primary" @click="run(pendingText, replacing || (documentMode && turns.length === 1 && pendingText === t.summarize))">{{ t.retry }}</button>
+      <button v-if="!documentMode || documents.length" class="primary" @click="run(pendingText, replacing || (documentMode && turns.length === 1 && pendingText === documentAction))">{{ t.retry }}</button>
     </div>
     <template v-if="!reference && turns.length">
       <p v-if="turns.length >= 10">{{ t.limit }}</p>
@@ -296,6 +300,7 @@ defineExpose({ show, showFiles, forget })
 <style scoped>
 .answers { width: min(650px, calc(100vw - 32px)); overflow-wrap: anywhere; }
 .range select { width: 43%; }
+.group { display: block; margin-top: 10px; color: var(--green); }
 .question { font-size: 16px; }
 .reply, .excerpt { white-space: pre-wrap; line-height: 1.9; }
 .excerpt { color: var(--muted); }

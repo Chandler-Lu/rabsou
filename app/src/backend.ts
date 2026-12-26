@@ -171,7 +171,7 @@ export type Template = { id: number, name: string, fields: Field[] }
 export type Cell = { value: string, id: string, quote: string } | { value: null, reason: string }
 export type TableRow = { fileId: number, name: string, relative: string, cells: Record<string, Cell>, sources: Reference[], error: string | null }
 export type Verdict = 'supported' | 'partial' | 'unsupported'
-export type CheckedSentence = { start: number, end: number, ids: string[], verdict: Verdict, reason: string | null }
+export type CheckedSentence = { group?: 'same' | 'different' | 'only_a' | 'only_b', start: number, end: number, ids: string[], verdict: Verdict, reason: string | null }
 export type Reference = { id: string, quotes: string[], repeat: boolean, fileId: number, name: string, location: string, body: string, before: string, after: string }
 export type Answer = { conversation: number, turn: number, question: string, standalone: string | null, verified: 'done' | 'skipped' | 'failed', sentences: CheckedSentence[], text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
 export type AnswerRequest = {
@@ -275,7 +275,7 @@ export const backend = {
   summarize(req: DocumentRequest, receive: (progress: DocumentProgress) => void) {
     const onProgress = new (core().Channel)<DocumentProgress>()
     onProgress.onmessage = receive
-    return core().invoke<Answer>('summarize_file', { req, onProgress })
+    return core().invoke<Answer>(req.files.length === 2 ? 'compare_files' : 'summarize_file', { req, onProgress })
   },
   templates: () => core().invoke<Template[]>('templates_list'),
   saveTemplate: (name: string, fields: Field[]) => core().invoke<number>('templates_save', { name, fields }),

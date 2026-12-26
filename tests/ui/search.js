@@ -2804,3 +2804,48 @@ window.checkFileSummary = async () => {
     return { cancelled, runs, follow }
   } finally { el('.answers .heading button')?.click(); core.invoke = original }
 }
+
+window.checkCompare = async () => {
+  const core = window.__TAURI__.core, original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'search') {
+      args.onEvent.onmessage({ event: 'batch', data: { hits: rows.slice(0, 2), verified: 2 } })
+      args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1, 2], scores: [2, 1], elapsedMs: 1 } })
+      return
+    }
+    if (cmd === 'document_outline') return { name: '示例' + args.fileId, chars: 10, sections: [{ label: '第 1 页', first: 0, end: 1, chars: 10 }] }
+    if (cmd === 'compare_files') {
+      if (args.req.files.map(f => f.fileId).join() !== '2,1') throw Error('文件顺序错误')
+      const sources = ['A3', 'B7'].map((id, i) => ({ id, fileId: 2 - i, name: '示例', body: '原文' + id, location: '第 1 页', quotes: [] }))
+      let text = ''
+      const sentences = ['same', 'different', 'only_a', 'only_b'].map((group, i) => {
+        const start = text.length, ids = [['A3', 'B7'], ['B7'], ['A3'], ['B7']][i]
+        text += '说法' + ids.map(id => '[' + id + ']').join('') + '\n'
+        return { group, start, end: text.length, ids, verdict: i === 1 ? 'unsupported' : 'supported' }
+      })
+      return { conversation: args.req.id, question: args.req.question, text, sources, sentences }
+    }
+    return original(cmd, args)
+  }
+  try {
+    el('.searchbox input').value = '对比样本'
+    el('.searchbox input').dispatchEvent(new Event('input'))
+    await pause(300)
+    await click('.summary .pick')
+    await click('.result[data-index="1"]')
+    if (el('.summary .compare')) throw Error('应选两份文件')
+    await click('.result[data-index="0"]')
+    await click('.summary .compare')
+    const labels = Array.from(document.querySelectorAll('.answers .group'), e => e.textContent)
+    if (labels.length !== 4 || document.querySelectorAll('.answers .missing').length !== 1) throw Error('对比分组错误')
+    await click('.answers .citation')
+    if (el('.answers mark')?.textContent !== '原文A3' || !el('#answer-title').textContent.includes('A3')) throw Error('出处定位错误')
+    return labels
+  } finally {
+    el('.answers .heading button')?.click()
+    if (el('.summary .pick')?.getAttribute('aria-pressed') === 'true') el('.summary .pick').click()
+    core.invoke = original
+  }
+}

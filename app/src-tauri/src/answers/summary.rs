@@ -146,6 +146,24 @@ pub async fn summarize_file(
     req: Request,
     on_progress: Channel<api::Progress>,
 ) -> Result<Response> {
+    run(app, req, on_progress, 1).await
+}
+
+#[tauri::command]
+pub async fn compare_files(
+    app: AppHandle,
+    req: Request,
+    on_progress: Channel<api::Progress>,
+) -> Result<Response> {
+    run(app, req, on_progress, 2).await
+}
+
+async fn run(
+    app: AppHandle,
+    req: Request,
+    on_progress: Channel<api::Progress>,
+    count: usize,
+) -> Result<Response> {
     tauri::async_runtime::spawn_blocking(move || {
         let dir = data_dir(&app)?;
         let desktop = app.state::<Desktop>();
@@ -159,22 +177,25 @@ pub async fn summarize_file(
         };
         if !valid()
             || req.generation != session.status.generation
-            || req.files.len() != 1
+            || req.files.len() != count
             || req.question.chars().count() > 2000
         {
             return Err(STALE);
         }
-        let info = session
-            .documents(&dir, req.query_id, &[req.files[0].file_id])?
-            .pop()
-            .ok_or(STALE)?;
-        let plan = select(&dir, &info, &req.files[0])?;
-        let scope = plan.items.clone();
+        let ids = req.files.iter().map(|s| s.file_id).collect::<Vec<_>>();
+        let info = session.documents(&dir, req.query_id, &ids)?;
+        let plan = select(&dir, &info[0], &req.files[0])?;
+        let mut scope = plan.items.clone();
         let prompts = app.state::<Confirmations>();
         let verify = crate::background::get_settings(app.state()).answers.verify;
-        let answer = plan.summarize(&dir, &prompts, verify, valid, |p| {
-            on_progress.send(p).map_err(|_| STALE)
-        })?;
+        let emit = |p| on_progress.send(p).map_err(|_| STALE);
+        let answer = if count == 2 {
+            let second = select(&dir, &info[1], &req.files[1])?;
+            scope.extend_from_slice(&second.items);
+            plan.compare(second, &dir, &prompts, verify, valid, emit)?
+        } else {
+            plan.summarize(&dir, &prompts, verify, valid, emit)?
+        };
         if !valid() {
             return Err(STALE);
         }

@@ -295,7 +295,10 @@ fn answer_with(
         // 仅使用本次回答内的顺序号，不包含库内编号、文件名或路径。
         let next = documents.len() + 1;
         let document = *documents.entry(item.source.file).or_insert(next);
-        let id = reference.id.parse::<usize>().map_err(|_| STALE)?;
+        let id = reference
+            .id
+            .parse::<usize>()
+            .map_or_else(|_| json!(reference.id), |n| json!(n));
         if i < full {
             materials.push(json!({"id":id,"document":document,"text":body}));
         } else {

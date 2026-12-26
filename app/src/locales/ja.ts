@@ -44,6 +44,7 @@ export const tableText = {
   task: '表の抽出',
 }
 export const answerText = {
+  compare: '2 件を比較', same: '共通点', different: '相違点', unique: '片方のみ',
   summarize: 'このファイルを要約',
   range: '範囲を指定',
   rangeHint: '選択範囲は最大 20 万文字です',
@@ -91,7 +92,7 @@ export const answerText = {
   answering: '資料を確認して回答を生成しています…', cancel: '停止', retry: 'もう一度質問', close: '閉じる',
   keywords: 'キーワード検索', combined: 'キーワード検索とベクトル検索', sources: '出典', unsupported: '根拠なし',
   blocked: (n: number) => '外部送信の設定により、' + n + ' 段落を除外しました。',
-  source: (n: number) => '出典 ' + n + ' を表示', open: '元のファイルを開く', back: '回答に戻る',
+  source: (n: number | string) => '出典 ' + n + ' を表示', open: '元のファイルを開く', back: '回答に戻る',
   failed: '回答を生成できませんでした。モデルの設定を確認してください。', invalid: 'モデルが返した検索条件が無効です',
   fallback: '検索条件を抽出できなかったため、質問文をそのまま使って検索しました。', settings: 'モデル設定',
   disclaimer: '番号をクリックすると、今回送信した原文の該当箇所が表示されます。回答を利用する前に原文を確認してください。',

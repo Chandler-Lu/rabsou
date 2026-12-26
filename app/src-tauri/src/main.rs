@@ -863,6 +863,7 @@ fn main() -> std::process::ExitCode {
             tables::export_table,
             answers::summary::document_outline,
             answers::summary::summarize_file,
+            answers::summary::compare_files,
             answers::ask,
             answers::stop_answer,
             answers::close_conversation,

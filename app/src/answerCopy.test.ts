@@ -42,3 +42,13 @@ test('未引用时省去空出处列表', () => {
   const data = fixture()
   expect(formatAnswer({ ...data, sentences: [data.sentences.at(-1)!] }, 'plain')).not.toContain('出处')
 })
+
+test('对比复制保留组名、文件前缀和核对提示', () => {
+  const source = fixture().sources[0]
+  const result = formatAnswer({
+    question: '对比', text: '结果[A3]', sources: [{ ...source, id: 'A3' }],
+    sentences: [{ group: 'same', start: 0, end: 6, ids: ['A3'], verdict: 'unsupported', reason: null }]
+  }, 'plain')
+  expect(result).toContain('相同\n结果[A3]（未找到依据）')
+  expect(result).toContain('出处\n[A3]')
+})

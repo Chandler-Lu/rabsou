@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 总结的中间结果只含要点与原块号，最终数值及引文仍回到原文核实。
 use super::*;
+mod compare;
 use serde_json::Value;
 use std::ops::Range;
 

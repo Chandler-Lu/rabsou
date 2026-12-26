@@ -446,6 +446,7 @@ onUnmounted(() => {
         <button class="tool narrow" :disabled="pending || approximating || within.length >= 4" @click="refine">{{ u.within }}</button>
         <template v-if="!temporary && issued">
           <button class="tool pick" :disabled="pending || approximating" :aria-pressed="picking" @click="picking = !picking; picked = []">{{ picking ? table.cancel : table.select }}</button>
+          <button v-if="picking && picked.length === 2" class="tool compare" @click="answers?.showFiles([...picked])">{{ answerText.compare }}</button>
           <button v-if="picking" class="tool extract" :disabled="!picked.length" @click="tableDialog?.show(issued, status!.generation, picked)">{{ table.title }} · {{ picked.length }}/50</button>
         </template>
         <button class="tool export" :disabled="pending || approximating" @click="output">{{ u.export }}</button>

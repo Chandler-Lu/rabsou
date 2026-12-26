@@ -40,6 +40,7 @@ export const tableText = {
   task: '表格抽取',
 }
 export const answerText = {
+  compare: '对比这两份', same: '相同', different: '不同', unique: '仅一方有',
   summarize: '总结此文件',
   range: '选择范围',
   rangeHint: '所选原文最多 20 万字',
@@ -85,7 +86,7 @@ export const answerText = {
   answering: '正在核对资料并生成回答…', cancel: '停止', retry: '重新提问', close: '关闭',
   keywords: '关键词检索', combined: '关键词与向量检索', sources: '出处', unsupported: '无依据',
   blocked: (n: number) => '根据外发设置，已排除 ' + n + ' 个段落。',
-  source: (n: number) => '查看出处 ' + n, open: '打开原文件', back: '返回回答',
+  source: (n: number | string) => '查看出处 ' + n, open: '打开原文件', back: '返回回答',
   failed: '无法完成问答，请检查模型设置。', invalid: '模型返回的检索条件无效',
   fallback: '未能提取条件，已用原问题查找资料。', settings: '模型设置',
   disclaimer: '编号指向本次发送的原文片段。请核对原文后再采用结论。',
