@@ -314,6 +314,57 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
     }
     assert_eq!(confirmed.load(std::sync::atomic::Ordering::Relaxed), 4);
     assert_eq!(started.get(), 4);
+    let mut first = reviewed;
+    first.sources[0].quotes = vec!["0段".into()];
+    let mut turns = vec![("第一组".into(), first)];
+    for turn in 2..=10 {
+        let follow = Followup::prepare_with(
+            p,
+            &prompts,
+            &turns,
+            "那第二组呢",
+            true,
+            (&NextTurn, &|| true),
+        )
+        .unwrap();
+        let next = answer_with(
+            p,
+            &prompts,
+            AnswerTask::Follow(&follow),
+            &items[11..19],
+            || true,
+            |_| Ok(()),
+            Output {
+                transport: &NextTurn,
+                review: Some(&|| Ok(())),
+            },
+        )
+        .unwrap();
+        assert_eq!(next.verified, Verification::Done);
+        assert_eq!(next.sources[0].id, "2");
+        assert!(next.sources[0].repeat);
+        assert_eq!(next.sources[7].repeat, turn > 2);
+        assert_eq!(next.sources[8].body, "第0段");
+        let logs = db::list(p, None).unwrap();
+        assert_eq!(logs[0].task.as_deref(), Some("verify"));
+        assert_eq!(logs[1].task.as_deref(), Some("answer"));
+        assert_eq!(logs[2].task.as_deref(), Some("rewrite"));
+        for log in &logs[..3] {
+            assert!(log.ok && log.files.iter().all(|file| file.turn == Some(turn)))
+        }
+        let files = &logs[1].files;
+        assert_eq!(
+            files[8].kind.as_deref(),
+            Some(if turn > 2 { "repeat" } else { "new" })
+        );
+        assert_eq!(files[9].kind.as_deref(), Some("quote"));
+        assert_eq!(files[9].chars, 2);
+        turns.push(("那第二组呢".into(), next));
+    }
+    assert_eq!(confirmed.load(std::sync::atomic::Ordering::Relaxed), 13);
+    assert!(
+        Followup::prepare_with(p, &prompts, &turns, "下一组", true, (&NextTurn, &|| true)).is_err()
+    );
     let weak = Arc::downgrade(&prompts);
     prompts.subscribe(move |n| n.closed || weak.upgrade().unwrap().answer(n.request_id, false));
     assert!(expand(true).is_err());
@@ -321,6 +372,63 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
     let mut cfg = load(p).unwrap();
     cfg.policy.global = Mode::Off;
     save(p, cfg).unwrap();
+    assert!(
+        Followup::prepare_with(
+            p,
+            &prompts,
+            &turns[..1],
+            "下一组",
+            true,
+            (&NextTurn, &|| true)
+        )
+        .is_err()
+    );
     assert!(expand(true).unwrap().sources.is_empty());
     assert_eq!(transport.0.get(), 5);
+}
+
+struct NextTurn;
+impl Transport for NextTurn {
+    fn key(&self, _: Kind, _: &Url, _: &Policy) -> Result<String> {
+        Ok(String::new())
+    }
+    fn execute(&self, _: Client, request: Request) -> Result<(u16, Box<dyn Read>)> {
+        let body: Value =
+            serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        let raw = body["messages"][1]["content"].as_str().unwrap();
+        let sent: Value = serde_json::from_str(raw).unwrap();
+        assert!(!raw.contains("第0段"));
+        assert!(!raw.contains("不得外发"));
+        let response = if body["messages"][0]["content"] == review::SYSTEM {
+            assert_eq!(sent["materials"].as_array().unwrap().len(), 2);
+            assert!(
+                sent["materials"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["id"] == "1" && r["text"] == "0段")
+            );
+            r#"{"checks":[{"s":1,"verdict":"supported","quotes":[{"id":1,"text":"0段"}]}]}"#
+        } else if sent["materials"].is_null() {
+            assert!(sent.get("cited").is_none());
+            assert!(!raw.contains("0段"));
+            assert!(
+                sent["history"]
+                    .as_array()
+                    .is_some_and(|v| (1..=2).contains(&v.len()))
+            );
+            "第二组 指标"
+        } else {
+            assert_eq!(sent["question"], "第二组 指标");
+            assert_eq!(sent["materials"][0]["id"], 2);
+            assert_eq!(sent["materials"][7]["id"], 9);
+            assert_eq!(
+                sent["cited"],
+                json!([{"id":1,"document":1,"quotes":["0段"]}])
+            );
+            "回答[1][9]。"
+        };
+        let reply = json!({"choices":[{"message":{"content":response},"finish_reason":"stop"}]});
+        Ok((200, Box::new(Cursor::new(reply.to_string()))))
+    }
 }

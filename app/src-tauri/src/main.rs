@@ -855,6 +855,7 @@ fn main() -> std::process::ExitCode {
             privacy::expand_term,
             answers::ask,
             answers::stop_answer,
+            answers::close_conversation,
             privacy::set_embedding,
             privacy::clear_vectors,
             privacy::vector_storage,

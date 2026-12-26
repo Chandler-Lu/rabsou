@@ -4,6 +4,18 @@ function pages(values: number[]) {
 }
 
 export const answerText = {
+  follow: '追加の質問…',
+  send: '送信',
+  limit: '新しい会話を開始してください',
+  context: '前の回答をもとに質問を書き換えています…',
+  rewrite: '質問の書き換え',
+  new: '新しい段落',
+  quote: '確認済み引用',
+  repeat: '再送',
+  turn: 'ターン',
+  history: '直近の会話',
+  followConsent: '質問の書き換えと今回の資料送信',
+  scope: '書き換えた質問で検索し、最大 8 段落と確認済み引用を送信します。',
   verify: '回答後に出典を再確認',
   verifyHint: '回答と引用箇所を同じモデルに再送するため、入力使用量が増えます。',
   confirmReview: '回答と再確認で各 1 回送信します。',

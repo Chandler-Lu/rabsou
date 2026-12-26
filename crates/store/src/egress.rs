@@ -112,6 +112,10 @@ pub fn save_with_projects(
 pub struct FileCount {
     /// 仅保留文件夹编号和文件编号，不落盘真实路径。
     pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<usize>,
     pub chars: i64,
     pub pages: u32,
 }

@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { backend, type Answer, type NaturalPlan, type Status } from './backend'
+import { backend, type Answer, type NaturalPlan, type Reference, type Status } from './backend'
 import { applyPlan, checkedRows, quoteParts, citations, localDay, questionPlan } from './answers'
 import { compileFilters, type Filters } from './filters'
 import { sourceLabel } from './preview'
@@ -12,133 +12,128 @@ const props = defineProps<{ status: Status, queryId?: number, pending: boolean, 
 const emit = defineEmits<{ settings: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const panel = ref<HTMLElement>()
-const question = ref('')
-const keywords = ref('')
+const input = ref<HTMLInputElement>()
+const draft = ref('')
 const phase = ref('')
 const message = ref('')
 const warning = ref('')
 const streamed = ref('')
-const answer = shallowRef<Answer>()
-const reused = ref(false)
-const fromResults = ref(false)
-const selected = ref(0)
-const reference = computed(() => answer.value?.sources[selected.value - 1])
+const turns = shallowRef<Answer[]>([])
+const reference = shallowRef<Reference>()
+const current = ref(0)
+const pendingText = ref('')
+const replacing = ref(false)
+const visible = computed(() => replacing.value && current.value ? turns.value.slice(0, -1) : turns.value)
 const preview = computed(() => citations(streamed.value, 0))
-const rows = computed(() => {
-  if (!answer.value) return []
-  const { text } = answer.value
-  if (/^没有找到依据[。.]?$/.test(text.trim())) return [{ parts: [t.noEvidence], missing: false, reason: null, partial: false }]
-  return checkedRows(answer.value)
-})
+function rows(answer: Answer) {
+  if (/^没有找到依据[。.]?$/.test(answer.text.trim())) return [{ parts: [t.noEvidence], missing: false, reason: null, partial: false }]
+  return checkedRows(answer)
+}
 let next = Date.now() * 1000
-let current = 0
 let generation = 0
 let initial: Filters
 let waiting = false
-// 仅在当前检索和配置未变化时保留一份带出处的完整回答，不写入磁盘。
-let last: { question: string, day: string, queryId: number, plan: NaturalPlan, answer: Answer } | undefined
-function forget() { last = undefined }
-watch(() => [props.queryId, props.status.generation, props.status.projectId], forget)
+let queryId: number | undefined
+let plan: NaturalPlan | undefined
+let conversation: number | undefined
+let lastScroll = 0
 
-async function jump(number: number) {
-  selected.value = number
+async function jump(source?: Reference) {
+  if (source) lastScroll = panel.value?.scrollTop ?? 0
+  reference.value = source
   message.value = ''
   await nextTick()
-  panel.value?.scrollTo(0, 0)
+  panel.value?.scrollTo(0, source ? 0 : lastScroll)
   panel.value?.focus()
 }
 
-function stop() {
+function forget() {
   waiting = false
-  if (current) void backend.stopAnswer(current).catch(() => {})
-  current = 0
-  phase.value = ''
-  streamed.value = ''
-}
-
-function close() {
-  stop()
+  if (current.value) void backend.stopAnswer(current.value).catch(() => {})
+  if (conversation) void backend.closeConversation(conversation).catch(() => {})
+  conversation = queryId = plan = undefined
+  current.value = 0
+  phase.value = message.value = warning.value = streamed.value = draft.value = pendingText.value = ''
+  reference.value = undefined
+  turns.value = []
   dialog.value?.close()
-  answer.value = undefined
-  question.value = ''
-  keywords.value = ''
 }
-onUnmounted(stop)
-watch(() => props.status.projectId, close)
+onUnmounted(forget)
+watch(() => [props.status.projectId, props.status.generation], forget)
+watch(() => props.queryId, value => {
+  if (queryId != null && value !== queryId) forget()
+})
 
-async function run(fresh = false) {
-  if (current) return
-  selected.value = 0
-  reused.value = fromResults.value = false
-  message.value = warning.value = streamed.value = keywords.value = ''
-  answer.value = undefined
-  if (props.pending) {
+async function scrollEnd() {
+  await nextTick()
+  panel.value?.scrollTo(0, panel.value.scrollHeight)
+}
+
+async function run(text: string, regenerate = false) {
+  text = text.trim()
+  if (!text || current.value || (!regenerate && turns.value.length >= 10)) return
+  pendingText.value = text
+  replacing.value = regenerate
+  message.value = streamed.value = ''
+  if (!turns.value.length && props.pending) {
     phase.value = t.searching
     waiting = true
     return
   }
-  const text = question.value
-  const queryId = props.queryId
-  const today = localDay()
-  fromResults.value = queryId != null && props.matched
-  const previous = last && last.question === text && last.queryId === queryId && last.day === today ? last : undefined
-  if (previous && !fresh) {
-    phase.value = ''
-    reused.value = true
-    keywords.value = previous.plan.text
-    answer.value = previous.answer
-    return
+  const id = current.value = ++next
+  const first = !turns.value.length
+  if (first) {
+    generation = props.status.generation
+    queryId = props.matched ? props.queryId : undefined
   }
-  const id = current = ++next
   try {
-    let plan: NaturalPlan
-    if (fromResults.value) {
-      plan = { text, nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null }
-    } else if (previous) {
-      plan = previous.plan
-    } else {
-      phase.value = t.rewriting
-      const result = await questionPlan(text, today)
-      if (id !== current) return
-      if (result.fallback) warning.value = t.fallback
-      plan = result.plan
+    if (!plan) {
+      if (queryId != null) plan = { text, nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null }
+      else {
+        phase.value = t.rewriting
+        const result = await questionPlan(text, localDay())
+        if (id !== current.value) return
+        if (result.fallback) warning.value = t.fallback
+        plan = result.plan
+      }
     }
-    if (id !== current) return
-    keywords.value = plan.text
     phase.value = t.searching
+    void scrollEnd()
     const filter = compileFilters(applyPlan(initial, plan))
     if (typeof filter === 'string') throw filter
-    generation = props.status.generation
-    const value = await backend.ask({ id, generation, queryId: fromResults.value ? queryId : undefined,
+    const value = await backend.ask({ id, generation, queryId, conversation, regenerate,
       question: text, text: plan.text, nameOnly: plan.nameOnly, filter }, event => {
-      if (id !== current) return
+      if (id !== current.value) return
       if (event.event === 'delta') streamed.value += event.data
-      else phase.value = event.event === 'verifying' ? t.verifying : event.event === 'embedding' ? t.embedding : t.answering
+      else phase.value = event.event === 'rewriting' ? t.context : event.event === 'verifying' ? t.verifying : event.event === 'embedding' ? t.embedding : t.answering
     })
-    if (id !== current) return
-    answer.value = value
-    if (queryId != null && props.queryId === queryId && generation === props.status.generation
-      && !warning.value && !value.warning && rows.value.some(s => s.parts.some(p => typeof p === 'number'))
-      && value.verified !== 'failed' && !rows.value.some(s => s.missing || s.partial)) {
-      last = { question: text, day: today, queryId, plan, answer: value }
-    } else forget()
+    if (id !== current.value) {
+      if (value.conversation) void backend.closeConversation(value.conversation).catch(() => {})
+      return
+    }
+    conversation = value.conversation
+    turns.value = [...(regenerate ? turns.value.slice(0, -1) : turns.value), { ...value, question: text }]
+    if (!regenerate) draft.value = ''
   } catch (e) {
-    if (id === current) message.value = typeof e === 'string' ? e : t.failed
+    if (id === current.value) message.value = typeof e === 'string' ? e : t.failed
   } finally {
-    if (id === current) { current = 0; phase.value = ''; streamed.value = '' }
+    if (id === current.value) {
+      current.value = 0
+      phase.value = streamed.value = ''
+      await scrollEnd()
+      input.value?.focus()
+    }
   }
 }
-
 watch(() => props.pending, pending => {
-  if (!pending && waiting) { waiting = false; void run() }
+  if (!pending && waiting) { waiting = false; void run(pendingText.value) }
 })
 
 function show(value: string, filters: Filters) {
   if (!value.trim() || dialog.value?.open) return
-  question.value = value.trim()
   initial = { ...filters, roots: [...filters.roots] }
   dialog.value?.showModal()
-  void run()
+  void run(value)
 }
 async function openFile() {
   try { if (await backend.open(reference.value!.fileId, generation)) message.value = previewText.copyOpened }
@@ -148,10 +143,10 @@ defineExpose({ show, forget })
 </script>
 
 <template>
-  <dialog ref="dialog" class="sheet answers" aria-labelledby="answer-title" @cancel.prevent="reference ? jump(0) : close()">
+  <dialog ref="dialog" class="sheet answers" aria-labelledby="answer-title" @cancel.prevent="reference ? jump() : forget()">
     <div class="heading">
-      <h2 id="answer-title">{{ reference ? t.source(selected) : t.run }}</h2>
-      <button @click="close">{{ phase ? t.cancel : t.close }}</button>
+      <h2 id="answer-title">{{ reference ? t.source(Number(reference.id)) : t.run }}</h2>
+      <button @click="forget">{{ phase ? t.cancel : t.close }}</button>
     </div>
     <div ref="panel" class="scroll" tabindex="-1">
       <template v-if="reference">
@@ -162,19 +157,17 @@ defineExpose({ show, forget })
         <div class="excerpt">{{ reference.before }}<template v-for="(part, i) in quoteParts(reference)" :key="i"><mark v-if="part.mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ reference.after }}</div>
       </template>
       <template v-else>
-        <div class="stack">
-          <strong class="question">{{ question }}</strong>
-          <small v-if="fromResults">{{ t.results }}</small>
-          <small v-else-if="keywords">{{ answer?.semantic ? t.combined : t.keywords }} · {{ keywords }}</small>
-          <small v-if="reused" class="reused">{{ t.reused }}</small>
-        </div>
-        <p v-if="phase" role="status">{{ phase }}</p>
-        <div v-if="streamed" class="reply"><span v-for="(line, i) in preview" :key="i">{{ line.parts.join('') }}</span></div>
-        <template v-if="answer">
+        <article v-for="(answer, index) in visible" :key="index" class="turn">
+          <div class="stack">
+            <strong class="question">{{ answer.question }}</strong>
+            <small v-if="!index && queryId != null">{{ t.results }}</small>
+            <small v-else>{{ answer.semantic ? t.combined : t.keywords }} · {{ answer.standalone ?? plan?.text }}</small>
+          </div>
+          <p v-if="!index && warning" class="caution">{{ warning }}</p>
           <div class="reply">
-            <span v-for="(sentence, i) in rows" :key="i">
+            <span v-for="(sentence, i) in rows(answer)" :key="i">
               <template v-for="(part, j) in sentence.parts" :key="j">
-                <button v-if="typeof part === 'number'" class="citation" :aria-label="t.source(part)" @click="jump(part)">[{{ answer.sources[part - 1]?.id }}]</button>
+                <button v-if="typeof part === 'number'" class="citation" :aria-label="t.source(Number(answer.sources[part - 1].id))" @click="jump(answer.sources[part - 1])">[{{ answer.sources[part - 1]?.id }}]</button>
                 <template v-else>{{ part }}</template>
               </template>
               <small v-if="sentence.missing" class="caution missing">{{ sentence.reason ? feedback(sentence.reason) : t.unsupported }}</small>
@@ -184,29 +177,41 @@ defineExpose({ show, forget })
           <p v-if="answer.verified === 'failed'" class="caution verification">{{ t.checkFailed }}</p>
           <p v-if="answer.blocked" class="caution blocked">{{ t.blocked(answer.blocked) }}</p>
           <p v-if="answer.blockedFiles" class="caution blocked">{{ t.blockedFiles(answer.blockedFiles) }}</p>
-          <p v-if="warning || answer.warning" class="caution">{{ warning }}{{ feedback(answer.warning ?? '') }}</p>
+          <p v-if="answer.warning" class="caution">{{ feedback(answer.warning ?? '') }}</p>
           <div v-if="answer.sources.length" class="stack divider">
             <strong>{{ t.sources }}</strong>
-            <button v-for="(source, i) in answer.sources" :key="i" class="line source" @click="jump(i + 1)">
+            <button v-for="source in answer.sources" :key="source.id" class="line source" @click="jump(source)">
               <bdi>[{{ source.id }}] {{ source.name }}</bdi><small>{{ sourceLabel(source.location) }} ›</small>
             </button>
             <p>{{ t.disclaimer }}</p>
           </div>
-        </template>
+          <div class="turn-actions">
+            <button v-if="index === turns.length - 1 && !current" class="regenerate" @click="run(answer.question, true)">{{ t.regenerate }}</button>
+          </div>
+        </article>
+        <div v-if="phase" class="turn">
+          <strong class="question">{{ pendingText }}</strong>
+          <p role="status">{{ phase }}</p>
+          <div v-if="streamed" class="reply"><span v-for="(line, i) in preview" :key="i">{{ line.parts.join('') }}</span></div>
+        </div>
       </template>
     </div>
     <p v-if="message" role="alert">{{ feedback(message) }}</p>
     <div v-if="reference" class="actions">
-      <button class="back" @click="jump(0)">{{ t.back }}</button>
+      <button class="back" @click="jump()">{{ t.back }}</button>
       <button class="primary" @click="openFile">{{ t.open }}</button>
     </div>
     <div v-else-if="message" class="actions">
       <button @click="emit('settings')">{{ t.settings }}</button>
-      <button class="primary" @click="run(true)">{{ t.retry }}</button>
+      <button class="primary" @click="run(pendingText, replacing)">{{ t.retry }}</button>
     </div>
-    <div v-else-if="answer?.sources.length" class="actions">
-      <button class="regenerate" @click="run(true)">{{ t.regenerate }}</button>
-    </div>
+    <template v-if="!reference && turns.length">
+      <p v-if="turns.length >= 10">{{ t.limit }}</p>
+      <form v-else class="follow" @submit.prevent="run(draft)">
+        <input ref="input" v-model="draft" :disabled="!!current" :placeholder="t.follow" :aria-label="t.follow" maxlength="2000" />
+        <button type="submit" class="primary" :disabled="!!current || !draft.trim()">{{ t.send }}</button>
+      </form>
+    </template>
   </dialog>
 </template>
 
@@ -223,4 +228,8 @@ defineExpose({ show, forget })
 .source { padding: 6px 10px; background: var(--mist); text-align: left; font-size: 13px; }
 .source bdi { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .source small { flex: none; }
+.turn + .turn { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+.follow { display: flex; align-items: center; gap: 8px; padding-block: 4px; }
+.follow input { flex: 1; min-width: 0; }
+.turn-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 </style>

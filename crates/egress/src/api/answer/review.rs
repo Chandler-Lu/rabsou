@@ -4,7 +4,7 @@ use super::*;
 use unicode_normalization::UnicodeNormalization;
 use unicode_segmentation::UnicodeSegmentation;
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Verification {
     Done,
@@ -21,6 +21,8 @@ pub(super) fn content(
     counts: &[db::FileCount],
 ) -> (String, Vec<db::FileCount>) {
     let mut files = vec![db::FileCount {
+        kind: None,
+        turn: counts[0].turn,
         path: "回答".into(),
         chars: text.chars().count() as i64,
         pages: 0,
@@ -36,6 +38,8 @@ pub(super) fn content(
         .filter(|(r, _)| rows.iter().any(|s| s.ids.contains(&r.id)))
         .map(|(r, f)| {
             files.push(db::FileCount {
+                kind: f.kind.clone(),
+                turn: f.turn,
                 path: f.path.clone(),
                 chars: r.body.chars().count() as i64,
                 pages: 0,

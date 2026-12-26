@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export const answerText = {
+  follow: '继续提问…',
+  send: '发送',
+  limit: '请开始新的问答',
+  context: '正在结合上文改写追问…',
+  rewrite: '追问改写',
+  new: '新段落',
+  quote: '已核实引文',
+  repeat: '重复发送',
+  turn: '轮次',
+  history: '最近对话',
+  followConsent: '追问改写和本轮资料发送',
+  scope: '将检索改写后的问题，发送最多 8 段原文及先前核实的引文',
   verify: '回答后复核出处',
   verifyHint: '复核会把回答和引用段落再发给同一模型，增加输入用量。',
   confirmReview: '回答和复核各发送一次',

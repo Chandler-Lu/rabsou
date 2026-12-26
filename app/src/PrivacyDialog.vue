@@ -301,6 +301,8 @@ async function logs() {
 // 问答确认的第一项是操作名，后续项才是带编号、文件名和位置的引用。
 function transferLabel(purpose: Outbound['purpose'], name: string, index: number) {
   if (purpose !== 'chat' && purpose !== 'query') return name
+  if (name === '追问改写和本轮资料发送') return answerText.followConsent
+  if (name === '将检索改写后的问题，发送最多 8 段原文及先前核实的引文') return answerText.scope
   if (!index) return feedback(name)
   const split = name.lastIndexOf(' · ')
   return split < 0 ? name : name.slice(0, split + 3) + sourceLabel(name.slice(split + 3))
@@ -321,10 +323,10 @@ defineExpose({ show, refresh })
       <div v-if="history" class="scroll">
         <p v-if="!history.length">{{ t.noRecords }}</p>
         <article v-for="log in history" :key="log.id">
-          <div class="line"><strong>{{ log.task === 'verify' ? answerText.review : t.purpose[log.purpose] }} · {{ t.modes[log.mode] }}</strong>
+          <div class="line"><strong>{{ log.task === 'verify' ? answerText.review : log.task === 'rewrite' ? answerText.rewrite : t.purpose[log.purpose] }} · {{ t.modes[log.mode] }}<template v-if="log.files[0]?.turn"> · {{ answerText.turn }} {{ log.files[0].turn }}</template></strong>
             <time>{{ new Date(log.at).toLocaleString(locale) }}</time></div>
           <div class="line"><bdi>{{ log.endpoint }}</bdi><span :class="{ caution: !log.ok }">{{ log.ok ? t.success : t.failure }}</span></div>
-          <p v-for="(file, i) in log.files" :key="i">{{ file.path === '回答' ? answerText.response : file.path.startsWith('#') ? file.path : feedback(file.path) }} · {{ t.counts(file.pages, file.chars) }}</p>
+          <p v-for="(file, i) in log.files" :key="i"><template v-if="file.kind">{{ answerText[file.kind] }} · </template>{{ file.path === '最近对话' ? answerText.history : file.path === '追问改写' ? answerText.rewrite : file.path === '回答' ? answerText.response : file.path.startsWith('#') ? file.path : feedback(file.path) }} · {{ t.counts(file.pages, file.chars) }}</p>
         </article>
         <button v-if="more" :disabled="busy" @click="logs">{{ t.more }}</button>
       </div>

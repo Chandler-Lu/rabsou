@@ -107,7 +107,7 @@ export type Outbound = {
 export type Log = {
   task?: string | null
   id: number, at: number, endpoint: string, purpose: Purpose, mode: Mode, ok: boolean
-  files: { path: string, pages: number, chars: number }[], chars: number
+  files: { path: string, kind?: 'new' | 'quote' | 'repeat', turn?: number, pages: number, chars: number }[], chars: number
 }
 export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, limit?: string | null, partial: boolean, offline: boolean
@@ -166,11 +166,12 @@ export type FileFilter = {
 export type Verdict = 'supported' | 'partial' | 'unsupported'
 export type CheckedSentence = { start: number, end: number, ids: string[], verdict: Verdict, reason: string | null }
 export type Reference = { id: string, quotes: string[], repeat: boolean, fileId: number, name: string, location: string, body: string, before: string, after: string }
-export type Answer = { verified: 'done' | 'skipped' | 'failed', sentences: CheckedSentence[], text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
+export type Answer = { conversation: number, turn: number, question: string, standalone: string | null, verified: 'done' | 'skipped' | 'failed', sentences: CheckedSentence[], text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
 export type AnswerRequest = {
+  conversation?: number, regenerate?: boolean,
   id: number, generation: number, queryId?: number, question: string, text: string, nameOnly: boolean, filter: FileFilter
 }
-type AnswerEvent = { event: 'embedding' | 'answering' | 'verifying' } | { event: 'delta', data: string }
+type AnswerEvent = { event: 'rewriting' | 'embedding' | 'answering' | 'verifying' } | { event: 'delta', data: string }
 
 export type SearchSpec = {
   hideSimilar?: boolean
@@ -263,6 +264,7 @@ export const backend = {
     onEvent.onmessage = receive
     return core().invoke<Answer>('ask', { req, onEvent })
   },
+  closeConversation: (conversation: number) => core().invoke<void>('close_conversation', { conversation }),
   stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),
   interpret: (question: string, today: string, smart = false) =>
     core().invoke<NaturalPlan>('interpret_query', smart ? { question, today, smart } : { question, today }),

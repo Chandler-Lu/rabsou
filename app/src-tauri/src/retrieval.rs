@@ -26,7 +26,24 @@ impl Session {
         settings: &egress::Settings,
         embed: impl FnOnce(&str) -> egress::Result<Vec<f32>>,
     ) -> egress::Result<Retrieval> {
-        let files = query.filter.select(&self.files);
+        self.retrieve_within(dir, query, settings, None, embed)
+    }
+
+    pub fn retrieve_within(
+        &self,
+        dir: &Path,
+        query: RetrievalQuery<'_>,
+        settings: &egress::Settings,
+        query_id: Option<u64>,
+        embed: impl FnOnce(&str) -> egress::Result<Vec<f32>>,
+    ) -> egress::Result<Retrieval> {
+        let mut files = query.filter.select(&self.files);
+        if let Some(id) = query_id {
+            let current = self.current(id)?;
+            let hits = current.hits.get().ok_or("搜索结果已更新，请重新提问")?;
+            let ids = hits.iter().map(|h| h.id).collect::<BTreeSet<_>>();
+            files.retain(|f| ids.contains(&f.id));
+        }
         let words = search::parse(
             query.text,
             search::Flags {

@@ -115,6 +115,8 @@ fn list_with(dir: &Path, request: ModelRequest, transport: &dyn Transport) -> Re
         &target.origin().ascii_serialization(),
         mode,
         &[db::FileCount {
+            kind: None,
+            turn: None,
             path: "获取模型列表".into(),
             chars: 0,
             pages: 0,

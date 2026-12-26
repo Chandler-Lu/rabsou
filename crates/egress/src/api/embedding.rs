@@ -165,6 +165,8 @@ fn embed_with(
         &url.origin().ascii_serialization(),
         if manual { "manual" } else { "auto" },
         &[db::FileCount {
+            kind: None,
+            turn: None,
             path: format!("#{}/#{}", source.root, source.file),
             chars: job.texts.iter().map(|s| s.chars().count() as i64).sum(),
             pages: 0,

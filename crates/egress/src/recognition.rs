@@ -215,6 +215,8 @@ fn run(
         if policy.global.max(rule.mode.unwrap_or(policy.global)) == crate::Mode::Off {
             // 只写编号和零发送量，禁止获取凭据、渲染或发送图片。
             let blocked = db::FileCount {
+                kind: None,
+                turn: None,
                 path: format!("#{}/#{}", job.root, items[0].file),
                 pages: 0,
                 chars: 0,

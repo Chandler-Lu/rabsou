@@ -1459,7 +1459,7 @@ window.checkSummary = async () => {
     field.value = text
     field.dispatchEvent(new Event('input'))
   }
-  let queryId, rewrites = 0, requests = 0
+  let queryId, rewrites = 0, requests = 0, closed = 0
   core.invoke = async (cmd, args) => {
     if (cmd === 'search') {
       queryId = args.req.queryId
@@ -1469,12 +1469,13 @@ window.checkSummary = async () => {
       return
     }
     if (cmd === 'interpret_query') { rewrites++; throw Error('不应改写已有结果') }
+    if (cmd === 'close_conversation') { closed++; return }
     if (cmd === 'ask') {
       if (!queryId || args.req.queryId !== queryId || args.req.question !== field.value) throw Error('未绑定当前搜索')
       requests++
       args.onEvent.onmessage({ event: 'answering' })
       const text = '结果' + requests + '[1]。'
-      return { text, sources: [{ id: '1', quotes: [], repeat: false, fileId: 1, name: '合成资料', body: '资料' }], blockedFiles: 1,
+      return { text, conversation: args.req.conversation ?? args.req.id, turn: 1, sources: [{ id: '1', quotes: [], repeat: false, fileId: 1, name: '合成资料', body: '资料' }], blockedFiles: 1,
         sentences: [{ start: 0, end: text.length, ids: ['1'], verdict: 'supported' }] }
     }
     return original(cmd, args)
@@ -1487,34 +1488,34 @@ window.checkSummary = async () => {
     if (requests !== 1 || !el('.answers .citation') || !el('.answers .blocked')?.textContent.includes('1 个文件')) throw Error('直接总结失败')
     await click('.answers .heading button')
     await click('.ask')
-    if (requests !== 1 || !el('.answers .reused')) throw Error('未复用上次回答')
+    if (requests !== 2 || closed !== 1 || el('.answers .reused')) throw Error('关闭后仍保留先前会话')
     await click('.answers .regenerate')
-    if (requests !== 2 || el('.answers .reused') || !el('.answers .reply').textContent.includes('结果2')) throw Error('没有重新生成')
+    if (requests !== 3 || el('.answers .reused') || !el('.answers .reply').textContent.includes('结果3')) throw Error('没有重新生成')
     await click('.answers .heading button')
     type('资料乙')
     await pause(220)
     await click('.ask')
-    if (requests !== 3 || el('.answers .reused')) throw Error('错误复用不同问题')
+    if (requests !== 4 || el('.answers .reused')) throw Error('错误复用不同问题')
     await click('.answers .heading button')
     await click('.show-settings')
     await click('.settings .open-api')
     await click('.privacy .actions button')
     await click('.settings .actions button')
     await click('.ask')
-    if (requests !== 4 || el('.answers .reused') || rewrites) throw Error('修改配置后未失效')
+    if (requests !== 5 || el('.answers .reused') || rewrites) throw Error('修改配置后未失效')
     await click('.answers .heading button')
     updateStatus({ ...statusFixture, generation: 2 })
     await pause(220)
     await click('.ask')
-    if (requests !== 5 || el('.answers .reused')) throw Error('索引更新后复用了旧回答')
+    if (requests !== 6 || el('.answers .reused')) throw Error('索引更新后复用了旧回答')
     await click('.answers .heading button')
     type('资料丙')
     await nextFrame()
     await click('.ask')
     await click('.answers .heading button')
     await pause(220)
-    if (requests !== 5 || rewrites) throw Error('等待检索时关闭仍触发请求')
-    return { rewrites, requests, first: 1, reopened: 0, regenerated: 1, changed: 1, settings: 1, updated: 1, cancelled: 0 }
+    if (requests !== 6 || rewrites) throw Error('等待检索时关闭仍触发请求')
+    return { rewrites, requests, first: 1, reopened: 1, regenerated: 1, changed: 1, settings: 1, updated: 1, cancelled: 0 }
   } finally { core.invoke = original }
 }
 
@@ -2618,4 +2619,48 @@ window.checkLocalHttp = async () => {
     el('.settings').close()
     core.invoke = original
   }
+}
+
+window.checkConversation = async () => {
+  const core = window.__TAURI__.core, original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  let sent = 0, closed = 0, regenerated = 0
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'search') return args.onEvent.onmessage({ event: 'done', data: { total: 0, order: [], scores: [], elapsedMs: 1 } })
+    if (cmd === 'interpret_query') return { text: '示例', nameOnly: false, exts: [] }
+    if (cmd === 'close_conversation') { if (args.conversation === 97) closed++; return }
+    if (cmd !== 'ask') return original(cmd, args)
+    if (sent && args.req.conversation !== 97) throw Error('会话丢失')
+    if (args.req.regenerate) regenerated++
+    else sent++
+    const text = '第' + sent + '轮[9]。'
+    return { conversation: 97, turn: sent, text, verified: 'done',
+      sentences: [{ start: 0, end: text.length, ids: ['9'], verdict: 'supported' }],
+      sources: [{ id: '9', quotes: [], repeat: sent > 1, fileId: 1, name: '例', location: '第 1 页', body: '原文' + sent }] }
+  }
+  const type = async (selector, text) => {
+    const field = el(selector)
+    field.value = text
+    field.dispatchEvent(new Event('input'))
+    await nextFrame()
+  }
+  try {
+    await type('.searchbox input', '第一组')
+    await pause(220)
+    await click('.ask')
+    for (let i = 2; i <= 10; i++) {
+      await type('.answers .follow input', '那第' + i + '组呢？')
+      await click('.answers .follow button')
+      if (document.querySelectorAll('.answers article').length !== i) throw Error('对话列表轮次错误')
+    }
+    if (el('.answers .follow') || document.querySelectorAll('.answers .regenerate').length !== 1) throw Error('轮次上限或重新生成范围错误')
+    await click('.answers .regenerate')
+    await click('.answers article:first-child .citation')
+    if (el('.answers mark')?.textContent !== '原文1') throw Error('旧出处定位错误')
+    await click('.answers .back')
+    await click('.answers .heading button')
+    if (el('.answers article') || closed !== 1 || regenerated !== 1) throw Error('会话未清除')
+    return { sent, closed, regenerated }
+  } finally { core.invoke = original }
 }

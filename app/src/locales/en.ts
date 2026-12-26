@@ -7,6 +7,18 @@ function pages(values: number[]) {
 }
 
 export const answerText = {
+  follow: 'Ask a follow-up…',
+  send: 'Send',
+  limit: 'Start a new conversation',
+  context: 'Rewriting your question in context…',
+  rewrite: 'Rewrite follow-up',
+  new: 'New passage',
+  quote: 'Verified quote',
+  repeat: 'Sent again',
+  turn: 'Turn',
+  history: 'Recent messages',
+  followConsent: 'Rewrite and send materials for this turn',
+  scope: 'The rewritten question will be used to search. Up to 8 passages and earlier verified quotes will be sent.',
   verify: 'Verify citations after answering',
   verifyHint: 'Verification sends the answer and cited passages to the same model again, increasing input usage.',
   confirmReview: 'Two requests will be sent, one for the answer and one for verification.',

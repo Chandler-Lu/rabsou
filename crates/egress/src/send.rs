@@ -60,6 +60,8 @@ impl Item {
             Payload::Text(text) => (text.chars().count() as i64, 0),
         };
         db::FileCount {
+            kind: None,
+            turn: None,
             path: format!("#{}/#{}", self.root, self.file),
             chars,
             pages,

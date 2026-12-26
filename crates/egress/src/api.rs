@@ -282,7 +282,20 @@ fn call(
     task: Task<'_>,
     transport: &dyn Transport,
 ) -> Result<Reply> {
+    call_scoped(dir, prompts, task, transport, None)
+}
+
+fn call_scoped(
+    dir: &Path,
+    prompts: &Confirmations,
+    task: Task<'_>,
+    transport: &dyn Transport,
+    follow: Option<&Followup>,
+) -> Result<Reply> {
     let snapshot = db::load(dir).map_err(|_| crate::READ)?;
+    if follow.is_some_and(|f| *f.snapshot != snapshot) {
+        return Err("资料或设置已更新，请重新提问");
+    }
     let policy = settings(&snapshot)?.policy;
     let (kind, question, label) = match task {
         Task::Probe(kind) => (kind, PING, "连通测试"),
@@ -290,7 +303,15 @@ fn call(
             if policy.chat.endpoint.is_empty() {
                 return Err("请先在设置中配置对话模型");
             }
-            (Kind::Chat, question, "自然语言找文件")
+            (
+                Kind::Chat,
+                question,
+                if follow.is_some() {
+                    "追问改写"
+                } else {
+                    "自然语言找文件"
+                },
+            )
         }
         Task::Vector(expected, question) => {
             if local_models::selected_embedding(dir)?.is_some()
@@ -305,7 +326,14 @@ fn call(
             (Kind::Embedding, question, "语义检索问题")
         }
     };
-    if question.trim().is_empty() || question.chars().count() > 2000 {
+    if question.trim().is_empty()
+        || question.chars().count()
+            > if follow.is_some() && matches!(task, Task::Rewrite(..)) {
+                300_000
+            } else {
+                2000
+            }
+    {
         return Err("问题为空或过长");
     }
     let (url, model) = config(&policy, kind)?;
@@ -322,6 +350,7 @@ fn call(
     let vision = kind.vision_slot().is_some();
     // 用户已点击“保存并测试”。只有固定测试短句和合成图片无需再次确认。
     if manual
+        && follow.is_none()
         && !matches!(task, Task::Probe(_))
         && !prompts.ask(Notice {
             verify: false,
@@ -360,17 +389,22 @@ fn call(
     if matches!(task, Task::Vector(..)) && local_models::selected_embedding(dir)?.is_some() {
         return Err("向量模型已变更，请重新提问");
     }
-    let log = db::begin(
+    let log = db::begin_task(
         dir,
         &snapshot,
         purpose.code(),
         &url.origin().ascii_serialization(),
         if manual { "manual" } else { "auto" },
         &[db::FileCount {
+            kind: None,
+            turn: follow.map(|f| f.turn),
             path: label.into(),
             chars: question.chars().count() as i64,
             pages: u32::from(vision),
         }],
+        follow
+            .filter(|_| matches!(task, Task::Rewrite(..)))
+            .map(|_| "rewrite"),
     )
     .map_err(|_| "设置已更改或无法记录外发")?;
     let started = Instant::now();
@@ -409,7 +443,8 @@ pub use embedding::{VectorAction, embed, set_embedding};
 
 mod answer;
 pub use answer::{
-    Answer, AnswerTask, Evidence, Reference, Sentence, Verdict, Verification, answer, sentences,
+    Answer, AnswerTask, Evidence, Followup, Reference, Sentence, Verdict, Verification, answer,
+    sentences,
 };
 
 mod models;

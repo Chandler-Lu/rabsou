@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export const answerText = {
+  follow: '繼續提問…',
+  send: '傳送',
+  limit: '請開始新的問答',
+  context: '正在根據前文改寫追問…',
+  rewrite: '追問改寫',
+  new: '新段落',
+  quote: '已核實引文',
+  repeat: '重複傳送',
+  turn: '輪次',
+  history: '最近對話',
+  followConsent: '追問改寫與本輪資料傳送',
+  scope: '將檢索改寫後的問題，傳送最多 8 段原文及先前核實的引文',
   verify: '回答後複核出處',
   verifyHint: '複核會將回答和引用段落再次傳給同一模型，增加輸入用量。',
   confirmReview: '回答和複核各傳送一次',

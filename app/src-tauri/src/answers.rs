@@ -6,12 +6,33 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::{AppHandle, Manager, ipc::Channel};
 
 #[derive(Default)]
-pub struct Active(AtomicU64);
+pub struct Active(AtomicU64, std::sync::Mutex<Option<Conversation>>);
+
+#[derive(Clone)]
+struct Conversation {
+    id: u64,
+    generation: u64,
+    project: Option<i64>,
+    query: Option<u64>,
+    filter: indexer::FileFilter,
+    turns: Vec<(String, api::Answer)>,
+}
+
+#[tauri::command]
+pub fn close_conversation(state: tauri::State<'_, Active>, conversation: u64) {
+    let mut slot = state.1.lock().unwrap();
+    if slot.as_ref().is_some_and(|c| c.id == conversation) {
+        *slot = None;
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Question {
     id: u64,
+    conversation: Option<u64>,
+    #[serde(default)]
+    regenerate: bool,
     generation: u64,
     query_id: Option<u64>,
     question: String,
@@ -22,6 +43,10 @@ pub struct Question {
 
 #[derive(Serialize)]
 pub struct Response {
+    conversation: u64,
+    turn: usize,
+    question: String,
+    standalone: Option<String>,
     #[serde(flatten)]
     answer: api::Answer,
     semantic: bool,
@@ -33,6 +58,7 @@ pub struct Response {
 #[derive(Serialize)]
 #[serde(tag = "event", content = "data", rename_all = "lowercase")]
 pub enum Event {
+    Rewriting,
     Embedding,
     Answering,
     Verifying,
@@ -60,34 +86,78 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
         {
             return Err("问题或检索范围已变化，请重新提问");
         }
+        let mut dialog = if let Some(id) = req.conversation {
+            let slot = active.1.lock().unwrap();
+            let mut current = slot
+                .as_ref()
+                .filter(|c| {
+                    c.id == id
+                        && c.generation == req.generation
+                        && c.project == session.status.project_id
+                })
+                .ok_or("请开始新的问答")?
+                .clone();
+            if req.regenerate && current.turns.pop().is_none_or(|(q, _)| q != req.question) {
+                return Err("请开始新的问答");
+            }
+            current
+        } else {
+            Conversation {
+                id: req.id,
+                generation: req.generation,
+                project: session.status.project_id,
+                query: req.query_id,
+                filter: req.filter.clone(),
+                turns: vec![],
+            }
+        };
         let valid = || {
             active.0.load(Ordering::Acquire) < req.id
-                && desktop.session().is_ok_and(|s| {
-                    std::sync::Arc::ptr_eq(&s, &session)
-                        || (req.query_id.is_none()
-                            && s.status.project_id == session.status.project_id
-                            && session
-                                .status
-                                .roots
-                                .iter()
-                                .all(|root| s.status.roots.iter().any(|r| r.id == root.id)))
+                && desktop
+                    .session()
+                    .is_ok_and(|s| std::sync::Arc::ptr_eq(&s, &session))
+                && req.conversation.is_none_or(|id| {
+                    active
+                        .1
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|c| c.id == id)
                 })
         };
         let emit = |event| on_event.send(event).map_err(|_| "问答已关闭");
         let cfg = egress::load(&dir)?;
         let prompts = app.state::<Confirmations>();
-        let (result, blocked_files) = if let Some(id) = req.query_id {
+        let verify = crate::background::get_settings(app.state()).answers.verify;
+        let follow = if dialog.turns.is_empty() {
+            None
+        } else {
+            emit(Event::Rewriting)?;
+            Some(api::Followup::prepare(
+                &dir,
+                &prompts,
+                &dialog.turns,
+                &req.question,
+                verify,
+                valid,
+            )?)
+        };
+        let standalone = follow.as_ref().map(|f| f.standalone.clone());
+        let (result, blocked_files) = if let Some(id) = dialog.query
+            && follow.is_none()
+        {
             session.summarize(&dir, id, &cfg, valid)?
         } else {
             (
-                session.retrieve(
+                session.retrieve_within(
                     &dir,
                     rabsou::RetrievalQuery {
-                        text: &req.text,
-                        name_only: req.name_only,
-                        filter: &req.filter,
+                        text: standalone.as_deref().unwrap_or(&req.text),
+                        name_only: follow.is_none() && req.name_only,
+                        filter: &dialog.filter,
                     },
                     &cfg,
+                    dialog.query,
                     |stamp| {
                         if !valid() {
                             return Err("问答已关闭");
@@ -95,7 +165,11 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
                         emit(Event::Embedding)?;
                         if stamp.starts_with("local:") {
                             app.state::<local_models::EmbeddingCache>()
-                                .with(&dir, stamp, |model| model.query(&req.question))
+                                .with(&dir, stamp, |model| {
+                                    model.query(standalone.as_deref().unwrap_or(&req.question))
+                                })
+                        } else if let Some(f) = &follow {
+                            f.vector(&dir, &prompts, stamp)
                         } else {
                             api::question_vector(&dir, &prompts, stamp, &req.question)
                         }
@@ -126,12 +200,13 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
             })
             .collect::<Result<Vec<_>>>()?;
         emit(Event::Answering)?;
-        let task = if req.query_id.is_some() {
+        let task = if let Some(f) = &follow {
+            api::AnswerTask::Follow(f)
+        } else if dialog.query.is_some() {
             api::AnswerTask::Summary(&req.question)
         } else {
             api::AnswerTask::Question(&req.question)
         };
-        let verify = crate::background::get_settings(app.state()).answers.verify;
         let reviewing = || emit(Event::Verifying);
         let answer = api::answer(
             &dir,
@@ -142,7 +217,26 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
             |delta| emit(Event::Delta(delta.to_owned())),
             if verify { Some(&reviewing) } else { None },
         )?;
+        if !valid() {
+            return Err("问答已关闭");
+        }
+        let conversation = dialog.id;
+        let turn = dialog.turns.len() + 1;
+        dialog.turns.push((req.question.clone(), answer.clone()));
+        let mut slot = active.1.lock().unwrap();
+        if active.0.load(Ordering::Acquire) >= req.id
+            || req
+                .conversation
+                .is_some_and(|id| slot.as_ref().is_none_or(|d| d.id != id))
+        {
+            return Err("问答已关闭");
+        }
+        *slot = Some(dialog);
         Ok(Response {
+            conversation,
+            turn,
+            standalone,
+            question: req.question,
             answer,
             blocked_files,
             semantic: result.semantic,
