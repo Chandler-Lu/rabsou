@@ -2671,12 +2671,24 @@ window.checkAnswerCopy = async () => {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async value => { output.push(value) } } })
   try {
     await window.checkAnswers(true)
-    const click = async s => { document.querySelector('.answers .copy-answer ' + s).click(); await nextFrame(); await nextFrame() }
-    await click('summary')
-    await click('.plain')
-    await click('summary')
-    if (!document.querySelector('.answers .copy-answer button').classList.contains('plain')) throw Error('上次复制格式未记住')
-    await click('.markdown')
+    const el = s => document.querySelector('.answers ' + s)
+    const rect = s => el(s).getBoundingClientRect()
+    const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+    const source = rect('.source'), field = rect('.follow input'), send = rect('.follow button')
+    if (Math.abs(source.left - field.left) > 1 || Math.abs(source.right - send.right) > 1 ||
+      field.height !== send.height || field.top !== send.top || field.left - rect('.follow').left < 16) throw Error('追问栏与出处未对齐')
+    const copy = rect('.copy-answer'), regenerate = rect('.regenerate')
+    if (copy.top !== regenerate.top || copy.height !== regenerate.height || Math.abs(copy.right - regenerate.left) > 1) throw Error('回答操作按钮未并排对齐')
+    await click('.copy-answer')
+    const menu = rect('.copy-menu')
+    if (!menu.height || menu.top < 0 || menu.left < 0 || menu.right > innerWidth || menu.bottom > copy.top ||
+      rect('.copy-answer').left !== copy.left || rect('.regenerate').top !== regenerate.top ||
+      rect('.follow input').top !== field.top || rect('.source').top !== source.top) throw Error('复制菜单越界或挤动问答内容')
+    await click('.copy-menu .plain')
+    if (rect('.copy-menu').height || !el('.turn-actions [role=status]')) throw Error('复制后菜单或提示错误')
+    await click('.copy-answer')
+    if (!el('.copy-menu button').classList.contains('plain')) throw Error('上次复制格式未记住')
+    await click('.copy-menu .markdown')
     if (!output[0].startsWith('问：') || !output[1].startsWith('**问：**') ||
       output.some(s => !s.includes('（未找到依据）') || !s.includes('（部分有依据）') || !s.includes('原文😀') || s.includes('<img>'))) throw Error('复制结果有误')
     return { formats: output.length, remembered: true }

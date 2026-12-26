@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import AddEvidence from './AddEvidence.vue'
-import AnswerCopy from './AnswerCopy.vue'
+import AnswerActions from './AnswerActions.vue'
 import { comparisonHeading } from './answerCopy'
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
@@ -270,10 +270,8 @@ defineExpose({ show, showFiles, forget })
             </button>
             <p>{{ t.disclaimer }}</p>
           </div>
-          <div class="turn-actions">
-            <AnswerCopy :answer="answer" />
-            <button v-if="index === turns.length - 1 && !current" class="regenerate" @click="run(answer.question, true)">{{ t.regenerate }}</button>
-          </div>
+          <AnswerActions :answer="answer" :can-regenerate="index === turns.length - 1 && !current"
+            @regenerate="run(answer.question, true)" />
         </article>
         <div v-if="phase" class="turn">
           <strong class="question">{{ pendingText }}</strong>
@@ -293,7 +291,7 @@ defineExpose({ show, showFiles, forget })
       <button v-if="!documentMode || documents.length" class="primary" @click="run(pendingText, replacing || (documentMode && turns.length === 1 && pendingText === documentAction))">{{ t.retry }}</button>
     </div>
     <template v-if="!reference && turns.length">
-      <p v-if="turns.length >= 10">{{ t.limit }}</p>
+      <p v-if="turns.length >= 10" class="turn-limit">{{ t.limit }}</p>
       <form v-else class="follow" @submit.prevent="run(draft)">
         <input ref="input" v-model="draft" :disabled="!!current" :placeholder="t.follow" :aria-label="t.follow" maxlength="2000" />
         <button type="submit" class="primary" :disabled="!!current || !draft.trim()">{{ t.send }}</button>
@@ -313,12 +311,14 @@ defineExpose({ show, showFiles, forget })
 .answers .citation { min-height: 0; padding-inline: 3px; font-weight: 650; color: var(--green); font-size: 13px; }
 .partial { color: #634000; background: #ffe49a; }
 .missing { background: var(--warning-bg); }
-.partial, .missing { margin-inline: 5px; border-radius: 4px; padding: 2px 5px; }
+.partial, .missing { display: inline-block; margin-inline: 5px; border-radius: 4px; padding: 2px 5px; }
 .source { padding: 6px 10px; background: var(--mist); text-align: left; font-size: 13px; }
 .source bdi { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .source small { flex: none; }
 .turn + .turn { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
-.follow { display: flex; align-items: center; gap: 8px; padding-block: 4px; }
+.follow, .turn-limit { flex: none; border-top: 1px solid var(--line); padding: var(--space) var(--inset); }
+.follow { display: flex; align-items: center; gap: var(--row-gap); }
 .follow input { flex: 1; min-width: 0; }
-.turn-actions { display: flex; justify-content: flex-end; align-items: start; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.follow input:focus { border-color: var(--green); box-shadow: 0 0 0 3px var(--focus-halo); }
+.follow button { flex: none; height: var(--control); padding: 0 20px; }
 </style>
