@@ -2,6 +2,8 @@
 
 [简体中文](README.md) · **English** · [日本語](README-JP.md)
 
+**Download v0.7** · [macOS 15+ · Apple silicon](https://github.com/Chandler-Lu/rabsou/releases/download/v0.7/RabSou-0.7.0-macOS.zip) · [Windows 11 · x64](https://github.com/Chandler-Lu/rabsou/releases/download/v0.7/RabSou-0.7.0-Windows.zip) · [Release notes in Chinese](https://github.com/Chandler-Lu/rabsou/releases/tag/v0.7)
+
 RabSou is a local full-text search app for macOS and Windows. Group folders from your computer, external drives, and network drives into a project to search file names and contents together.
 
 Suppose you remember reading a report about electrolytes at high temperatures but can’t recall its name. Search for `temperature electrolyte`, filter by PDF, select a result, and click **Page** to see the matches on the original page. The screenshots show sample files and simulated results.
@@ -13,7 +15,9 @@ Suppose you remember reading a report about electrolytes at high temperatures bu
 | System | Version and processor | Runtimes |
 | --- | --- | --- |
 | macOS | macOS 15.0 Sequoia or later, Apple silicon (arm64) only | The interface uses the built-in WebKit framework. No additional runtime is required. |
-| Windows | Windows 11, x64 (Intel or AMD) | The interface requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section), usually preinstalled on Windows 11. Local OCR also requires the [Microsoft Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). |
+| Windows | Windows 11, x64 (Intel or AMD) | The interface requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section), usually preinstalled on Windows 11. Local OCR and embeddings also require the [Microsoft Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). |
+
+Before upgrading from v0.6, quit RabSou and back up its data directory. Version 0.7 upgrades `user.db`.
 
 Both packages include PDFium and ONNX Runtime. On Windows, extract the entire archive and run `rabsou.exe` from the extracted folder. RabSou downloads the recognition models separately the first time you use local OCR.
 
@@ -85,13 +89,13 @@ A temporary search keeps up to 20,000 of the most recently modified files and up
 
 **Images embedded in Office files.** This option is off by default. In **Manage projects**, open a folder and select **Search text in embedded images** to include text from images in Word, Excel, and PowerPoint files. More images usually mean a longer first indexing pass. If you turn the option off, the next index update removes the image text and keeps the document text.
 
-In **Settings → API settings → Images & PDFs**, choose **On-device OCR**, **Baidu General OCR**, **Tencent General OCR**, **DeepSeek OCR**, **OCR.Space**, **Custom HTTP**, or **Vision model** separately for **Image files** and **Office images**. Choose **Use image file settings** to share the configuration. **Use image OCR for scanned pages** also uses the image file settings.
+In **Settings → API settings → Images & PDFs**, choose a local OCR model, **Baidu General OCR**, **Tencent General OCR**, **DeepSeek OCR**, **OCR.Space**, **Custom HTTP**, or **Vision model** separately for **Image files** and **Office images**. Choose **Use image file settings** to share the configuration. **Use image OCR for scanned pages** also uses the image file settings.
 
 - [Tencent General OCR](https://cloud.tencent.com/document/product/866/34937) uses the high-accuracy service. Enter your Tencent Cloud `SecretId` and `SecretKey`.
 - [DeepSeek OCR](https://api-docs.deepseek.com/api/ocr/) requires an API key. You can save separate keys for image files, Office images, and entire PDFs. DeepSeek accepts [up to 100 MiB and 1,000 pages per PDF](https://api-docs.deepseek.com/guides/ocr/).
 - [OCR.Space](https://ocr.space/ocrapi) uses an API key and Engine 2 for automatic language detection. Leave **PRO endpoint** blank for the free plan. Images are resized to fit the 1 MB limit. Entire PDFs are limited to 1 MB and 3 pages. For larger files, choose **Use image OCR for scanned pages**. PRO users can enter the HTTPS endpoint supplied by OCR.Space.
 
-**Local OCR** works with image files, scans, and embedded Office images. On first use, RabSou automatically downloads missing model files from GitHub. Use **Settings → Local models** to download, import or remove models. In **API settings**, choose the local OCR model under **Images & PDFs** and the local embedding model under **Embedding model**. Once the model is ready, OCR works offline. Choose **Don’t ask again** to hide the initial OCR prompt for all projects on this device. You can still start OCR from **Not indexed** or **Partial** in the status bar.
+**Local OCR** works with image files, scans, and embedded Office images. On first use, RabSou automatically downloads missing model files from GitHub. In **API settings → Images & PDFs**, local models appear first. Uninstalled models are disabled. If both image types use local OCR, they share one model. Once the model is ready, OCR works offline. Choose **Don’t ask again** to hide the initial OCR prompt for all projects on this device. You can still start OCR from **Not indexed** or **Partial** in the status bar.
 
 For example, after OCR finishes, search for `"Sample ID"`, select the image of the handover form, and click **Image** to see the field on the original form.
 
@@ -105,7 +109,9 @@ In **Settings → API settings**, enter the endpoint URL and API key. Click **Li
 | --- | --- | --- |
 | Smart search | Turn “presentations modified last month, excluding first drafts” into editable search criteria. You can undo the conversion. Searching for `battery` also finds its Chinese equivalent. RabSou can look up Chinese names by their pinyin initials and use matching passages to search for full names. | RabSou handles common Chinese–English equivalents locally. Depending on your sharing settings, it may send your question and the date. To check an abbreviation, it may send the abbreviation and up to 4 matching excerpts. |
 | Ask AI | Summarize the files in your results. If there are no results, RabSou turns the question into a search and looks for evidence in the current project. Click a citation number to check the source. | Your question and the relevant passages you allow RabSou to send |
-| Folder embeddings | Enable this for individual folders to combine keyword and semantic search when answering questions. You can pause or disable it. | The embedding service receives searchable text from the folder in batches, including text from files added or changed later. Semantic searches also send the query. |
+| Folder embeddings | Enable semantic search for individual folders to combine meaning and keyword matches. Pause or disable it at any time. | A local model embeds documents and queries on your device. An external embedding service receives searchable text from existing, new and updated files in batches, plus the query at search time. |
+| Summarize this file | Right-click a search result or start from the preview. Select a range for files over 200,000 characters. | The chat service receives the full selected text in sections. For long files it also receives the key points and references to combine. |
+| Compare files | Select two results to see common points, differences and details unique to either file. Click A and B citations to see the originals. | The chat service receives the selected text of both files in sections, then the two sets of key points. |
 
 For example, enter “Find Word documents about high-temperature retests modified in November, excluding first drafts” and click **Smart search**. You can then edit the keywords, file types, and date range.
 
@@ -115,13 +121,24 @@ To compare two groups of samples, clear the filters, enter “How did the two gr
 
 <img src="assets/screenshots/en/answers.png" width="650" alt="Ask AI compares capacity retention across two sample groups and cites PDF pages and Word paragraphs.">
 
+### Follow up, verify and save
+
+- **Follow-up questions**. Each conversation supports up to 10 turns. Follow-ups after a summary or comparison stay within the selection. RabSou uses the last two exchanges, previously verified quotes and passages retrieved for the current turn. Closing the dialog, switching projects or changing the index generation ends the conversation.
+- **Verify citations**. RabSou checks references, numbers and dates locally. **Verify citations after answering** is on by default. It sends the answer and cited passages to the chat service again, which may incur additional charges. Click a reference to see the original with verified quotes highlighted. If a section has no usable summary points, RabSou flags it and appends local excerpts.
+- **Copy answers**. Copy each answer as Markdown or plain text with its citations and verification labels. You can regenerate the last answer.
+- **Evidence**. Save selections from the preview, cited passages and comparison items. Open **Evidence** in the status bar to reorder excerpts, add notes, read the surrounding text or delete entries. Clearing the list requires confirmation and affects only the current project. Markdown and DOCX exports omit relative paths by default. RabSou keeps excerpts it can no longer locate and flags them when the source changes.
+
+### Local models
+
+Use **Settings → Local models** to download models, import copies or select existing files. Under **API settings → Embedding model**, choose BGE for Chinese or multilingual E5, then enable embeddings for your folders. OCR and embeddings can run locally. Generating answers still requires a configured chat service.
+
 ## Let an agent search and cite your files
 
 RabSou includes a read-only Model Context Protocol (MCP) server. It’s off by default. Move the app to its permanent location and create a project for the files you want to share.
 
 1. In **Settings → MCP settings**, select **Enable MCP**. Under **Projects clients can read**, select one or more projects.
 2. Expand **Connect a client**. For [Codex CLI](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), copy the **Codex command**. For other clients that support stdio, copy the **JSON configuration**.
-3. Click **Save** in RabSou. Run the copied command in a terminal or merge the JSON into your client’s configuration. Reconnect the client to use the two tools below.
+3. Click **Save** in RabSou. Run the copied command in a terminal or merge the JSON into your client’s configuration. Reconnect the client to use the three tools below.
 
 **Access scope.** Local clients can read all indexed text in the selected projects, including folders you add later. Switching projects in the main window keeps these permissions in place. Deselect a project and save to revoke access immediately, even for connected clients. Reconnect after granting access to another project or renaming a project. If a client uses a cloud model, it may send material from the conversation to the model provider. For writing tasks, consider creating a separate project with only the files you want the client to read.
 
@@ -133,10 +150,15 @@ Try asking your agent to do the following.
 
 | Tool | How to use it |
 | --- | --- |
-| `rabsou_search` | Pass `query` to search all authorized projects. Use `project` to specify one project by name and `exts` to filter by file type. A file in a shared folder appears once, with its authorized projects listed in `projects`. Results are ranked by relevance and include the relative path, folder ID, number of matches in the contents, `sourceId`, and an excerpt of up to 240 characters. The default is 5 files, with a maximum of 20. For the next page, pass the top-level `nextOffset` as `offset`. |
+| `rabsou_search` | Pass `query` to search all authorized projects. Use `project` to specify one project by name and `exts` to filter by file type. A file in a shared folder appears once, with its authorized projects listed in `projects`. Results are ranked by relevance and include the relative path, folder ID, number of matches in the contents, `sourceId`, and an excerpt of up to 240 characters. The default is 5 files, with a maximum of 20. For the next page, pass the top-level `nextOffset` as `offset`. Use `modifiedFrom` and `modifiedTo` for inclusive local dates in `YYYY-MM-DD` format. Set `regex` to `true` to use a regular expression. |
 | `rabsou_read` | Pass `sourceId` and optionally `find` to jump to a keyword in the file. Set `offset` to `passage.offset` to read from the start of the excerpt or to `passage.nextOffset` to continue reading. The default is 1,600 characters, with a maximum of 4,000. Each passage includes its `location` and original `text`. |
+| `rabsou_page_image` | Pass a PDF’s `sourceId` and a one-based `page` to get the page as a PNG with its relative path and page count. The default `width` is 1,200 pixels and the maximum is 2,000. |
 
 Cite the source using `projects`, `relative`, and `location`. Use `rootId` to distinguish files with the same name. If the file name matches and `count` is 0, the excerpt comes from the start of the file. If `partial` is true, the index covers only part of the content. When the indexed text changes, search again for a new `sourceId`.
+
+### Local HTTP access
+
+In **Settings → MCP settings**, authorize the projects, select **Enable local HTTP access** and save. This read-only API is off by default and listens on the loopback interface only while RabSou is running. Copy the token and curl example from settings. Use `GET /v1/projects` to list projects and `POST /v1/search`, `POST /v1/read` or `POST /v1/page` to search, read or fetch a PDF page. Requests require a bearer token. Regenerating it immediately invalidates the previous one.
 
 ## Data and privacy
 
