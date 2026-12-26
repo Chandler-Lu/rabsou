@@ -11,14 +11,14 @@ import { previewAppearance, readAppearance, savedAppearance, themeIcon } from '.
 import AppearancePicker from './AppearancePicker.vue'
 import McpDialog from './McpDialog.vue'
 import { backend, searchPreferences, type LoginStatus, type Project, type Settings } from './backend'
-import { languageNames, preference, systemLocale, folderText as f, settingsText as t, mcpText as m, privacyText, modelText } from './messages'
+import { languageNames, preference, systemLocale, folderText as f, settingsText as t, answerText, mcpText as m, privacyText, modelText } from './messages'
 
 import SynonymDialog from './SynonymDialog.vue'
 import { toolsText } from './messages'
 const formatDialog = ref<InstanceType<typeof FormatDialog>>()
 const synonyms = ref<InstanceType<typeof SynonymDialog>>()
 defineProps<{ projects: Project[], activeId: number | null }>()
-const emit = defineEmits<{ warning: [message: string], privacy: [tab: 'chat'], dictionary: [], imported: [] }>()
+const emit = defineEmits<{ warning: [message: string], privacy: [tab: 'chat'], dictionary: [], imported: [], saved: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
@@ -39,7 +39,7 @@ const message = ref('')
 const mcpOpen = ref(false)
 const login = ref<LoginStatus>()
 const autoStart = ref(false)
-const draft = ref<Settings>({ ...savedAppearance.value, search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
+const draft = ref<Settings>({ ...savedAppearance.value, answers: { verify: true }, search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
 watchEffect(() => {
   previewAppearance.value = shown.value ? readAppearance(draft.value) : undefined
 })
@@ -56,6 +56,7 @@ async function load() {
   Object.assign(searchPreferences, value.search)
   draft.value = {
     ...savedAppearance.value,
+    answers: { verify: value.answers?.verify ?? true },
     search: { ...searchPreferences },
     language: preference.value, background: value.background, shortcut: value.shortcut,
     silentStart: value.silentStart ?? false,
@@ -109,6 +110,7 @@ async function save() {
     preference.value = saved.language
     savedAppearance.value = readAppearance(saved)
     if (stopped) await clearHistory()
+    emit('saved')
     emit('warning', saved.warning ?? '')
     dialog.value?.close()
   } catch (e) {
@@ -182,6 +184,8 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
         <!-- <p>{{ t.hint }}</p> -->
       </div>
       <div class="stack divider">
+        <label class="line switch verify">{{ answerText.verify }}<input type="checkbox" v-model="draft.answers.verify" /></label>
+        <small>{{ answerText.verifyHint }}</small>
         <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" /></label>
       </div>
       <div class="links divider">

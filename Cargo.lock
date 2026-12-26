@@ -1343,6 +1343,7 @@ dependencies = [
  "text",
  "time",
  "unicode-normalization",
+ "unicode-segmentation",
  "url",
  "uuid",
  "zeroize",

@@ -63,6 +63,40 @@ impl Transport for Fake {
     }
 }
 
+struct Reviewer<'a> {
+    fake: &'a Fake,
+    result: &'a str,
+}
+
+impl Transport for Reviewer<'_> {
+    fn key(&self, _: Kind, _: &Url, _: &Policy) -> Result<String> {
+        Ok(String::new())
+    }
+    fn execute(&self, client: Client, request: Request) -> Result<(u16, Box<dyn Read>)> {
+        let raw = request.body().unwrap().as_bytes().unwrap();
+        let body: Value = serde_json::from_slice(raw).unwrap();
+        if body["messages"][0]["content"] != review::SYSTEM {
+            return self.fake.execute(client, request);
+        }
+        assert_eq!(
+            request.timeout().copied(),
+            Some(std::time::Duration::from_secs(30))
+        );
+        assert_eq!(body["temperature"], 0);
+        let sent: Value =
+            serde_json::from_str(body["messages"][1]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            sent,
+            json!({"sentences":[{"s":1,"text":"回答[1]。","ids":["1"]}],"materials":[{"id":"1","text":"第0段"}]})
+        );
+        if self.result.is_empty() {
+            return Err(FAILED);
+        }
+        let reply = json!({"choices":[{"message":{"content":self.result},"finish_reason":"stop"}]});
+        Ok((200, Box::new(Cursor::new(reply.to_string()))))
+    }
+}
+
 #[test]
 fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() {
     let dir = tempfile::tempdir().unwrap();
@@ -131,7 +165,10 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
             items,
             || true,
             |_| Ok(()),
-            &transport,
+            Output {
+                transport: &transport,
+                review: None,
+            },
         )
     };
     assert_eq!(run(&items[..10]).unwrap().blocked, 10);
@@ -183,7 +220,10 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
         &items,
         || true,
         |_| Ok(()),
-        &transport,
+        Output {
+            transport: &transport,
+            review: None,
+        },
     )
     .unwrap();
     assert_eq!((summary.sources.len(), summary.blocked), (8, 10));
@@ -197,7 +237,10 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
             &items,
             || valid,
             |_| Ok(()),
-            &transport,
+            Output {
+                transport: &transport,
+                review: None,
+            },
         )
     };
     assert!(expand(false).is_err());
@@ -209,6 +252,68 @@ fn off_never_enters_prompt_or_post_first_eight_have_verified_original_offsets() 
     cfg.policy.chat.model = "合成".into();
     save(p, cfg).unwrap();
     assert_eq!(expand(true).unwrap().sources.len(), 4);
+    let mut cfg = load(p).unwrap();
+    cfg.policy.chat.model = "gpt-4o".into();
+    save(p, cfg).unwrap();
+    let confirmed = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = confirmed.clone();
+    let weak = Arc::downgrade(&prompts);
+    prompts.subscribe(move |n| {
+        if n.closed {
+            return true;
+        }
+        assert!(n.verify);
+        count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        weak.upgrade().unwrap().answer(n.request_id, true)
+    });
+    let started = Cell::new(0);
+    let other = Fake::default();
+    let check = |result: &str| {
+        answer_with(
+            p,
+            &prompts,
+            AnswerTask::Question("问题"),
+            &items,
+            || true,
+            |_| Ok(()),
+            Output {
+                transport: &Reviewer {
+                    fake: &other,
+                    result,
+                },
+                review: Some(&|| {
+                    started.set(started.get() + 1);
+                    Ok(())
+                }),
+            },
+        )
+        .unwrap()
+    };
+    let reviewed =
+        check(r#"{"checks":[{"s":1,"verdict":"supported","quotes":[{"id":1,"text":"第０段"}]}]}"#);
+    assert_eq!(reviewed.verified, Verification::Done);
+    assert_eq!(reviewed.sources[0].quotes, ["第0段"]);
+    let logs = db::list(p, None).unwrap();
+    assert_eq!(logs[0].task.as_deref(), Some("verify"));
+    assert!(logs[0].ok);
+    assert_eq!(logs[0].mode, "manual");
+    assert_eq!(logs[0].files.len(), 2);
+    assert!(logs[1].task.is_none());
+    assert!(!serde_json::to_string(&logs).unwrap().contains("资料.txt"));
+    for invalid in [
+        "",
+        "无效",
+        r#"{"checks":[{"s":2,"verdict":"unsupported","quotes":[]}]}"#,
+    ] {
+        let failed = check(invalid);
+        assert_eq!(failed.verified, Verification::Failed);
+        assert_eq!(failed.text, "回答[1]。");
+        assert_eq!(failed.sentences[0].verdict, Verdict::Supported);
+        assert!(failed.sources[0].quotes.is_empty());
+        assert!(!db::list(p, None).unwrap()[0].ok);
+    }
+    assert_eq!(confirmed.load(std::sync::atomic::Ordering::Relaxed), 4);
+    assert_eq!(started.get(), 4);
     let weak = Arc::downgrade(&prompts);
     prompts.subscribe(move |n| n.closed || weak.upgrade().unwrap().answer(n.request_id, false));
     assert!(expand(true).is_err());

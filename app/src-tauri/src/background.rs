@@ -71,11 +71,23 @@ impl Language {
     }
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(default)]
+pub(super) struct Answers {
+    pub verify: bool,
+}
+impl Default for Answers {
+    fn default() -> Self {
+        Self { verify: true }
+    }
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Settings {
     formats: indexer::Formats,
     pub search: crate::history::Preferences,
+    pub answers: Answers,
     language: Language,
     theme_color: ThemeColor,
     color_mode: ColorMode,
@@ -99,6 +111,7 @@ pub(super) struct Settings {
 pub(super) struct Patch {
     formats: Option<indexer::Formats>,
     search: Option<crate::history::Preferences>,
+    answers: Option<Answers>,
     language: Option<Language>,
     theme_color: Option<ThemeColor>,
     color_mode: Option<ColorMode>,
@@ -199,6 +212,7 @@ impl Settings {
         Ok(Patch {
             formats: Some(self.formats.clone()),
             search: Some(self.search),
+            answers: Some(self.answers),
             language: Some(self.language),
             theme_color: Some(self.theme_color),
             color_mode: Some(self.color_mode),
@@ -225,6 +239,7 @@ impl Settings {
         Self {
             formats: patch.formats.unwrap_or_else(|| self.formats.clone()),
             search: patch.search.unwrap_or(self.search),
+            answers: patch.answers.unwrap_or(self.answers),
             language: patch.language.unwrap_or(self.language),
             theme_color: patch.theme_color.unwrap_or(self.theme_color),
             color_mode: patch.color_mode.unwrap_or(self.color_mode),
@@ -749,6 +764,17 @@ mod tests {
     }
 
     #[test]
+    fn answers_verify_by_default_and_remember_opt_out() {
+        let settings: Settings = serde_json::from_str("{}").unwrap();
+        assert!(settings.answers.verify);
+        let edited =
+            settings.patched(serde_json::from_str(r#"{"answers":{"verify":false}}"#).unwrap());
+        let restored: Settings =
+            serde_json::from_slice(&serde_json::to_vec(&edited).unwrap()).unwrap();
+        assert!(!restored.answers.verify);
+    }
+
+    #[test]
     fn language_defaults_to_system_and_follows_portable_settings() {
         let mut old: Settings = serde_json::from_str(r#"{"background":true}"#).unwrap();
         assert_eq!(old.language, Language::System);
@@ -1020,6 +1046,7 @@ mod tests {
         let settings = Settings {
             formats: Default::default(),
             search: Default::default(),
+            answers: Answers { verify: false },
             language: Language::Ja,
             theme_color: ThemeColor::Purple,
             color_mode: ColorMode::Dark,

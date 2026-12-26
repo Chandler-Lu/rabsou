@@ -8,7 +8,7 @@ import ModelName from './ModelName.vue'
 import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backend, type ApiKind, type ImageSlot, type ImageSpec, type KeySlot, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
-import { locale, folderText as f, modelText, privacyText as t } from './messages'
+import { locale, folderText as f, modelText, answerText, privacyText as t } from './messages'
 
 const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
 const emit = defineEmits<{ warning: [message: string], editing: [] }>()
@@ -321,10 +321,10 @@ defineExpose({ show, refresh })
       <div v-if="history" class="scroll">
         <p v-if="!history.length">{{ t.noRecords }}</p>
         <article v-for="log in history" :key="log.id">
-          <div class="line"><strong>{{ t.purpose[log.purpose] }} · {{ t.modes[log.mode] }}</strong>
+          <div class="line"><strong>{{ log.task === 'verify' ? answerText.review : t.purpose[log.purpose] }} · {{ t.modes[log.mode] }}</strong>
             <time>{{ new Date(log.at).toLocaleString(locale) }}</time></div>
           <div class="line"><bdi>{{ log.endpoint }}</bdi><span :class="{ caution: !log.ok }">{{ log.ok ? t.success : t.failure }}</span></div>
-          <p v-for="(file, i) in log.files" :key="i">{{ file.path.startsWith('#') ? file.path : feedback(file.path) }} · {{ t.counts(file.pages, file.chars) }}</p>
+          <p v-for="(file, i) in log.files" :key="i">{{ file.path === '回答' ? answerText.response : file.path.startsWith('#') ? file.path : feedback(file.path) }} · {{ t.counts(file.pages, file.chars) }}</p>
         </article>
         <button v-if="more" :disabled="busy" @click="logs">{{ t.more }}</button>
       </div>
@@ -486,6 +486,7 @@ defineExpose({ show, refresh })
         <div class="heading"><h2 id="consent-heading">{{ t.confirm }} · {{ first.probe ? t.probeTitle : t.purpose[first.purpose] }}</h2></div>
         <div class="scroll">
           <bdi class="target">{{ first.endpoint }}</bdi>
+          <p v-if="first.verify" class="caution">{{ answerText.confirmReview }}</p>
           <p v-if="first.purpose === 'pdf'" class="caution">{{ t.entire }} {{ pdfNotice(first.endpoint) }}</p>
           <p v-if="!first.probe && first.purpose === 'embedding'" class="caution">{{ t.embedding }}</p>
           <article v-for="(file, i) in first.files" :key="i">

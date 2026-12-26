@@ -35,6 +35,7 @@ pub struct Response {
 pub enum Event {
     Embedding,
     Answering,
+    Verifying,
     Delta(String),
 }
 
@@ -130,9 +131,17 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
         } else {
             api::AnswerTask::Question(&req.question)
         };
-        let answer = api::answer(&dir, &prompts, task, &items, valid, |delta| {
-            emit(Event::Delta(delta.to_owned()))
-        })?;
+        let verify = crate::background::get_settings(app.state()).answers.verify;
+        let reviewing = || emit(Event::Verifying);
+        let answer = api::answer(
+            &dir,
+            &prompts,
+            task,
+            &items,
+            valid,
+            |delta| emit(Event::Delta(delta.to_owned())),
+            if verify { Some(&reviewing) } else { None },
+        )?;
         Ok(Response {
             answer,
             blocked_files,

@@ -122,6 +122,7 @@ impl Session {
                 &evidence,
                 valid,
                 |_| Ok(()),
+                None,
             )
         {
             if !valid() {

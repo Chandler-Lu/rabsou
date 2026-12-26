@@ -129,6 +129,7 @@ fn embed_with(
     }
     if manual
         && !prompts.ask(Notice {
+            verify: false,
             request_id: 0,
             endpoint: url.to_string(),
             purpose: Purpose::Embedding,

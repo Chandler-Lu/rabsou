@@ -3,7 +3,7 @@
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { backend, type Answer, type NaturalPlan, type Status } from './backend'
-import { applyPlan, checkedRows, citations, localDay, questionPlan } from './answers'
+import { applyPlan, checkedRows, quoteParts, citations, localDay, questionPlan } from './answers'
 import { compileFilters, type Filters } from './filters'
 import { sourceLabel } from './preview'
 import { answerText as t, previewText } from './messages'
@@ -113,13 +113,13 @@ async function run(fresh = false) {
       question: text, text: plan.text, nameOnly: plan.nameOnly, filter }, event => {
       if (id !== current) return
       if (event.event === 'delta') streamed.value += event.data
-      else phase.value = event.event === 'embedding' ? t.embedding : t.answering
+      else phase.value = event.event === 'verifying' ? t.verifying : event.event === 'embedding' ? t.embedding : t.answering
     })
     if (id !== current) return
     answer.value = value
     if (queryId != null && props.queryId === queryId && generation === props.status.generation
       && !warning.value && !value.warning && rows.value.some(s => s.parts.some(p => typeof p === 'number'))
-      && !rows.value.some(s => s.missing)) {
+      && value.verified !== 'failed' && !rows.value.some(s => s.missing || s.partial)) {
       last = { question: text, day: today, queryId, plan, answer: value }
     } else forget()
   } catch (e) {
@@ -159,7 +159,7 @@ defineExpose({ show, forget })
           <strong>{{ reference.name }}</strong>
           <small>{{ sourceLabel(reference.location) }}</small>
         </div>
-        <div class="excerpt">{{ reference.before }}<mark>{{ reference.body }}</mark>{{ reference.after }}</div>
+        <div class="excerpt">{{ reference.before }}<template v-for="(part, i) in quoteParts(reference)" :key="i"><mark v-if="part.mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ reference.after }}</div>
       </template>
       <template v-else>
         <div class="stack">
@@ -178,8 +178,10 @@ defineExpose({ show, forget })
                 <template v-else>{{ part }}</template>
               </template>
               <small v-if="sentence.missing" class="caution missing">{{ sentence.reason ? feedback(sentence.reason) : t.unsupported }}</small>
+              <small v-else-if="sentence.partial" class="partial">{{ t.partial }}</small>
             </span>
           </div>
+          <p v-if="answer.verified === 'failed'" class="caution verification">{{ t.checkFailed }}</p>
           <p v-if="answer.blocked" class="caution blocked">{{ t.blocked(answer.blocked) }}</p>
           <p v-if="answer.blockedFiles" class="caution blocked">{{ t.blockedFiles(answer.blockedFiles) }}</p>
           <p v-if="warning || answer.warning" class="caution">{{ warning }}{{ feedback(answer.warning ?? '') }}</p>
@@ -215,7 +217,9 @@ defineExpose({ show, forget })
 .excerpt { color: var(--muted); }
 .excerpt mark { background: var(--soft); color: var(--ink); }
 .answers .citation { min-height: 0; padding-inline: 3px; font-weight: 650; color: var(--green); font-size: 13px; }
-.missing { margin-inline: 5px; border-radius: 4px; background: var(--warning-bg); padding: 2px 5px; }
+.partial { color: #634000; background: #ffe49a; }
+.missing { background: var(--warning-bg); }
+.partial, .missing { margin-inline: 5px; border-radius: 4px; padding: 2px 5px; }
 .source { padding: 6px 10px; background: var(--mist); text-align: left; font-size: 13px; }
 .source bdi { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .source small { flex: none; }

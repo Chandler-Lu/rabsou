@@ -82,3 +82,21 @@ export function checkedRows(answer: Pick<Answer, 'text' | 'sources' | 'sentences
     return { parts, reason: sentence.reason, missing: sentence.verdict === 'unsupported', partial: sentence.verdict === 'partial' }
   })
 }
+
+// 引文是后端核实过的原文。重叠区间合并后用文本节点显示。
+export function quoteParts({ body, quotes }: Pick<Answer['sources'][number], 'body' | 'quotes'>) {
+  const marks = new Uint8Array(body.length)
+  for (const quote of quotes) {
+    const at = body.indexOf(quote)
+    if (quote && at >= 0) marks.fill(1, at, at + quote.length)
+  }
+  if (!marks.includes(1)) return [{ text: body, mark: true }]
+  const parts = []
+  let start = 0
+  for (let i = 1; i <= marks.length; i++) {
+    if (marks[start] === marks[i]) continue
+    parts.push({ text: body.slice(start, i), mark: !!marks[start] })
+    start = i
+  }
+  return parts
+}

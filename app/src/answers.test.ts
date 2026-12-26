@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from 'vitest'
-import { citations, checkedRows } from './answers'
+import { citations, checkedRows, quoteParts } from './answers'
 
 test('只认可当前轮次的独立编号，孤立结论、越界编号与混用无效编号均标记', () => {
   const rows = citations('甲[1]。乙[2][3]。丙。丁[0]。戊[1][9]。没有找到依据。', 3)
@@ -32,4 +32,12 @@ test('按后端的 UTF-16 区间显示数值核对结果和非连续编号', () 
   expect(rows[0].reason).toContain('95%')
   expect(rows[0].missing).toBe(true)
   expect(rows[1].parts).toEqual(['[1]'])
+})
+
+test('原文高亮合并重叠引文，保留上下文中的标签和表情', () => {
+  const body = '<b>合成😀片段</b>'
+  expect(quoteParts({ body, quotes: ['合成😀', '😀片段'] })).toEqual([
+    { text: '<b>', mark: false }, { text: '合成😀片段', mark: true }, { text: '</b>', mark: false },
+  ])
+  expect(quoteParts({ body, quotes: [] })).toEqual([{ text: body, mark: true }])
 })

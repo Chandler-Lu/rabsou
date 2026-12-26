@@ -21,6 +21,7 @@ hex = "0.4"
 time = "0.3"
 regex.workspace = true
 unicode-normalization = "0.1"
+unicode-segmentation = "1"
 blake3.workspace = true
 text.workspace = true
 uuid = { version = "1", features = ["v4"] }

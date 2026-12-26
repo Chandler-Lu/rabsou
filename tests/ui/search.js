@@ -1390,7 +1390,7 @@ window.checkAnswers = async (keep = false) => {
   const original = core.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
-  const source = { id: '1', quotes: [], repeat: false, fileId: 2, name: '合成资料.pdf', location: '第 3 页', before: '上文\n', body: '合成原文😀<img>', after: '\n下文' }
+  const source = { id: '1', quotes: ['原文😀'], repeat: false, fileId: 2, name: '合成资料.pdf', location: '第 3 页', before: '上文\n', body: '合成原文😀<img>', after: '\n下文' }
   const text = '假设项目预计在六月交付[1]。另一句话缺少来源。这个编号无效[12]。'
   let phase = 'deliver', calls = 0, opened = 0, stopped = 0, late
   core.invoke = async (cmd, args) => {
@@ -1411,8 +1411,9 @@ window.checkAnswers = async (keep = false) => {
       if (phase === 'wait') return new Promise(resolve => { late = resolve })
       await pause(75)
       const a = text.indexOf('。') + 1, b = text.lastIndexOf('这个')
-      return { text, sources: [source], semantic: true, blocked: 2, sentences: [
-        { start: 0, end: a, ids: ['1'], verdict: 'supported' },
+      args.onEvent.onmessage({ event: 'verifying' })
+      return { text, verified: 'done', sources: [source], semantic: true, blocked: 2, sentences: [
+        { start: 0, end: a, ids: ['1'], verdict: 'partial' },
         { start: a, end: b, ids: [], verdict: 'unsupported' },
         { start: b, end: text.length, ids: [], verdict: 'unsupported' },
       ] }
@@ -1427,11 +1428,11 @@ window.checkAnswers = async (keep = false) => {
     await click('.ask')
     if (!el('.answers .reply')?.textContent.includes('回答中<svg>') || el('.answers .reply svg')) throw Error('流式回复错误')
     await pause(100)
-    if (document.querySelectorAll('.answers .missing').length !== 2 || document.querySelectorAll('.answers .citation').length !== 1
+    if (el('.answers .partial')?.textContent !== '部分' || document.querySelectorAll('.answers .missing').length !== 2 || document.querySelectorAll('.answers .citation').length !== 1
       || !el('.answers .blocked').textContent.includes('2 个段落')) throw Error('引用核对或外发过滤错误')
     if (keep) return true
     await click('.answers .citation')
-    if (el('.answers mark').textContent !== source.body || el('.answers img') || !el('.answers').textContent.includes('第 3 页')) throw Error('出处未跳转到原文')
+    if (el('.answers mark').textContent !== source.quotes[0] || el('.answers img') || !el('.answers').textContent.includes('第 3 页')) throw Error('出处未跳转到原文')
     await click('.answers .primary')
     await click('.answers .back')
     await click('.answers .heading button')

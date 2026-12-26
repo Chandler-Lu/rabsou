@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export const answerText = {
+  verify: '回答後複核出處',
+  verifyHint: '複核會將回答和引用段落再次傳給同一模型，增加輸入用量。',
+  confirmReview: '回答和複核各傳送一次',
+  review: '複核出處',
+  response: '回答',
+  verifying: '正在複核出處…',
+  partial: '部分',
+  checkFailed: '複核未完成，已保留本機核對結果。',
   noEvidence: '沒有找到依據', run: '資料問答', hint: '有搜尋結果時，直接摘要符合條件的檔案。若查無結果，會在目前的專案中尋找依據。問題與相關段落會依對外傳送規則送出。',
   results: '從本次結果中按相關性選取最多 50 份資料，摘取最多 8 段總結', reused: '沿用上次的回答，本次未傳送任何資料', regenerate: '重新產生',
   blockedFiles: (n: number) => '根據對外傳送設定，已排除 ' + n + ' 個檔案。',

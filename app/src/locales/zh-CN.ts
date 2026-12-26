@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 export const answerText = {
+  verify: '回答后复核出处',
+  verifyHint: '复核会把回答和引用段落再发给同一模型，增加输入用量。',
+  confirmReview: '回答和复核各发送一次',
+  review: '复核出处',
+  response: '回答',
+  verifying: '正在复核出处…',
+  partial: '部分',
+  checkFailed: '复核未完成，已保留本机核对结果。',
   noEvidence: '没有找到依据', run: '资料问答', hint: '有搜索结果时直接总结命中文件，否则在当前项目中查找依据。按外发规则发送问题和相关段落。',
   results: '从本次结果中按相关性选取最多 50 份资料，摘取最多 8 段总结', reused: '已复用上次回答，本次未外发', regenerate: '重新生成',
   blockedFiles: (n: number) => '根据外发设置，已排除 ' + n + ' 个文件。',

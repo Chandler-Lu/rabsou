@@ -36,6 +36,7 @@ export type HistoryRecord = {
   lastUsed: number, useCount: number, lastTotal: number | null
 }
 export type Settings = Appearance & {
+  answers: { verify: boolean }
   search: typeof searchPreferences
   language: Language
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean,
@@ -99,10 +100,11 @@ export type Privacy = {
 }
 type Purpose = 'query' | 'pdf' | 'ocr' | 'chat' | 'embedding'
 export type Outbound = {
-  requestId: number, probe?: boolean, endpoint: string, purpose: Purpose, closed: boolean
+  requestId: number, verify?: boolean, probe?: boolean, endpoint: string, purpose: Purpose, closed: boolean
   files: { name: string, pages: number[], text: string | null }[]
 }
 export type Log = {
+  task?: string | null
   id: number, at: number, endpoint: string, purpose: Purpose, mode: Mode, ok: boolean
   files: { path: string, pages: number, chars: number }[], chars: number
 }
@@ -163,11 +165,11 @@ export type FileFilter = {
 export type Verdict = 'supported' | 'partial' | 'unsupported'
 export type CheckedSentence = { start: number, end: number, ids: string[], verdict: Verdict, reason: string | null }
 export type Reference = { id: string, quotes: string[], repeat: boolean, fileId: number, name: string, location: string, body: string, before: string, after: string }
-export type Answer = { sentences: CheckedSentence[], text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
+export type Answer = { verified: 'done' | 'skipped' | 'failed', sentences: CheckedSentence[], text: string, sources: Reference[], blocked: number, blockedFiles?: number, semantic: boolean, warning?: string | null }
 export type AnswerRequest = {
   id: number, generation: number, queryId?: number, question: string, text: string, nameOnly: boolean, filter: FileFilter
 }
-type AnswerEvent = { event: 'embedding' | 'answering' } | { event: 'delta', data: string }
+type AnswerEvent = { event: 'embedding' | 'answering' | 'verifying' } | { event: 'delta', data: string }
 
 export type SearchSpec = {
   hideSimilar?: boolean

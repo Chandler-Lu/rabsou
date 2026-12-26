@@ -7,6 +7,14 @@ function pages(values: number[]) {
 }
 
 export const answerText = {
+  verify: 'Verify citations after answering',
+  verifyHint: 'Verification sends the answer and cited passages to the same model again, increasing input usage.',
+  confirmReview: 'Two requests will be sent, one for the answer and one for verification.',
+  review: 'Verify citations',
+  response: 'Answer',
+  verifying: 'Verifying citations…',
+  partial: 'Partial',
+  checkFailed: 'Verification incomplete. Local checks are shown.',
   noEvidence: 'No supporting evidence found.', run: 'Ask AI',
   hint: 'Summarize matching files or, if there are no matches, look for evidence in this project. Your sharing rules apply to the question and excerpts.',
   results: 'The summary uses up to 8 excerpts from the 50 most relevant files in these results.',

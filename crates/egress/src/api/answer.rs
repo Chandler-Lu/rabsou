@@ -2,6 +2,8 @@
 //! 先剔除禁止外发的资料，再为实际发送的段落从 1 编号。正文只能取自索引快照。
 use super::*;
 mod numbers;
+mod review;
+pub use review::Verification;
 mod sentences;
 pub use sentences::{Sentence, Verdict, sentences};
 use store::{Reader, vectors::Source};
@@ -45,6 +47,7 @@ pub struct Reference {
 
 #[derive(Serialize)]
 pub struct Answer {
+    pub verified: Verification,
     pub sentences: Vec<Sentence>,
     pub text: String,
     pub sources: Vec<Reference>,
@@ -135,8 +138,25 @@ pub fn answer(
     items: &[Evidence],
     valid: impl Fn() -> bool,
     emit: impl FnMut(&str) -> Result<()>,
+    review: Option<&dyn Fn() -> Result<()>>,
 ) -> Result<Answer> {
-    answer_with(dir, prompts, task, items, valid, emit, &Network)
+    answer_with(
+        dir,
+        prompts,
+        task,
+        items,
+        valid,
+        emit,
+        Output {
+            transport: &Network,
+            review,
+        },
+    )
+}
+
+struct Output<'a> {
+    transport: &'a dyn Transport,
+    review: Option<&'a dyn Fn() -> Result<()>>,
 }
 
 fn answer_with(
@@ -146,8 +166,10 @@ fn answer_with(
     items: &[Evidence],
     valid: impl Fn() -> bool,
     mut emit: impl FnMut(&str) -> Result<()>,
-    transport: &dyn Transport,
+    output: Output<'_>,
 ) -> Result<Answer> {
+    let Output { transport, review } = output;
+    let review = review.filter(|_| !matches!(task, AnswerTask::Expansion(_)));
     let (AnswerTask::Question(question)
     | AnswerTask::Summary(question)
     | AnswerTask::Expansion(question)) = task;
@@ -186,6 +208,7 @@ fn answer_with(
     }
     if chosen.is_empty() {
         return Ok(Answer {
+            verified: Verification::Skipped,
             sentences: sentences(EMPTY, question, &[]),
             text: EMPTY.into(),
             sources: vec![],
@@ -232,6 +255,7 @@ fn answer_with(
     }
     if manual
         && !prompts.ask(Notice {
+            verify: review.is_some(),
             request_id: 0,
             endpoint: url.to_string(),
             purpose: Purpose::Chat,
@@ -256,7 +280,7 @@ fn answer_with(
         .header("Content-Type", "application/json")
         .body(body.to_string());
     if !key.is_empty() {
-        request = request.bearer_auth(key);
+        request = request.bearer_auth(&key);
     }
     let request = request.build().map_err(|_| FAILED)?;
     let verify = || -> Result<()> {
@@ -281,7 +305,7 @@ fn answer_with(
         &counts,
     )
     .map_err(|_| STALE)?;
-    let (status, reader) = transport.execute(client, request)?;
+    let (status, reader) = transport.execute(client.clone(), request)?;
     response_status(status)?;
     let mut text = String::new();
     protocol.read(reader, |delta| {
@@ -296,8 +320,70 @@ fn answer_with(
     })?;
     db::success(dir, log).map_err(|_| "无法更新外发记录")?;
     verify()?;
+    let mut rows = sentences(&text, question, &sources);
+    let mut status = Verification::Skipped;
+    let mut quotes = vec![];
+    if let Some(start) = review
+        && rows.iter().any(|s| !s.ids.is_empty())
+    {
+        start()?;
+        let result = (|| {
+            let (content, files) = review::content(&text, &rows, &sources, &counts);
+            let body = protocol.grounded(model, review::SYSTEM, &content);
+            let mut req = client
+                .post(url.clone())
+                .timeout(std::time::Duration::from_secs(30))
+                .header("Content-Type", "application/json")
+                .body(body.to_string());
+            if !key.is_empty() {
+                req = req.bearer_auth(&key);
+            }
+            let req = req.build().map_err(|_| FAILED)?;
+            verify()?;
+            let id = db::begin_task(
+                dir,
+                &snapshot,
+                "chat",
+                &url.origin().ascii_serialization(),
+                if manual { "manual" } else { "auto" },
+                &files,
+                Some("verify"),
+            )
+            .map_err(|_| STALE)?;
+            let (code, reader) = transport.execute(client, req)?;
+            response_status(code)?;
+            let mut json = String::new();
+            protocol.read(reader, |part| {
+                if !valid() || json.len() + part.len() > 256 * 1024 {
+                    return Err(BAD);
+                }
+                json.push_str(part);
+                Ok(())
+            })?;
+            let checks = review::parse(&json, &rows, &sources)?;
+            db::success(dir, id).map_err(|_| FAILED)?;
+            Ok::<_, &'static str>(checks)
+        })();
+        verify()?;
+        if let Ok(checks) = result {
+            for (row, (verdict, matched)) in rows.iter_mut().zip(checks) {
+                row.verdict = row.verdict.max(verdict);
+                quotes.extend(matched);
+            }
+            status = Verification::Done;
+        } else {
+            status = Verification::Failed;
+        }
+    }
+    let mut sources = sources;
+    for (i, quote) in quotes {
+        if !sources[i].quotes.contains(&quote) {
+            sources[i].quotes.push(quote)
+        }
+    }
     Ok(Answer {
-        sentences: sentences(&text, question, &sources),
+        verified: status,
+        sentences: rows,
         text,
         sources,
         blocked,

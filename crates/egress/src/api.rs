@@ -324,6 +324,7 @@ fn call(
     if manual
         && !matches!(task, Task::Probe(_))
         && !prompts.ask(Notice {
+            verify: false,
             request_id: 0,
             endpoint: url.to_string(),
             purpose,
@@ -407,7 +408,9 @@ pub(super) use embedding::fingerprint;
 pub use embedding::{VectorAction, embed, set_embedding};
 
 mod answer;
-pub use answer::{Answer, AnswerTask, Evidence, Reference, Sentence, Verdict, answer, sentences};
+pub use answer::{
+    Answer, AnswerTask, Evidence, Reference, Sentence, Verdict, Verification, answer, sentences,
+};
 
 mod models;
 pub(crate) use models::key_account;

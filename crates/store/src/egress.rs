@@ -118,6 +118,7 @@ pub struct FileCount {
 
 #[derive(Serialize)]
 pub struct Record {
+    pub task: Option<String>,
     pub id: i64,
     pub at: i64,
     pub purpose: String,
@@ -137,12 +138,29 @@ pub fn begin(
     mode: &str,
     files: &[FileCount],
 ) -> Result<i64> {
+    begin_task(dir, expected, purpose, origin, mode, files, None)
+}
+
+pub fn begin_task(
+    dir: &Path,
+    expected: &Snapshot,
+    purpose: &str,
+    origin: &str,
+    mode: &str,
+    files: &[FileCount],
+    task: Option<&str>,
+) -> Result<i64> {
     let mut db = connect(&dir.join("main.db"), false)?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     ensure!(&read(&tx)? == expected, "外发设置已变更");
     let chars: i64 = files.iter().map(|f| f.chars).sum();
     // 旧库的 mode 只记录自动和手动触发。关闭档自动拦截时在文件明细中另记结果。
     let mut detail = serde_json::to_value(files)?;
+    if let Some(task) = task {
+        for file in detail.as_array_mut().unwrap() {
+            file["task"] = task.into();
+        }
+    }
     let trigger = if mode == "off" {
         ensure!(
             purpose == "ocr" && files.len() == 1 && files[0].pages == 0 && chars == 0,
@@ -176,7 +194,7 @@ pub fn list(dir: &Path, before: Option<i64>) -> Result<Vec<Record>> {
     let db = crate::Reader::open(dir)?;
     let mut stmt = db.0.prepare(
         "SELECT id,at,purpose,endpoint,
-          CASE WHEN json_extract(files,'$[0].blocked') THEN 'off' ELSE mode END,files,chars,ok
+          CASE WHEN json_extract(files,'$[0].blocked') THEN 'off' ELSE mode END,files,chars,ok,json_extract(files,'$[0].task')
         FROM egress_log WHERE id<?1 ORDER BY id DESC LIMIT 50",
     )?;
     let mut rows = stmt.query([before.unwrap_or(i64::MAX)])?;
@@ -191,6 +209,7 @@ pub fn list(dir: &Path, before: Option<i64>) -> Result<Vec<Record>> {
             files: serde_json::from_str(&r.get::<_, String>(5)?)?,
             chars: r.get(6)?,
             ok: r.get(7)?,
+            task: r.get(8)?,
         });
     }
     Ok(logs)
