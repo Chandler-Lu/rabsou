@@ -26,7 +26,11 @@ let privacy = { policy: { chat: { model: '', endpoint: '' }, embedding: { model:
   roots: roots.map(({ id }) => ({ id, identity: 'test-' + id, mode: null })) }
 
 window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
-  if (command === 'local_models') return missingOcrModels()
+  if (command === 'local_models') {
+    const data = missingOcrModels()
+    data.models[0].state = 'ready'
+    return data
+  }
   if (command === 'vector_storage') return []
   if (command === 'get_egress') return structuredClone(privacy)
   if (command === 'credential_saved') return false
@@ -779,7 +783,7 @@ window.checkPrivacy = async () => {
   if (!el('.privacy article').innerText.includes('2 页')) throw Error('外发记录不完整')
   await click('.privacy .heading button')
   await set('#ocr-address', '')
-  await set('#image-service', 'local', 'change')
+  await set('#image-service', 'local:medium', 'change')
   await click('.privacy .primary')
   const notice = { endpoint, purpose: 'ocr', files: [{ name: '合成图片', pages: [1], text: null }] }
   pushNotice({ ...notice, requestId: 1 })
@@ -814,7 +818,7 @@ function checkInsets(selector) {
 
 function missingOcrModels() {
   const models = ['medium', 'small', 'bge-small-zh-v1.5', 'multilingual-e5-small'].map((id, i) => ({
-    id, name: id, kind: i < 2 ? 'ocr' : 'embedding', source: 'builtin', state: 'missing',
+    id, name: i < 2 ? 'PP-OCRv6 ' + id : id, kind: i < 2 ? 'ocr' : 'embedding', source: 'builtin', state: 'missing',
     checked: false, total: 24000000, received: 0,
     assets: (i < 2 ? ['det.onnx', 'rec.onnx', 'dictionary.txt'] : ['model_int8.onnx', 'tokenizer.json']).map(name => ({ name })),
     preset: i < 2 ? null : { pooling: i === 2 ? 'cls' : 'mean', queryPrefix: 'query: ', passagePrefix: 'passage: ', maxTokens: 512 },
@@ -828,8 +832,8 @@ window.checkModels = async () => {
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
   const select = async (kind, id) => {
-    const field = el('#local-' + kind)
-    field.value = id
+    const field = el(kind === 'embedding' ? '#local-embedding' : '#' + kind + '-service')
+    field.value = kind === 'embedding' ? id : 'local:' + id
     field.dispatchEvent(new Event('change'))
     await nextFrame()
   }
@@ -916,8 +920,18 @@ window.checkModels = async () => {
     await click('.models .heading button')
     await click('.open-api')
     await click('.api-tabs [value=ocr]')
-    if (el('#local-ocr').value !== 'medium') throw Error('默认识别模型错误')
-    await select('ocr', 'small')
+    if (el('#local-ocr, .local-choice') || el('.providers').textContent.includes('本地识别模型')) throw Error('识别模型仍然单列')
+    for (const slot of ['image', 'embedded']) {
+      const field = el('#' + slot + '-service')
+      const [medium, small] = field.options
+      if (medium.value !== 'local:medium' || !medium.disabled || !medium.textContent.includes('未安装') ||
+        small.value !== 'local:small' || small.disabled || !small.textContent.includes('PP-OCRv6 small') ||
+        field.value || !field.selectedOptions[0].disabled || field.querySelector('option[value=local]')) throw Error('识别模型顺序或安装状态错误')
+    }
+    await select('image', 'small')
+    await select('embedded', 'medium')
+    if (el('#image-service').value !== 'local:small' || el('#embedded-service').value !== 'local:small')
+      throw Error('未安装的模型不应覆盖两处本地选择')
     await click('.api-tabs [value=embedding]')
     if (!el('#local-embedding option[value="bge-small-zh-v1.5"]').disabled) throw Error('未安装的向量模型可选')
     await select('embedding', 'custom-123456789012')
@@ -934,7 +948,7 @@ window.checkModels = async () => {
     await nextFrame()
     await select('embedding', 'custom-123456789012')
     await click('.api-tabs [value=ocr]')
-    await select('ocr', 'small')
+    await select('embedded', 'small')
     await click('.privacy .primary')
     if (data.ocr !== 'small' || data.embedding !== 'custom-123456789012' || downloads !== 2) throw Error('保存后模型选择错误')
     await click('.open-api')
@@ -958,7 +972,10 @@ window.checkModels = async () => {
     await click('.models .heading button')
     await click('.open-api')
     await click('.api-tabs [value=ocr]')
-    await select('ocr', 'custom-123456789013')
+    if (el('#image-service').value !== 'local:small' || el('#embedded-service').value !== 'local:small')
+      throw Error('未回显已保存的识别模型')
+    if (el('#image-service').options[2].value !== 'local:custom-123456789013') throw Error('导入的模型应排在外部接口前')
+    await select('image', 'custom-123456789013')
     await click('.privacy .primary')
     if (data.ocr !== 'custom-123456789013') throw Error('自定义识别模型选择错误')
     data.models.at(-1).state = 'changed'
@@ -2551,7 +2568,7 @@ window.checkImageProfiles = async () => {
   }
   try {
     await click('footer .local')
-    if (el('#image-service').value !== 'local' || el('#embedded-service').value !== 'local') throw Error('新配置应分别使用本地识别')
+    if (el('#image-service').value !== 'local:medium' || el('#embedded-service').value !== 'local:medium') throw Error('新配置应分别使用本地识别')
     await set('#embedded-service', 'vision')
     await set('#embedded-address', 'https://office.example/v1/responses')
     await set('#embedded-model', 'office')
@@ -2574,12 +2591,12 @@ window.checkImageProfiles = async () => {
     if (el('#api-model').value !== 'image' || el('#embedded-model').value !== 'office'
       || el('#ocr-address').value !== 'https://image.example/v1/chat/completions'
       || el('#embedded-address').value !== 'https://office.example/v1/responses' || el(officeKey).value || el(imageKey).value) throw Error('重开时配置错误')
-    await set('#embedded-service', 'local')
+    await set('#embedded-service', 'local:medium')
     if (el('#pdf-service').value !== 'pages' || el('#image-service').value !== 'vision') throw Error('关闭内嵌外发影响独立图片')
     await click('.privacy .actions button')
     await click('footer .local')
     if (el('#embedded-service').value !== 'vision') throw Error('取消后修改仍生效')
-    await set('#image-service', 'local')
+    await set('#image-service', 'local:medium')
     if (el('#embedded-service').value !== 'vision' || el('#pdf-service').value !== 'local') throw Error('独立图片与扫描页设置错误')
     await set('#embedded-service', 'follow')
     await click('.privacy .primary')

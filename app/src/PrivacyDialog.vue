@@ -24,6 +24,7 @@ function profile(p: Privacy['policy'], slot: ImageSlot) {
   return slot === 'image' ? p : p.embedded
 }
 const imageSlots = ['image', 'embedded'] as const
+const remoteImages = computed(() => Object.entries(t.images).filter(([code]) => code !== 'local'))
 const imageRows = computed(() => imageSlots.map(slot => ({
   slot, spec: profile(rules.value!.policy, slot), kind: slot === 'image' ? 'vision' : 'embedded',
 } as const)))
@@ -184,14 +185,31 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
   finally { busy.value = false }
 }
 
+function imageChoice(spec: ImageSpec | null) {
+  if (spec?.image !== 'local') return spec?.image ?? 'follow'
+  return selected.value && !selected.value.disabled ? 'local:' + selected.value.id : ''
+}
+
 function selectImage(slot: ImageSlot, event: Event) {
-  const value = (event.target as HTMLSelectElement).value as ImageSpec['image'] | 'follow'
+  const field = event.target as HTMLSelectElement
   const policy = rules.value!.policy
   const previous = profile(policy, slot)
+  if (!field.selectedOptions.length || field.selectedOptions[0].disabled) {
+    field.value = imageChoice(previous)
+    return
+  }
+  // 本地识别共用模型。仅切换本地档位时保留其他服务的凭据和外发规则。
+  const local = field.value.startsWith('local:')
+  if (local) {
+    choose('ocr', field.value.slice('local:'.length))
+    if (previous?.image === 'local') return
+  }
+  const value = local ? 'local' : field.value as ImageSpec['image'] | 'follow'
   if (previous?.image === 'ocrspace') previous.endpoint = ''
   if (value === 'follow') policy.embedded = null
   else if (slot === 'image') policy.image = value
   else policy.embedded = { endpoint: '', model: '', ...policy.embedded, image: value }
+  if (policy.image !== 'local' && policy.embedded?.image !== 'local') delete edits.value.ocr
   changed(slot)
 }
 
@@ -351,18 +369,14 @@ defineExpose({ show, refresh })
             <input v-model="tab" type="radio" name="api-tab" :value="code" :disabled="busy" />{{ text }}
           </label>
         </div>
-        <fieldset v-if="tab !== 'chat'" class="local-choice stack" :class="tab" :disabled="busy">
+        <fieldset v-if="tab === 'embedding'" class="local-choice stack" :disabled="busy">
           <p v-if="modelError" class="caution">{{ feedback(modelError) }}</p>
           <p v-else-if="!catalog">{{ modelText.loading }}</p>
           <template v-else>
-            <label class="line">{{ modelText.localLabel[tab] }}
-              <select :id="'local-' + tab" :value="selection ?? ''" @change="choose(tab, ($event.target as HTMLSelectElement).value || null)">
-                <option v-if="tab === 'embedding'" value="">{{ modelText.none }}</option>
-                <option v-for="m in options" :key="m.id" :value="m.id"
-                  :disabled="m.state !== 'ready' && m.state !== 'changed' && !(m.kind === 'ocr' && m.source === 'builtin')">
-                  {{ m.name }}<template v-if="m.kind === 'ocr' && m.source === 'builtin'"> · {{ m.id === 'medium' ? modelText.high : modelText.light }}</template>
-                  <template v-if="m.state !== 'ready'"> · {{ modelText.states[m.state] }}</template>
-                </option>
+            <label class="line">{{ modelText.localLabel }}
+              <select id="local-embedding" :value="selection ?? ''" @change="choose('embedding', ($event.target as HTMLSelectElement).value || null)">
+                <option value="">{{ modelText.none }}</option>
+                <option v-for="m in options" :key="m.id" :value="m.id" :disabled="m.disabled">{{ m.label }}</option>
               </select>
             </label>
             <div v-if="selected && selected.source !== 'builtin'" class="line">
@@ -373,13 +387,24 @@ defineExpose({ show, refresh })
           </template>
         </fieldset>
         <fieldset v-if="tab === 'ocr'" :disabled="busy" class="providers stack">
+          <p v-if="modelError" class="caution">{{ feedback(modelError) }}</p>
           <section v-for="{ slot, spec, kind } in imageRows" :key="slot" class="stack" :class="{ divider: slot === 'embedded' }">
             <label class="line">{{ t[slot] }}
-              <select :id="slot + '-service'" :value="spec?.image ?? 'follow'" @change="selectImage(slot, $event)">
+              <select :id="slot + '-service'" :value="imageChoice(spec)" @change="selectImage(slot, $event)">
+                <option v-for="m in options" :key="m.id" :value="'local:' + m.id" :disabled="m.disabled">{{ m.label }}</option>
+                <option v-if="spec?.image === 'local' && (!selected || selected.disabled)" value="" disabled hidden>
+                  {{ selected ? t.images.local + ' · ' + modelText.states[selected.state] : modelError ? t.images.local : modelText.loading }}
+                </option>
                 <option v-if="slot === 'embedded'" value="follow">{{ t.followImage }}</option>
-                <option v-for="(text, code) in t.images" :key="code" :value="code">{{ text }}</option>
+                <option v-for="[code, text] in remoteImages" :key="code" :value="code">{{ text }}</option>
               </select>
             </label>
+            <div v-if="spec?.image === 'local' && selected && selected.source !== 'builtin'
+              && (slot === 'image' || rules.policy.image !== 'local')" class="line">
+              <small>{{ modelText.unverified }}</small>
+              <button v-if="selected.state === 'changed' && edits.ocr === undefined" class="link confirm-model"
+                @click="choose('ocr', selected.id)">{{ modelText.use }}</button>
+            </div>
             <p v-if="slot === 'embedded'">{{ t.embeddedHint }}</p>
             <p v-if="spec && preset(spec.image)">{{ t[spec.image] }}</p>
             <label v-if="spec?.image === 'ocrspace'" class="line">{{ t.proAddress }}
@@ -543,7 +568,8 @@ defineExpose({ show, refresh })
 .local.automatic, .caution { color: var(--warning); }
 .local.automatic i { background: currentColor; }
 .scroll button { color: var(--green); }
-.providers, .local-choice.ocr { --field-width: min(70%, calc(100% - 110px)); }
+.providers { --field-width: min(70%, calc(100% - 110px)); }
+.providers select:has(option:checked:disabled), .providers option:disabled, .local-choice option:disabled { color: var(--muted); }
 .providers .line, .api-fields .line { white-space: nowrap; }
 :is(.providers, .api-fields, .local-choice) label.line > :is(input, select) { width: var(--field-width); text-overflow: ellipsis; }
 .key-note { display: flex; flex-wrap: wrap; gap: var(--row-gap); align-items: flex-start; }

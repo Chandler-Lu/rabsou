@@ -429,7 +429,7 @@ export const modelText = {
   verifying: '正在校验…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
   title: '本地模型',
   groups: { ocr: '文字识别模型', embedding: '向量模型' },
-  localLabel: { ocr: '本地识别模型', embedding: '本地向量模型' },
+  localLabel: '本地向量模型',
   selectionHint: '当前使用本地向量模型。文件和提问的向量均在本机计算。回答仍使用对话服务。切换模型后请重新启用相应文件夹。',
   none: '不使用本地向量模型',
   states: { missing: '未安装', downloading: '下载中', ready: '可用', incomplete: '不完整', changed: '文件已变化，试运行通过', unreachable: '找不到文件，已暂停' },

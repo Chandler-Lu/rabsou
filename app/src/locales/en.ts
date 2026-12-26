@@ -382,7 +382,7 @@ export const modelText = {
   verifying: 'Verifying…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
   title: 'Local models',
   groups: { ocr: 'Text recognition models', embedding: 'Embedding models' },
-  localLabel: { ocr: 'Local OCR model', embedding: 'Local embedding model' },
+  localLabel: 'Local embedding model',
   selectionHint: 'Files and questions are embedded locally. Answers still use your chat service. Re-enable folders after switching models.',
   none: 'No local embedding model',
   states: { missing: 'Not installed', downloading: 'Downloading', ready: 'Ready', incomplete: 'Incomplete', changed: 'Files changed, test passed', unreachable: 'File missing, paused' },

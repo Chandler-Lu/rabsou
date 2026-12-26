@@ -379,7 +379,7 @@ export const modelText = {
   verifying: '検証中…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
   title: 'ローカルモデル',
   groups: { ocr: '文字認識モデル', embedding: '埋め込みモデル' },
-  localLabel: { ocr: 'ローカル認識モデル', embedding: 'ローカル埋め込みモデル' },
+  localLabel: 'ローカル埋め込みモデル',
   selectionHint: 'ファイルと質問のベクトルをローカルで計算します。回答にはチャットサービスを使用します。モデル変更後はフォルダーを再度有効にしてください。',
   none: 'ローカルの埋め込みモデルを使用しない',
   states: { missing: '未インストール', downloading: 'ダウンロード中', ready: '使用可能', incomplete: '不完全', changed: 'ファイル変更済み・テスト成功', unreachable: 'ファイルが見つからないため一時停止中' },

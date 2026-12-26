@@ -257,6 +257,17 @@ pub fn add(data: &Path, input: CustomModel) -> Result<String> {
     Ok(id)
 }
 
+/// 接口设置只允许选择已安装的模型。旧配置迁移和备份恢复仍可保留待下载的识别档位。
+pub fn select_installed(data: &Path, kind: Kind, id: Option<&str>) -> Result<()> {
+    if kind == Kind::Ocr
+        && let Some(model) = id.and_then(ocr_model)
+        && model.verified(data).is_none()
+    {
+        return Err(MISSING);
+    }
+    select(data, kind, id)
+}
+
 pub fn select(data: &Path, kind: Kind, id: Option<&str>) -> Result<()> {
     let _lock = lock(data)?;
     let mut cfg = Config::load(data)?;
@@ -445,6 +456,25 @@ mod tests {
         fs::write(data.join(CONFIG), "invalid").unwrap();
         assert!(select(data, Kind::Ocr, Some("small")).is_err());
         assert_eq!(fs::read_to_string(data.join(CONFIG)).unwrap(), "invalid");
+    }
+
+    #[test]
+    fn settings_reject_missing_or_incomplete_ocr_without_changing_the_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let original = selected_ocr(data).unwrap();
+        let other = if original == "medium" {
+            Model::Small
+        } else {
+            Model::Medium
+        };
+        let change = || select_installed(data, Kind::Ocr, Some(ocr_id(other)));
+        assert_eq!(change(), Err(MISSING));
+        let folder = ocr::models::directory(data);
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(other.assets()[0].name), b"partial").unwrap();
+        assert_eq!(change(), Err(MISSING));
+        assert_eq!(selected_ocr(data).unwrap(), original);
     }
 
     #[test]

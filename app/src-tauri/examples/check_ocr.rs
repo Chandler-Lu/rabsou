@@ -32,16 +32,16 @@ fn verify() -> Result<(), &'static str> {
     assert!(missing.needs_model && missing.indexed == 0 && missing.failed == 2);
     let mut query_id = 0;
     for model in [Model::Medium, Model::Small, Model::Medium] {
-        local_models::select(
-            data,
-            local_models::Kind::Ocr,
-            Some(local_models::ocr_id(model)),
-        )?;
         fs::create_dir_all(directory(data)).unwrap();
         for asset in model.assets() {
             fs::copy(models.join(asset.name), directory(data).join(asset.name)).unwrap();
         }
         assert!(model.verified(data).is_some());
+        local_models::select_installed(
+            data,
+            local_models::Kind::Ocr,
+            Some(local_models::ocr_id(model)),
+        )?;
         let report = indexer::index(data).unwrap();
         println!(
             "{model:?} 索引={} 失败={} 新识别={} 复用页={}",
@@ -114,7 +114,7 @@ fn verify() -> Result<(), &'static str> {
         ("medium", 0, 2),
         (custom.as_str(), 0, 2),
     ] {
-        local_models::select(data, local_models::Kind::Ocr, Some(id))?;
+        local_models::select_installed(data, local_models::Kind::Ocr, Some(id))?;
         let report = indexer::index(data).unwrap();
         assert_eq!((report.ocr_pages, report.ocr_reused), (new, reused));
         assert_eq!(report.failed, 0);

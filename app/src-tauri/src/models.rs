@@ -77,7 +77,7 @@ pub async fn set_local_model(
 ) -> Result<Status> {
     state
         .run(&app, move |dir, _| {
-            local_models::select(dir, kind, id.as_deref())
+            local_models::select_installed(dir, kind, id.as_deref())
         })
         .await
 }

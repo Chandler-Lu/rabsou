@@ -429,7 +429,7 @@ export const modelText = {
   verifying: '正在驗證…', size: (n: number) => (n / 1e6).toFixed(1) + ' MB',
   title: '本機模型',
   groups: { ocr: '文字辨識模型', embedding: '向量模型' },
-  localLabel: { ocr: '本機辨識模型', embedding: '本機向量模型' },
+  localLabel: '本機向量模型',
   selectionHint: '目前使用本機向量模型。檔案和問題的向量均在本機計算。回答仍使用對話服務。切換模型後請重新啟用相應資料夾。',
   none: '不使用本機向量模型',
   states: { missing: '未安裝', downloading: '下載中', ready: '可用', incomplete: '不完整', changed: '檔案已變更，試執行通過', unreachable: '找不到檔案，已暫停' },

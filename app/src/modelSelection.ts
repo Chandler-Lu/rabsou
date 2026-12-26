@@ -8,7 +8,14 @@ export function useModelSelection(opened: Ref<boolean>, tab: Ref<ModelKind | 'ch
   const error = ref('')
   // undefined 保留原选择，null 切回接口向量模型。
   const edits = ref<Partial<Record<ModelKind, string | null>>>({})
-  const options = computed(() => catalog.value?.models.filter(m => m.kind === tab.value) ?? [])
+  const options = computed(() => (catalog.value?.models ?? []).filter(m => m.kind === tab.value).map(m => {
+    const label = [m.name]
+    if (m.kind === 'ocr') {
+      label.push(m.source === 'builtin' ? (m.id === 'medium' ? t.high : t.light) : t.sources[m.source])
+    }
+    if (m.state !== 'ready') label.push(t.states[m.state])
+    return { ...m, label: label.join(' · '), disabled: m.state !== 'ready' && m.state !== 'changed' }
+  }))
   const embedding = computed(() => edits.value.embedding === undefined ? catalog.value?.embedding : edits.value.embedding)
   const selection = computed(() => tab.value === 'ocr' ? edits.value.ocr ?? catalog.value?.ocr : embedding.value)
   const selected = computed(() => options.value.find(m => m.id === selection.value))
@@ -34,8 +41,9 @@ export function useModelSelection(opened: Ref<boolean>, tab: Ref<ModelKind | 'ch
   })
 
   function choose(kind: ModelKind, id: string | null) {
-    const changed = options.value.some(m => m.id === id && m.state === 'changed')
-    if (id === catalog.value?.[kind] && !changed) delete edits.value[kind]
+    const model = options.value.find(m => m.id === id && m.kind === kind)
+    if (id === null ? kind !== 'embedding' : !model || model.disabled) return
+    if (id === catalog.value?.[kind] && model?.state !== 'changed') delete edits.value[kind]
     else edits.value[kind] = id
   }
 
