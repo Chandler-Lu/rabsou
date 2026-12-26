@@ -89,7 +89,7 @@ pub async fn evidence_add(
 ) -> Result<()> {
     tauri::async_runtime::spawn_blocking(move || {
         let (s, project) = session(&app, generation)?;
-        if !matches!(origin.as_str(), "preview" | "answer" | "compare" | "table")
+        if !matches!(origin.as_str(), "preview" | "answer" | "compare")
             || selections.is_empty()
             || question.as_ref().is_some_and(|q| q.chars().count() > 2000)
         {

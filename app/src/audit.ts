@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Log } from './backend'
-import { answerText as answer, privacyText as privacy, tableText } from './messages'
+import { answerText as answer, privacyText as privacy } from './messages'
 import { feedback } from './locales/feedback'
 
 export function auditLabel(log: Pick<Log, 'purpose' | 'task' | 'files'>) {
@@ -12,7 +12,7 @@ export function auditLabel(log: Pick<Log, 'purpose' | 'task' | 'files'>) {
     case 'summary': return answer.summarize
     case 'map': return answer.map
     case 'merge': return answer.merge
-    case 'extract': return tableText.task
+    case 'extract': return answer.legacyExtraction
     case 'verify': return answer.review
     case 'rewrite': return answer.rewrite
     default: {

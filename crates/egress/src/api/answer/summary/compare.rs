@@ -102,16 +102,15 @@ impl DocumentPlan {
         if !valid() || self.count().0 == other.count().0 {
             return Err(STALE);
         }
-        let batch = Batch::prepare_with(
+        let batch = Batch::prepare(
             dir,
             prompts,
             &[
                 (self.items[0].source, self.chars),
                 (other.items[0].source, other.chars),
             ],
-            None,
             verify,
-            Some(total),
+            total,
         )?;
         let mut report = || {
             progress.done += 1;

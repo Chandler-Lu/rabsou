@@ -181,7 +181,7 @@ fn response_status(status: u16) -> Result<()> {
 
 mod batch;
 mod protocol;
-pub use batch::Batch;
+use batch::Batch;
 pub(crate) use protocol::Protocol;
 
 fn vectors(reader: impl Read, count: usize) -> Result<Vec<Vec<f32>>> {
@@ -301,10 +301,10 @@ fn call_scoped(
     prompts: &Confirmations,
     task: Task<'_>,
     transport: &dyn Transport,
-    follow: Option<(&db::Snapshot, Option<usize>)>,
+    follow: Option<&Followup>,
 ) -> Result<Reply> {
     let snapshot = db::load(dir).map_err(|_| crate::READ)?;
-    if follow.is_some_and(|(s, _)| *s != snapshot) {
+    if follow.is_some_and(|f| *f.snapshot != snapshot) {
         return Err("资料或设置已更新，请重新提问");
     }
     let policy = settings(&snapshot)?.policy;
@@ -409,7 +409,7 @@ fn call_scoped(
         if manual { "manual" } else { "auto" },
         &[db::FileCount {
             kind: None,
-            turn: follow.and_then(|(_, turn)| turn),
+            turn: follow.map(|f| f.turn),
             path: label.into(),
             chars: question.chars().count() as i64,
             pages: u32::from(vision),
@@ -455,8 +455,8 @@ pub use embedding::{VectorAction, embed, set_embedding};
 
 mod answer;
 pub use answer::{
-    Answer, AnswerTask, Cell, DocumentPlan, Evidence, Field, Followup, Progress, Reference,
-    Sentence, Verdict, Verification, answer, extract_cells, location, sentences, validate_fields,
+    Answer, AnswerTask, DocumentPlan, Evidence, Followup, Progress, Reference, Sentence, Verdict,
+    Verification, answer, location, sentences,
 };
 
 mod models;

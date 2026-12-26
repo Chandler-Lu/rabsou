@@ -1,12 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { ref } from 'vue'
-import { backend, type Reference, type Evidence } from './backend'
+import { backend, type Reference, type EvidenceOrigin } from './backend'
 import { evidenceText as t } from './messages'
 import { feedback } from './locales/feedback'
 import { excerpts } from './evidence'
 
-const props = defineProps<{ generation: number, sources: Reference[], origin: Evidence['origin'], question?: string }>()
+const props = defineProps<{ generation: number, sources: Reference[], origin: EvidenceOrigin, question?: string }>()
 const added = ref(false)
 const busy = ref(false)
 const error = ref('')

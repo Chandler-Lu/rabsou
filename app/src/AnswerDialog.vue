@@ -112,7 +112,6 @@ async function jump(source?: Reference) {
 
 function forget() {
   waiting = false
-  if (current.value && documentMode.value) void backend.cancelTask(current.value).catch(() => {})
   documentMode.value = choosing.value = false
   documents.value = []
   if (current.value) void backend.stopAnswer(current.value).catch(() => {})

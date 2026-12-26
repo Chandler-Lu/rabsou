@@ -21,8 +21,6 @@ import CatalogDialog from './CatalogDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import EvidenceDialog from './EvidenceDialog.vue'
 import { evidenceText } from './messages'
-import TableDialog from './TableDialog.vue'
-import { tableText as table } from './messages'
 import AnswerDialog from './AnswerDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
@@ -45,10 +43,9 @@ const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, select
 const picking = ref(false)
 const picked = ref<number[]>([])
 const evidenceDialog = ref<InstanceType<typeof EvidenceDialog>>()
-const tableDialog = ref<InstanceType<typeof TableDialog>>()
 function togglePick(id: number) {
   if (picked.value.includes(id)) picked.value = picked.value.filter(v => v !== id)
-  else if (picked.value.length < 50) picked.value.push(id)
+  else if (picked.value.length < 2) picked.value.push(id)
 }
 watch([issued, () => status.value?.generation], () => {
   picking.value = false
@@ -446,9 +443,8 @@ onUnmounted(() => {
         <span v-if="problem" role="alert">{{ feedback(problem) }}</span>
         <button class="tool narrow" :disabled="pending || approximating || within.length >= 4" @click="refine">{{ u.within }}</button>
         <template v-if="!temporary && issued">
-          <button class="tool pick" :disabled="pending || approximating" :aria-pressed="picking" @click="picking = !picking; picked = []">{{ picking ? table.cancel : table.select }}</button>
+          <button class="tool pick" :disabled="pending || approximating" :aria-pressed="picking" @click="picking = !picking; picked = []">{{ picking ? f.cancel + ' · ' + picked.length + '/2' : answerText.pickCompare }}</button>
           <button v-if="picking && picked.length === 2" class="tool compare" @click="answers?.showFiles([...picked])">{{ answerText.compare }}</button>
-          <button v-if="picking" class="tool extract" :disabled="!picked.length" @click="tableDialog?.show(issued, status!.generation, picked)">{{ table.title }} · {{ picked.length }}/50</button>
         </template>
         <button class="tool export" :disabled="pending || approximating" @click="output">{{ u.export }}</button>
         <span v-if="approximating">{{ u.searching }}</span>
@@ -480,6 +476,7 @@ onUnmounted(() => {
             :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
             :class="{ current: selected === windowRows.start + i, approximate: hit.approx }" :aria-current="selected === windowRows.start + i"
             @contextmenu.prevent="context($event, hit.fileId)"
+            :disabled="picking && picked.length === 2 && !picked.includes(hit.fileId)"
             :aria-pressed="picking ? picked.includes(hit.fileId) : undefined"
             @click="selected = windowRows.start + i; if (picking) togglePick(hit.fileId); else if (previewShown) remember()" @dblclick="!picking && open(windowRows.start + i)"
             @focus="selected = windowRows.start + i">
@@ -605,6 +602,5 @@ onUnmounted(() => {
   <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc="menuFile = 0"
     @click="answers?.showFiles([menuFile]); menuFile = 0">{{ answerText.summarize }}</button>
   <EvidenceDialog v-if="!temporary && status" ref="evidenceDialog" :generation="status.generation" />
-  <TableDialog ref="tableDialog" />
   <SettingsDialog ref="settings" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

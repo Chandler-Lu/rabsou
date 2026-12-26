@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use super::*;
-use crate::tables::Tasks;
 use std::{path::Path, sync::Arc};
 use text::Loc;
 const STALE: &str = "资料或设置已更新，请重新提问";
@@ -168,11 +167,9 @@ async fn run(
         let dir = data_dir(&app)?;
         let desktop = app.state::<Desktop>();
         let session = desktop.session()?;
-        let tasks = app.state::<Tasks>();
         let active = app.state::<Active>();
         let valid = || {
-            tasks.valid(req.id)
-                && active.0.load(Ordering::Acquire) < req.id
+            active.0.load(Ordering::Acquire) < req.id
                 && desktop.session().is_ok_and(|s| Arc::ptr_eq(&session, &s))
         };
         if !valid()
@@ -200,7 +197,7 @@ async fn run(
             return Err(STALE);
         }
         let mut slot = active.1.lock().unwrap();
-        if !tasks.valid(req.id) {
+        if active.0.load(Ordering::Acquire) >= req.id {
             return Err(STALE);
         }
         *slot = Some(Conversation {

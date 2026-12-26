@@ -12,7 +12,6 @@ use tiny_http::{Response, Server};
 
 const QUOTE: &str = "共同事实";
 const MARKER: &str = "仅限原文";
-const FIELDS: [&str; 6] = ["甲方", "乙方", "金额", "日期", "备注", "期限"];
 
 fn reply(req: &Value) -> String {
     let raw = req["messages"][1]["content"].as_str().unwrap();
@@ -46,18 +45,6 @@ fn reply(req: &Value) -> String {
     if data["points"].is_array() {
         assert!(!raw.contains(MARKER));
         return format!("{QUOTE}[1]。");
-    }
-    if data["fields"].is_array() {
-        assert!(materials.unwrap().len() <= 6);
-        return json!({"fields":{
-            "甲方":{"id":1,"value":"甲公司","quote":"甲公司"},
-            "乙方":{"id":1,"value":"乙公司","quote":"乙公司"},
-            "金额":{"id":1,"value":125,"quote":"125 元"},
-            "日期":{"id":1,"value":"2026-03-02","quote":"2026年3月2日"},
-            "备注":{"id":1,"value":"未提及","quote":"虚构引文"},
-            "期限":{"value":null,"reason":"缺少期限"}
-        }})
-        .to_string();
     }
     if let Some(history) = data["history"].as_array() {
         assert!((1..=2).contains(&history.len()));
@@ -290,48 +277,6 @@ fn evidence_loopback_regression() {
     thread::sleep(Duration::from_millis(50));
     assert_eq!(local.sent.load(SeqCst) - before, 2);
     println!("长文件=10 字数=50000..200000 对比=10 取消后新请求=0");
-    let items = docs
-        .iter()
-        .map(|doc| (doc[0].source, 3000))
-        .collect::<Vec<_>>();
-    let batch = Batch::prepare(p, &prompts, &items, None, false).unwrap();
-    let fields = FIELDS
-        .into_iter()
-        .zip(["text", "text", "money", "date", "text", "text"])
-        .map(|(name, kind)| {
-            serde_json::from_value::<Field>(json!({"name":name,"hint":"","kind":kind})).unwrap()
-        })
-        .collect::<Vec<_>>();
-    for (i, doc) in docs.iter().enumerate() {
-        let refs = references(
-            &Reader::open(p).unwrap(),
-            &doc[..6].iter().collect::<Vec<_>>(),
-        )
-        .unwrap();
-        let materials = refs
-            .iter()
-            .map(|r| json!({"id":r.id,"text":r.body}))
-            .collect::<Vec<_>>();
-        let content = json!({"fields":fields,"materials":materials}).to_string();
-        let raw = batch
-            .chat(
-                "extract",
-                &[(items[i].0.file, 3000)],
-                "抽取",
-                &content,
-                || true,
-            )
-            .unwrap();
-        let cells = extract_cells(&raw, &fields, &refs).unwrap();
-        for (name, value) in FIELDS.iter().zip(["甲公司", "乙公司", "125", "2026-03-02"]) {
-            let cell = &cells[*name];
-            assert_eq!(cell.value.as_deref(), Some(value));
-            assert!(refs[0].body.contains(cell.quote.as_deref().unwrap()));
-        }
-        for name in &FIELDS[4..] {
-            assert!(cells[*name].value.is_none() && cells[*name].reason.is_some())
-        }
-    }
     let mut logs = 0;
     let mut cursor = None;
     loop {
@@ -344,5 +289,5 @@ fn evidence_loopback_regression() {
         cursor = page.last().map(|row| row.id);
     }
     assert_eq!(logs, local.sent.load(SeqCst));
-    println!("合成合同=20 字段=6 核实值=80 有原因空格=40 总请求={logs} 审计行={logs}");
+    println!("总请求={logs} 审计行={logs}");
 }

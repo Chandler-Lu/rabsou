@@ -167,15 +167,12 @@ export type FileFilter = {
 export type Outline = { name: string, chars: number, sections: { label: string, first: number, end: number, chars: number }[] }
 export type DocumentRequest = { id: number, generation: number, queryId: number, question: string, files: { fileId: number, first: number, end: number }[] }
 type DocumentProgress = { done: number, total: number, verifying: boolean }
-export type Field = { name: string, hint: string, kind: 'text' | 'number' | 'money' | 'date' }
-export type Template = { id: number, name: string, fields: Field[] }
-export type Cell = { value: string, id: string, quote: string } | { value: null, reason: string }
-export type TableRow = { fileId: number, name: string, relative: string, cells: Record<string, Cell>, sources: Reference[], error: string | null }
 export type Verdict = 'supported' | 'partial' | 'unsupported'
 export type CheckedSentence = { group?: 'same' | 'different' | 'only_a' | 'only_b', start: number, end: number, ids: string[], verdict: Verdict, reason: string | null }
+export type EvidenceOrigin = 'answer' | 'preview' | 'compare'
 export type Evidence = {
   id: number, fileId: number, name: string, relPath: string, location: string, quote: string, note: string | null,
-  origin: 'answer' | 'table' | 'preview' | 'compare', question: string | null, created: number, stale: boolean
+  origin: EvidenceOrigin | 'table', question: string | null, created: number, stale: boolean
 }
 export type Selection = { fileId: number, start: number, end?: number, quote?: string }
 export type EvidenceOutput = { format: 'md', body: string } | { format: 'docx', body: { style: string, text: string }[] }
@@ -284,16 +281,7 @@ export const backend = {
     onProgress.onmessage = receive
     return core().invoke<Answer>(req.files.length === 2 ? 'compare_files' : 'summarize_file', { req, onProgress })
   },
-  templates: () => core().invoke<Template[]>('templates_list'),
-  saveTemplate: (name: string, fields: Field[]) => core().invoke<number>('templates_save', { name, fields }),
-  deleteTemplate: (id: number) => core().invoke<void>('templates_delete', { id }),
-  extractTable(req: { id: number, generation: number, queryId: number, fileIds: number[], fields: Field[] }, receive: (row: TableRow) => void) {
-    const onRow = new (core().Channel)<TableRow>()
-    onRow.onmessage = receive
-    return core().invoke<void>('extract_table', { req, onRow })
-  },
-  cancelTask: (id: number) => core().invoke<void>('cancel_task', { id }),
-  evidenceAdd: (generation: number, selections: Selection[], origin: Evidence['origin'], question?: string) =>
+  evidenceAdd: (generation: number, selections: Selection[], origin: EvidenceOrigin, question?: string) =>
     core().invoke<void>('evidence_add', { generation, selections, origin, question }),
   evidenceList: (generation: number) => core().invoke<Evidence[]>('evidence_list', { generation }),
   evidenceContext: (generation: number, id: number) => core().invoke<string[]>('evidence_context', { generation, id }),
@@ -301,7 +289,6 @@ export const backend = {
     core().invoke<void>('evidence_update', { generation, id, note, order }),
   evidenceDelete: (generation: number, id: number) => core().invoke<void>('evidence_delete', { generation, id }),
   evidenceExport: (generation: number, output: EvidenceOutput) => core().invoke<boolean>('evidence_export', { generation, output }),
-  exportTable: (fields: Field[], rows: TableRow[]) => core().invoke<boolean>('export_table', { fields, rows }),
   closeConversation: (conversation: number) => core().invoke<void>('close_conversation', { conversation }),
   stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),
   interpret: (question: string, today: string, smart = false) =>

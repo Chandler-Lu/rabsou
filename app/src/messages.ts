@@ -43,7 +43,6 @@ function section<K extends keyof Messages>(key: K): Messages[K] {
 }
 
 export const evidenceText = section('evidenceText')
-export const tableText = section('tableText')
 export const answerText = section('answerText')
 export const naturalText = section('naturalText')
 export const regexHelp = section('regexHelp')

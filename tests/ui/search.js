@@ -433,7 +433,7 @@ window.checkPreview = async () => {
     assertFocus(2)
     if (!el('.preview-tools').textContent.includes('采购!B10')) throw Error('单元格跳转错误')
     await press('Enter')
-    el('.preview-head button:nth-of-type(2)').click()
+    el('.preview-head button[aria-label="在文件夹中显示"]').click()
     await frames()
     if (opened !== 1 || revealed !== 1) throw Error('文件操作未发送')
     el('.column-toggle').click()
@@ -2762,65 +2762,6 @@ window.checkAnswerCopy = async () => {
   }
 }
 
-window.checkTable = async (save = false) => {
-  const core = window.__TAURI__.core, original = core.invoke
-  const el = s => document.querySelector(s)
-  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
-  const type = (s, text) => { el(s).value = text; el(s).dispatchEvent(new Event('input')) }
-  let saved = [], runs = 0, exported = 0
-  core.invoke = async (cmd, args) => {
-    if (cmd === 'search') {
-      const hits = rows.slice(0, 2)
-      args.onEvent.onmessage({ event: 'batch', data: { hits, verified: 2 } })
-      args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1, 2], scores: [2, 1], elapsedMs: 1 } })
-      return
-    }
-    if (cmd === 'templates_list') return saved
-    if (cmd === 'templates_save') { saved = [{ id: 1, ...args }]; return 1 }
-    if (cmd === 'extract_table') {
-      runs++
-      const { req, onRow } = args
-      if (req.fileIds.join() !== (runs === 1 ? '1,2' : '2') || req.fields[0].name !== '总价') throw Error('请求范围异常')
-      for (const fileId of req.fileIds) {
-        const sources = [{ offset: 20, fileId, name: '示例', id: '1', body: '条目 125 元', location: '第 1 页', before: '', after: '', quotes: [] }]
-        const cells = { 总价: { value: '125', id: '1', quote: '125 元' } }
-        onRow.onmessage({ fileId, name: '示例', relative: '资料/示例', sources, cells, error: fileId === 2 && runs === 1 ? '请求超时' : null })
-      }
-      return
-    }
-    if (cmd === 'export_table') { exported = args.rows.filter(r => !r.error).length; return true }
-    return original(cmd, args)
-  }
-  try {
-    type('.searchbox input', '样本')
-    await pause(300)
-    await click('.summary .pick')
-    await click('.result[data-index="0"]')
-    await click('.result[data-index="1"]')
-    await click('.summary .extract')
-    type('.table-dialog .field input', '总价')
-    type('.table-dialog .templates input', '示例模板')
-    await nextFrame()
-    await click('.table-dialog .templates button')
-    await click('.table-dialog .start')
-    await pause(120)
-    await click('.table-dialog td.caution button')
-    await click('.table-dialog .cell')
-    if (save) await click('.table-dialog .add-evidence')
-    if (el('.table-dialog mark')?.textContent !== '125 元') throw Error('引文定位错误')
-    await click('.table-dialog .heading button')
-    await click('.table-dialog .heading button')
-    if (!el('.table-dialog .actions .caution')) throw Error('未提醒导出')
-    await click('.table-dialog .download')
-    await click('.table-dialog .heading button')
-    if (exported !== 2 || runs !== 2 || saved.length !== 1 || el('.table-dialog').open) throw Error('未单独重试或导出')
-    return { exported, runs, templates: saved.length }
-  } finally {
-    el('.table-dialog')?.close()
-    core.invoke = original
-  }
-}
-
 window.checkFileSummary = async () => {
   const core = window.__TAURI__.core, original = core.invoke
   const el = s => document.querySelector(s)
@@ -2836,7 +2777,7 @@ window.checkFileSummary = async () => {
     if (cmd === 'document_outline') return { name: '示例', chars: 250000, sections: [
       { label: '第 1 页', first: 0, end: 1, chars: 100000 }, { label: '第 2 页', first: 1, end: 2, chars: 150000 }
     ] }
-    if (cmd === 'cancel_task') { cancelled++; return }
+    if (cmd === 'stop_answer') { cancelled++; return }
     if (cmd === 'summarize_file' || cmd === 'ask') {
       const { req } = args
       if (cmd === 'ask') follow = req.conversation === id
@@ -2887,8 +2828,8 @@ window.checkCompare = async (save = false) => {
   const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
   core.invoke = async (cmd, args) => {
     if (cmd === 'search') {
-      args.onEvent.onmessage({ event: 'batch', data: { hits: rows.slice(0, 2), verified: 2 } })
-      args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1, 2], scores: [2, 1], elapsedMs: 1 } })
+      args.onEvent.onmessage({ event: 'batch', data: { hits: rows.slice(0, 3), verified: 3 } })
+      args.onEvent.onmessage({ event: 'done', data: { total: 3, order: [1, 2, 3], scores: [3, 2, 1], elapsedMs: 1 } })
       return
     }
     if (cmd === 'document_outline') return { name: '示例' + args.fileId, chars: 10, sections: [{ label: '第 1 页', first: 0, end: 1, chars: 10 }] }
@@ -2911,7 +2852,13 @@ window.checkCompare = async (save = false) => {
     await pause(300)
     await click('.summary .pick')
     await click('.result[data-index="1"]')
+    const mark = el('.result[aria-pressed=true] .pick-mark').getBoundingClientRect()
+    if (mark.right >= el('.result[aria-pressed=true] .details').getBoundingClientRect().left) throw Error('对比勾选框遮挡文件信息')
     if (el('.summary .compare')) throw Error('应选两份文件')
+    await click('.result[data-index="0"]')
+    if (!el('.result[data-index="2"]').disabled || el('.summary .extract, .table-dialog')) throw Error('双文件对比的选择范围错误')
+    await click('.result[data-index="0"]')
+    if (el('.result[data-index="2"]').disabled || el('.summary .compare')) throw Error('取消选择后无法重新选取')
     await click('.result[data-index="0"]')
     await click('.summary .compare')
     if (save) await click('.answers .reply .add-evidence')
@@ -2952,7 +2899,6 @@ window.checkEvidence = async () => {
     await click('.answers .actions .add-evidence')
     await click('.answers .heading button')
     await window.checkCompare(true)
-    await window.checkTable(true)
     if (el('.summary .pick')?.getAttribute('aria-pressed') === 'true') await click('.summary .pick')
     await click('.result[data-index="0"]')
     const range = document.createRange()
@@ -2961,8 +2907,8 @@ window.checkEvidence = async () => {
     sel.removeAllRanges()
     sel.addRange(range)
     await click('.preview .add-evidence')
-    if (saved.map(v => v.origin).join() !== 'answer,compare,table,preview' || saved[0].selections[0].start !== 19 ||
-        saved[1].selections.length !== 2 || !saved[3].selections[0].end) throw Error('摘录入口错误')
+    if (saved.map(v => v.origin).join() !== 'answer,compare,preview' || saved[0].selections[0].start !== 19 ||
+        saved[1].selections.length !== 2 || !saved[2].selections[0].end) throw Error('摘录入口错误')
     await click('.show-evidence')
     await click('.evidence .quote')
     if (el('.evidence mark')?.textContent !== '摘录1') throw Error('回到原文失败')

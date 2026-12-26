@@ -15,7 +15,6 @@ mod pages;
 mod privacy;
 #[cfg(windows)]
 mod single_instance;
-mod tables;
 use rabsou::{SearchEvent, SearchRequest, Session, Snippet, Status};
 use std::{
     path::PathBuf,
@@ -790,7 +789,6 @@ fn main() -> std::process::ExitCode {
     builder
         .manage(privacy::Clearing::default())
         .manage(answers::Active::default())
-        .manage(tables::Tasks::default())
         .manage(local_models::EmbeddingCache::default())
         .manage(egress::Confirmations::default())
         .manage(models::Transfer::default())
@@ -856,12 +854,6 @@ fn main() -> std::process::ExitCode {
             privacy::test_endpoint,
             privacy::interpret_query,
             privacy::expand_term,
-            tables::extract_table,
-            tables::cancel_task,
-            tables::templates_list,
-            tables::templates_save,
-            tables::templates_delete,
-            tables::export_table,
             evidence::evidence_add,
             evidence::evidence_list,
             evidence::evidence_update,

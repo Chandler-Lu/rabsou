@@ -162,13 +162,12 @@ impl DocumentPlan {
         if !valid() {
             return Err(STALE);
         }
-        let batch = Batch::prepare_with(
+        let batch = Batch::prepare(
             dir,
             prompts,
             &[(self.items[0].source, self.chars)],
-            None,
             verify,
-            Some(total),
+            total,
         )?;
         let text = if total == 1 {
             batch.chat(

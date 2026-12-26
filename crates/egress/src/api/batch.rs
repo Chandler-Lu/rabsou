@@ -5,35 +5,23 @@ use std::{collections::BTreeMap, path::PathBuf};
 use store::{Reader, vectors::Source};
 const STALE: &str = "资料或设置已更新，请重新提问";
 
-pub struct Batch {
+pub(super) struct Batch {
     dir: PathBuf,
     pub(super) snapshot: db::Snapshot,
     files: BTreeMap<i64, (Source, String)>,
     manual: bool,
-    vector: bool,
 }
 
 impl Batch {
-    pub fn prepare(
+    pub(super) fn prepare(
         dir: &Path,
         prompts: &Confirmations,
         items: &[(Source, usize)],
-        vector: Option<&str>,
         verify: bool,
-    ) -> Result<Self> {
-        Self::prepare_with(dir, prompts, items, vector, verify, None)
-    }
-
-    pub(super) fn prepare_with(
-        dir: &Path,
-        prompts: &Confirmations,
-        items: &[(Source, usize)],
-        vector: Option<&str>,
-        verify: bool,
-        requests: Option<usize>,
+        requests: usize,
     ) -> Result<Self> {
         let snapshot = db::load(dir).map_err(|_| STALE)?;
-        let cfg = crate::with_embedding(dir, &snapshot)?;
+        let cfg = settings(&snapshot)?;
         let policy = &cfg.policy;
         let (url, _) = config(policy, Kind::Chat)?;
         let reader = Reader::open(dir).map_err(|_| STALE)?;
@@ -48,10 +36,7 @@ impl Batch {
                 .ok_or(STALE)?;
             let decision = decide(&url, policy.global, folder.mode, &policy.trusted);
             if folder.mode == Some(crate::Mode::Off) || decision == Decision::Deny {
-                if requests.is_some() {
-                    return Err("文件夹已关闭外发");
-                }
-                continue;
+                return Err("文件夹已关闭外发");
             }
             manual |= decision == Decision::AskUser;
             let name = source.name(&reader).map_err(|_| STALE)?;
@@ -63,37 +48,15 @@ impl Batch {
             files.insert(source.file, (source, name));
         }
         drop(reader);
-        if let Some(n) = requests {
-            previews.push(Preview {
-                name: "预计请求次数".into(),
-                pages: vec![],
-                text: Some((n + usize::from(verify)).to_string()),
-            });
-        }
-        let mut endpoint = url.to_string();
-        let mut send_vector = false;
-        if !files.is_empty()
-            && let Some(query) = vector
-            && cfg.local_embedding.is_none()
-            && let Ok((embed, _)) = config(policy, Kind::Embedding)
-        {
-            let decision = decide(&embed, policy.global, None, &policy.trusted);
-            if decision != Decision::Deny {
-                send_vector = true;
-                manual |= decision == Decision::AskUser;
-                endpoint.push_str(" · ");
-                endpoint.push_str(embed.as_str());
-                previews.push(Preview {
-                    name: "语义检索问题".into(),
-                    pages: vec![],
-                    text: Some(query.into()),
-                });
-            }
-        }
+        previews.push(Preview {
+            name: "预计请求次数".into(),
+            pages: vec![],
+            text: Some((requests + usize::from(verify)).to_string()),
+        });
         if manual
             && !prompts.ask(Notice {
                 batch_files: files.len(),
-                endpoint,
+                endpoint: url.to_string(),
                 purpose: Purpose::Chat,
                 files: previews,
                 verify,
@@ -109,27 +72,7 @@ impl Batch {
             snapshot,
             manual,
             files,
-            vector: send_vector,
         })
-    }
-
-    pub fn allows(&self, file: i64) -> bool {
-        self.files.contains_key(&file)
-    }
-
-    pub fn vector(&self, prompts: &Confirmations, model: &str, query: &str) -> Result<Vec<f32>> {
-        if !self.vector {
-            return Err(STALE);
-        }
-        call_scoped(
-            &self.dir,
-            prompts,
-            Task::Vector(model, query),
-            &Network,
-            Some((&self.snapshot, None)),
-        )?
-        .vector
-        .ok_or(BAD)
     }
 
     pub fn chat(
@@ -288,14 +231,16 @@ mod tests {
                 return true;
             }
             n.fetch_add(1, Ordering::Relaxed);
-            assert_eq!(notice.files.len(), 2);
+            assert_eq!(notice.batch_files, 2);
+            assert_eq!(notice.files.len(), 3);
             assert!(!serde_json::to_string(&notice).unwrap().contains("禁止"));
             weak.upgrade().unwrap().answer(notice.request_id, true)
         });
-        let batch = Batch::prepare(dir, &prompts, &items, None, false).unwrap();
+        assert!(Batch::prepare(dir, &prompts, &items, false, 2).is_err());
+        let batch = Batch::prepare(dir, &prompts, &items[..2], false, 2).unwrap();
         let send = |i: usize, active| {
             batch.chat_with(
-                "extract",
+                "compare",
                 &[(items[i].0.file, 1)],
                 "test",
                 "{}",
@@ -314,7 +259,7 @@ mod tests {
         assert_eq!(logs.len(), 2);
         assert!(
             logs.iter()
-                .all(|r| r.task.as_deref() == Some("extract") && r.mode == "manual")
+                .all(|r| r.task.as_deref() == Some("compare") && r.mode == "manual")
         );
     }
 }
