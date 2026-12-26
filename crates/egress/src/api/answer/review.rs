@@ -68,14 +68,8 @@ struct Check {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Quote {
-    id: Id,
+    id: SourceId,
     text: String,
-}
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum Id {
-    Number(usize),
-    Label(String),
 }
 
 fn clean(text: &str) -> String {
@@ -115,7 +109,7 @@ pub(crate) fn original(body: &str, quote: &str) -> Option<String> {
 
 type Checked = (Verdict, Vec<(usize, String)>);
 pub(super) fn parse(value: &str, rows: &[Sentence], sources: &[Reference]) -> Result<Vec<Checked>> {
-    let review: Review = serde_json::from_str(value).map_err(|_| BAD)?;
+    let review: Review = json_reply(value)?;
     if review.checks.len() != rows.len() {
         return Err(BAD);
     }
@@ -128,8 +122,8 @@ pub(super) fn parse(value: &str, rows: &[Sentence], sources: &[Reference]) -> Re
         let mut accepted = Vec::new();
         for q in check.quotes {
             let id = match q.id {
-                Id::Number(n) => n.to_string(),
-                Id::Label(s) => s,
+                SourceId::Number(n) => n.to_string(),
+                SourceId::Label(s) => s,
             };
             if row.ids.contains(&id)
                 && let Some((pos, reference)) = sources.iter().enumerate().find(|(_, r)| r.id == id)
@@ -183,6 +177,10 @@ mod tests {
         let rows = sentences("增长12%[2]。其他[9]。", "", &sources);
         let good = r#"{"checks":[{"s":1,"verdict":"supported","quotes":[{"id":2,"text":"12%"}]},{"s":2,"verdict":"supported","quotes":[]}]}"#;
         let result = parse(good, &rows, &sources).unwrap();
+        assert_eq!(
+            parse(&format!("```json\n{good}\n```"), &rows, &sources).unwrap(),
+            result
+        );
         assert_eq!(result[0], (Verdict::Supported, vec![(0, "１２％".into())]));
         assert_eq!(result[1].0, Verdict::Partial);
         for wrong in [

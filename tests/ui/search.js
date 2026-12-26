@@ -2803,6 +2803,8 @@ window.checkFileSummary = async () => {
         id = req.id
         args.onProgress.onmessage({ done: 1, total: 9 })
         if (++runs === 1) { await pause(400); throw Error('已取消') }
+        if (runs === 2) throw '分段要点的出处编号与原文不符，无法合并'
+        if (runs === 3) throw '模型响应无效，请检查接口类型和模型名称'
       }
       return { conversation: id, question: req.question, text: '总结[1]。', sources: [
         { fileId: 1, name: '示例', location: '第 1 页', id: '1', body: '内容', quotes: [] }
@@ -2831,6 +2833,16 @@ window.checkFileSummary = async () => {
     await click('.file-menu')
     await click('.answers .summarize')
     await pause(420)
+    const error = () => el('.answers [role="alert"]')?.textContent
+    if (runs !== 2 || !error()?.includes('出处编号') || !el('.answers .scroll').textContent.includes('示例')
+      || el('.answers .actions').textContent.trim() !== '重新生成') throw Error('分段失败提示或重试入口错误')
+    await click('.answers .actions .primary')
+    if (runs !== 3 || !error()?.includes('模型名称') || !el('.answers .actions').textContent.includes('接口设置')) throw Error('接口异常缺少设置入口')
+    await click('.answers .actions .primary')
+    if (runs !== 4 || error()) throw Error('重试未恢复总结')
+    await click('.answers .citation')
+    if (!el('.answers .excerpt')?.textContent.includes('内容')) throw Error('总结出处跳转错误')
+    await click('.answers .back')
     type('.answers .follow input', '还有吗')
     await nextFrame()
     await click('.answers .follow button')

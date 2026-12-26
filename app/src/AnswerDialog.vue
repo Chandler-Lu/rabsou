@@ -3,7 +3,7 @@
 import AddEvidence from './AddEvidence.vue'
 import AnswerActions from './AnswerActions.vue'
 import { comparisonHeading } from './answerCopy'
-import { feedback } from './locales/feedback'
+import { feedback, isDocumentOutputError } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { backend, type Answer, type NaturalPlan, type Reference, type Outline, type Status } from './backend'
 import { applyPlan, checkedRows, quoteParts, citations, localDay, questionPlan } from './answers'
@@ -31,6 +31,8 @@ const visible = computed(() => replacing.value && current.value ? turns.value.sl
 const documents = ref<(Outline & { fileId: number, start: number, stop: number })[]>([])
 const comparing = computed(() => documents.value.length === 2)
 const documentAction = computed(() => comparing.value ? t.compare : t.summarize)
+const documentNames = computed(() => documents.value.map((d, i) => (comparing.value ? (i ? 'B · ' : 'A · ') : '') + d.name).join(' · '))
+const summaryFailed = ref(false)
 const choosing = ref(false)
 const documentMode = ref(false)
 const totals = computed(() => documents.value.map(doc => doc.sections.slice(doc.start, doc.stop + 1).reduce((n, section) => n + section.chars, 0)))
@@ -68,6 +70,7 @@ async function summarize() {
   if (!documents.value.length || current.value || queryId == null) return
   const id = current.value = ++next
   replacing.value = !!turns.value.length
+  summaryFailed.value = false
   choosing.value = false
   message.value = ''
   phase.value = t.progress
@@ -82,7 +85,10 @@ async function summarize() {
     turns.value = [answer]
     plan = { text: answer.question, nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null }
   } catch (e) {
-    if (id === current.value) message.value = typeof e === 'string' ? e : t.failed
+    if (id === current.value) {
+      summaryFailed.value = true
+      message.value = typeof e === 'string' ? e : t.failed
+    }
   } finally {
     if (id === current.value) { phase.value = ''; current.value = 0; replacing.value = false }
   }
@@ -112,7 +118,7 @@ async function jump(source?: Reference) {
 
 function forget() {
   waiting = false
-  documentMode.value = choosing.value = false
+  documentMode.value = choosing.value = summaryFailed.value = false
   documents.value = []
   if (current.value) void backend.stopAnswer(current.value).catch(() => {})
   if (conversation) void backend.closeConversation(conversation).catch(() => {})
@@ -139,6 +145,7 @@ async function run(text: string, regenerate = false) {
   text = text.trim()
   if (!text || current.value || (!regenerate && turns.value.length >= 10)) return
   pendingText.value = text
+  summaryFailed.value = false
   replacing.value = regenerate
   message.value = streamed.value = ''
   if (!turns.value.length && props.pending) {
@@ -240,7 +247,7 @@ defineExpose({ show, showFiles, forget })
         <article v-for="(answer, index) in visible" :key="index" class="turn">
           <div class="stack">
             <strong class="question">{{ answer.question }}</strong>
-            <small v-if="!index && documentMode">{{ documents.map((d, i) => (comparing ? (i ? 'B · ' : 'A · ') : '') + d.name).join(' · ') }}</small>
+            <small v-if="!index && documentMode">{{ documentNames }}</small>
             <small v-else-if="!index && queryId != null">{{ t.results }}</small>
             <small v-else>{{ answer.semantic ? t.combined : t.keywords }} · {{ answer.standalone ?? plan?.text }}</small>
           </div>
@@ -272,6 +279,10 @@ defineExpose({ show, showFiles, forget })
           <AnswerActions :answer="answer" :can-regenerate="index === turns.length - 1 && !current"
             @regenerate="run(answer.question, true)" />
         </article>
+        <div v-if="summaryFailed && !visible.length" class="stack">
+          <strong class="question">{{ documentAction }}</strong>
+          <small>{{ documentNames }}</small>
+        </div>
         <div v-if="phase" class="turn">
           <strong class="question">{{ pendingText }}</strong>
           <p role="status">{{ phase }}</p>
@@ -286,8 +297,9 @@ defineExpose({ show, showFiles, forget })
       <button class="primary" @click="openFile">{{ t.open }}</button>
     </div>
     <div v-else-if="message" class="actions">
-      <button @click="emit('settings')">{{ t.settings }}</button>
-      <button v-if="!documentMode || documents.length" class="primary" @click="run(pendingText, replacing || (documentMode && turns.length === 1 && pendingText === documentAction))">{{ t.retry }}</button>
+      <button v-if="!isDocumentOutputError(message)" @click="emit('settings')">{{ t.settings }}</button>
+      <button v-if="summaryFailed" class="primary" @click="summarize">{{ t.regenerate }}</button>
+      <button v-else-if="!documentMode || documents.length" class="primary" @click="run(pendingText, replacing)">{{ t.retry }}</button>
     </div>
     <template v-if="!reference && turns.length">
       <p v-if="turns.length >= 10" class="turn-limit">{{ t.limit }}</p>

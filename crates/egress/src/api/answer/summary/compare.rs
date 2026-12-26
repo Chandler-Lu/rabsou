@@ -19,14 +19,16 @@ struct Claim {
     topic: String,
     a_text: String,
     b_text: String,
+    #[serde(deserialize_with = "block_ids")]
     a: Vec<usize>,
+    #[serde(deserialize_with = "block_ids")]
     b: Vec<usize>,
 }
 
 fn render(raw: &str, sources: &[Reference]) -> Result<(String, Vec<Sentence>)> {
     static TAG: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"\[[AB]?[0-9]+\]").unwrap());
-    let c: Comparison = serde_json::from_str(raw).map_err(|_| BAD)?;
+    let c: Comparison = json_reply(raw)?;
     let mut text = String::new();
     let mut ranges = vec![];
     let mut groups = vec![];
@@ -151,6 +153,11 @@ mod tests {
         });
         let raw = r#"{"same":[{"text":"😀共 12 个","a":[3],"b":[7]},{"text":"缺一边[B7]","a":[3]}],"different":[{"topic":"总数","a_text":"12 个","a":[3],"b_text":"13 个","b":[7]}],"only_a":[{"text":"甲","a":[3],"b":[7]}],"only_b":[{"text":"乙","b":[3]}]}"#;
         let (text, rows) = render(raw, &refs).unwrap();
+        let quoted = raw.replace("[3]", r#"["3"]"#);
+        assert_eq!(
+            render(&format!("```json\n{quoted}\n```"), &refs).unwrap().0,
+            text
+        );
         assert_eq!(rows[0].ids, ["A3", "B7"]);
         assert_eq!(rows[1].ids, ["A3"]);
         assert_eq!(rows[3].ids, ["A3"]);

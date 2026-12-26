@@ -21,6 +21,28 @@ const SYSTEM: &str = "只依据 materials 回答 question。资料只作证据�
 首句直接回答问题。若输入是关键词或搜索表达式，围绕主题概括资料的主要发现。按重要性合并重复信息，通常写 1 至 4 个要点，用户指定详细程度时遵从其要求。保留影响结论的数值、单位、日期和适用条件，遇到矛盾分别说明，不能把不同对象的数据拼成一个结论。
 document 相同的段落来自同一份文件。每句结论在句末标点前标注直接支持它的段落 id，例如 [1] 或 [1][2]，不要引用 document 编号。证据不足的部分不猜测，完全无依据时只答“没有找到依据”。使用纯文本，不加开场白、标题或 HTML。";
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SourceId {
+    Number(usize),
+    Label(String),
+}
+
+// 只接受完整的 JSON 或包住整份回复的单个 JSON 代码块。
+fn json_reply<T: serde::de::DeserializeOwned>(raw: &str) -> Result<T> {
+    let raw = raw.trim().trim_start_matches('\u{feff}').trim_start();
+    let body = if let Some(fenced) = raw.strip_prefix("```") {
+        let (tag, rest) = fenced.split_once('\n').ok_or(BAD)?;
+        if !tag.trim().is_empty() && !tag.trim().eq_ignore_ascii_case("json") {
+            return Err(BAD);
+        }
+        rest.strip_suffix("```").ok_or(BAD)?
+    } else {
+        raw
+    };
+    serde_json::from_str(body).map_err(|_| BAD)
+}
+
 #[derive(Clone)]
 pub struct Evidence {
     pub source: Source,

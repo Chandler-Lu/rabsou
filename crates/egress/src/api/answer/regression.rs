@@ -42,9 +42,14 @@ fn reply(req: &Value) -> String {
         assert!(data["b"].is_array());
         return json!({"same":[{"text":QUOTE,"a":[1],"b":[1]}],"different":[],"only_a":[],"only_b":[]}).to_string();
     }
-    if data["points"].is_array() {
+    if let Some(notes) = data["points"].as_array() {
         assert!(!raw.contains(MARKER));
-        return format!("{QUOTE}[1]。");
+        let first = notes[0]["ids"][0].as_u64().unwrap();
+        for (i, point) in notes.iter().enumerate() {
+            assert_eq!(point["ids"], json!([first + 24 * i as u64]));
+        }
+        let last = &notes.last().unwrap()["ids"][0];
+        return format!("{QUOTE}[{last}]。");
     }
     if let Some(history) = data["history"].as_array() {
         assert!((1..=2).contains(&history.len()));
@@ -76,7 +81,13 @@ fn reply(req: &Value) -> String {
         .sum();
     assert!((1..=12000).contains(&length));
     let id = m[0]["id"].as_str().unwrap().parse::<usize>().unwrap();
-    json!({"points":[{"text":QUOTE,"ids":[id]}]}).to_string()
+    let prompt = req["messages"][0]["content"].as_str().unwrap();
+    assert!(prompt.contains(&format!(r#""ids":["{id}"]"#)));
+    if id == 1 {
+        return json!({"points":[{"text":QUOTE,"ids":[id]}]}).to_string();
+    }
+    let notes = json!({"points":[{"text":QUOTE,"ids":[m[0]["id"]]}]});
+    format!("```json\n{notes}\n```")
 }
 
 struct Local {
@@ -277,6 +288,15 @@ fn evidence_loopback_regression() {
     thread::sleep(Duration::from_millis(50));
     assert_eq!(local.sent.load(SeqCst) - before, 2);
     println!("长文件=10 字数=50000..200000 对比=10 取消后新请求=0");
+    let before = local.sent.load(SeqCst);
+    let selected = DocumentPlan::new(p, docs[0][24..49].to_vec(), 24)
+        .unwrap()
+        .summarize(p, &prompts, true, || true, |_| Ok(()))
+        .unwrap();
+    validate(&selected);
+    assert_eq!(selected.sentences[0].ids, ["49"]);
+    assert_eq!(local.sent.load(SeqCst) - before, 4);
+    println!("选区=25..49 分段=2 合并=1 复核=1 原文引用=49");
     let mut logs = 0;
     let mut cursor = None;
     loop {
