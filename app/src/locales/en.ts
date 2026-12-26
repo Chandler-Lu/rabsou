@@ -71,6 +71,7 @@ export const tableText = {
   task: 'Extract table',
 }
 export const answerText = {
+  resultSummary: 'Summarize results', followAnswer: 'Follow-up answer', approxChars: 'About {n} characters',
   compare: 'Compare files', same: 'In common', different: 'Differences', unique: 'Only in one file',
   summarize: 'Summarize this file',
   range: 'Select range',

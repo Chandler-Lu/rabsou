@@ -7,8 +7,9 @@ import { useKeyStatus } from './keyStatus'
 import ModelName from './ModelName.vue'
 import VectorSettings from './VectorSettings.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { auditLabel } from './audit'
 import { backend, type ApiKind, type ImageSlot, type ImageSpec, type KeySlot, type Log, type Outbound, type Privacy, type Status, type VectorProgress } from './backend'
-import { locale, folderText as f, modelText, answerText, tableText, privacyText as t } from './messages'
+import { locale, folderText as f, modelText, answerText, privacyText as t } from './messages'
 
 const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
 const emit = defineEmits<{ warning: [message: string], editing: [] }>()
@@ -324,7 +325,7 @@ defineExpose({ show, refresh })
       <div v-if="history" class="scroll">
         <p v-if="!history.length">{{ t.noRecords }}</p>
         <article v-for="log in history" :key="log.id">
-          <div class="line"><strong>{{ log.task === 'compare' ? answerText.compare : log.task === 'summary' ? answerText.summarize : log.task === 'map' ? answerText.map : log.task === 'merge' ? answerText.merge : log.task === 'extract' ? tableText.task : log.task === 'verify' ? answerText.review : log.task === 'rewrite' ? answerText.rewrite : t.purpose[log.purpose] }} · {{ t.modes[log.mode] }}<template v-if="log.files[0]?.turn"> · {{ answerText.turn }} {{ log.files[0].turn }}</template></strong>
+          <div class="line"><strong>{{ auditLabel(log) }} · {{ t.modes[log.mode] }}<template v-if="log.files[0]?.turn"> · {{ answerText.turn }} {{ log.files[0].turn }}</template></strong>
             <time>{{ new Date(log.at).toLocaleString(locale) }}</time></div>
           <div class="line"><bdi>{{ log.endpoint }}</bdi><span :class="{ caution: !log.ok }">{{ log.ok ? t.success : t.failure }}</span></div>
           <p v-for="(file, i) in log.files" :key="i"><template v-if="file.kind">{{ answerText[file.kind] }} · </template>{{ file.path === '最近对话' ? answerText.history : file.path === '追问改写' ? answerText.rewrite : file.path === '回答' ? answerText.response : file.path.startsWith('#') ? file.path : feedback(file.path) }} · {{ t.counts(file.pages, file.chars) }}</p>
@@ -493,8 +494,8 @@ defineExpose({ show, refresh })
           <p v-if="first.purpose === 'pdf'" class="caution">{{ t.entire }} {{ pdfNotice(first.endpoint) }}</p>
           <p v-if="!first.probe && first.purpose === 'embedding'" class="caution">{{ t.embedding }}</p>
           <article v-for="(file, i) in first.files" :key="i">
-            <div class="line"><bdi>{{ transferLabel(first.purpose, file.name, i) }}</bdi><span v-if="file.pages.length">{{ first.purpose === 'pdf' ? t.whole(file.pages[0]) : t.pages(file.pages) }}</span></div>
-            <p v-if="file.text">{{ file.text }}</p>
+            <div class="line"><bdi>{{ i < (first.batchFiles ?? 0) ? file.name : transferLabel(first.purpose, file.name, i) }}</bdi><span v-if="file.pages.length">{{ first.purpose === 'pdf' ? t.whole(file.pages[0]) : t.pages(file.pages) }}</span></div>
+            <p v-if="file.text">{{ i < (first.batchFiles ?? 0) ? file.text.replace(/^约 ([0-9]+) 字$/, answerText.approxChars.replace('{n}', '$1')) : file.text }}</p>
           </article>
           <p>{{ t.once }}</p>
         </div>

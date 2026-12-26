@@ -64,6 +64,7 @@ export const tableText = {
   task: '表格擷取',
 }
 export const answerText = {
+  resultSummary: '摘要搜尋結果', followAnswer: '追問回答', approxChars: '約 {n} 字',
   compare: '比較這兩份', same: '相同', different: '不同', unique: '僅一方有',
   summarize: '摘要此檔案',
   range: '選擇範圍',

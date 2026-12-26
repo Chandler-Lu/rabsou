@@ -69,6 +69,9 @@ pub async fn diagnose(
             search::Dictionary::default()
         };
         let mut result = session.diagnose(generation, &path, &spec, distance, &dict, version())?;
+        if let Ok(status) = crate::data_dir(&app).and_then(|dir| local_models::status(&dir)) {
+            result.include_models(status);
+        }
         let data = app.state::<Reports>();
         let mut report = data.0.lock().unwrap();
         report.0 += 1;

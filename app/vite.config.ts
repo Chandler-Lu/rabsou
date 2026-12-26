@@ -7,7 +7,16 @@ const devUrl = new URL(config.build.devUrl)
 
 export default defineConfig({
   plugins: [vue()],
-  build: { assetsInlineLimit: 0 },
+  build: {
+    assetsInlineLimit: 0,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: 'locales', test: /[\\/]src[\\/]locales[\\/](en|ja|zh-CN|zh-TW)\.ts$/ }],
+        },
+      },
+    },
+  },
   server: {
     host: devUrl.hostname,
     port: Number(devUrl.port),

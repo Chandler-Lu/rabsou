@@ -323,6 +323,7 @@ fn answer_with(
     if manual
         && follow.is_none()
         && !prompts.ask(Notice {
+            batch_files: 0,
             verify: review.is_some(),
             request_id: 0,
             endpoint: url.to_string(),
@@ -378,7 +379,12 @@ fn answer_with(
         &url.origin().ascii_serialization(),
         if manual { "manual" } else { "auto" },
         &counts,
-        follow.map(|_| "answer"),
+        match task {
+            AnswerTask::Follow(_) => Some("answer"),
+            AnswerTask::Expansion(_) => Some("expansion"),
+            AnswerTask::Summary(_) => Some("results"),
+            AnswerTask::Question(_) => None,
+        },
     )
     .map_err(|_| STALE)?;
     let (status, reader) = transport.execute(client.clone(), request)?;

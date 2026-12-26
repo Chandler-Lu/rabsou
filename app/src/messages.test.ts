@@ -75,3 +75,17 @@ test('四种语言下问答仅在模型条件无效时回退，拒绝发送时�
     await expect(questionPlan('预算', '2026-12-20')).rejects.toBe('未同意本次发送')
   }
 })
+
+test('四种语言区分外发任务和旧版记录，保留原文中的同名文字', async () => {
+  const { auditLabel } = await import('./audit')
+  for (const language of ['zh-CN', 'zh-TW', 'en', 'ja'] as const) {
+    preference.value = language
+    const labels = ['answer', 'results', 'compare', 'summary', 'map', 'merge', 'extract', 'verify', 'rewrite', 'expansion']
+      .map(task => auditLabel({ task, purpose: 'chat', files: [] }))
+    expect(new Set(labels).size).toBe(10)
+    expect(auditLabel({ purpose: 'chat', files: [] })).toBe(privacyText.purpose.chat)
+    if (language !== 'zh-CN') for (const error of ['文件夹已关闭外发', '请选择 1 至 2000 字', '原文已变化', '无法访问证据包', '请开始新的问答']) {
+      expect(feedback(error)).not.toBe(error)
+    }
+  }
+})

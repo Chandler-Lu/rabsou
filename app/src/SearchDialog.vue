@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { ref, shallowRef, watch } from 'vue'
 import { backend, type Diagnosis, type SearchSpec } from './backend'
-import { diagnosticText as d, formatsText, failureText, filterText, folderText, toolsText as t } from './messages'
+import { modelText, diagnosticText as d, formatsText, failureText, filterText, folderText, toolsText as t } from './messages'
 import { feedback } from './locales/feedback'
 
 const props = defineProps<{ generation: number, spec?: SearchSpec, queryId?: number }>()
@@ -105,6 +105,14 @@ defineExpose({ show, check })
               {{ d.steps.split('、')[i] }} · <strong>{{ step === 'ok' ? '✓' : explain(step) }}</strong>
             </li>
           </ol>
+          <div v-if="issue.report.models !== undefined" class="stack model-health">
+            <strong>{{ modelText.title }}</strong>
+            <small v-if="!issue.report.models">{{ modelText.error }}</small>
+            <template v-else>
+              <small v-for="model in issue.report.models" :key="model.kind">{{ modelText.groups[model.kind] }} · {{ modelText.sources[model.source] }} · {{ modelText.states[model.state] }}</small>
+              <small v-if="!issue.report.models.some(m => m.kind === 'embedding')">{{ modelText.none }}</small>
+            </template>
+          </div>
           <p v-if="issue.rule">{{ issue.rule }}</p>
           <button v-if="issue.code === 'archives_off'" @click="project('folder')">{{ folderText.archives }}</button>
           <button v-if="['ignored_ext','unsupported_format'].includes(issue.code)" @click="close(); emit('formats')">{{ formatsText.title }}</button>

@@ -102,6 +102,7 @@ impl Followup {
         let content = json!({"history":history,"question":question}).to_string();
         if manual
             && !prompts.ask(Notice {
+                batch_files: 0,
                 request_id: 0,
                 endpoint,
                 purpose: Purpose::Chat,

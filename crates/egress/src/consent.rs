@@ -21,6 +21,7 @@ pub struct Preview {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Notice {
+    pub batch_files: usize,
     pub request_id: u64,
     pub endpoint: String,
     pub purpose: Purpose,

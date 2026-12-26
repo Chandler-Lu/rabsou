@@ -2911,3 +2911,40 @@ window.checkEvidence = async () => {
     core.invoke = original
   }
 }
+
+window.checkDiagnostics = async () => {
+  const core = window.__TAURI__.core, original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'search') {
+      args.onEvent.onmessage({ event: 'batch', data: { hits: rows.slice(0, 2), verified: 2 } })
+      args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1, 2], scores: [2, 1], elapsedMs: 1 } })
+      return
+    }
+    if (cmd === 'diagnose') return { id: 1, code: 'not_in_text', report: { steps: ['ok', 'not_in_text'], flags: [], models: [
+      { kind: 'ocr', state: 'ready', source: 'builtin' }, { kind: 'embedding', source: 'path', state: 'unreachable' },
+    ] } }
+    if (cmd === 'list_egress_log') return ['map','merge','compare','answer','verify','rewrite','extract'].map((task, id) => ({
+      id, task, purpose: 'chat', mode: 'manual', at: 1000, endpoint: 'mock', files: [{ path: '#1/#2', turn: 2, chars: 12, pages: 0 }], ok: true
+    }))
+    return original(cmd, args)
+  }
+  try {
+    el('.searchbox input').value = '诊断样本'
+    el('.searchbox input').dispatchEvent(new Event('input'))
+    await pause(280)
+    await click('.why')
+    await click('.search-tool .primary')
+    const health = el('.model-health').textContent
+    if (!health.includes('已暂停') || !health.includes('可用')) throw Error('本地模型状态缺失')
+    await click('.search-tool .actions button:last-child')
+    await click('footer .local')
+    await click('.privacy .heading button')
+    const tasks = new Set(Array.from(document.querySelectorAll('.privacy article strong'), e => e.textContent))
+    if (tasks.size !== 7) throw Error('外发任务类别不全')
+    await click('.privacy .heading button')
+    await click('.privacy .heading button:last-child')
+    return { health, labels: tasks.size }
+  } finally { core.invoke = original }
+}

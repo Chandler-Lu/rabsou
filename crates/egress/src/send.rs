@@ -217,6 +217,7 @@ pub(super) fn authorize(
     }
     if manual
         && !prompts.ask(Notice {
+            batch_files: 0,
             verify: false,
             request_id: 0,
             endpoint: endpoint.to_string(),

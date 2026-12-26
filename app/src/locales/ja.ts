@@ -68,6 +68,7 @@ export const tableText = {
   task: '表の抽出',
 }
 export const answerText = {
+  resultSummary: '検索結果の要約', followAnswer: '追加質問への回答', approxChars: '約 {n} 文字',
   compare: '2 件を比較', same: '共通点', different: '相違点', unique: '片方のみ',
   summarize: 'このファイルを要約',
   range: '範囲を指定',

@@ -29,7 +29,7 @@ export type Formats = {
   unknown: { ext: string, count: number }[]
 }
 export type Diagnosis = { limit?: string | null, id: number, code: string, fileId: number | null, rootId: number | null,
-  rule: string | null, suggestion: SearchSpec | null, report: { steps: string[], flags: string[] } }
+  rule: string | null, suggestion: SearchSpec | null, report: { steps: string[], flags: string[], models?: Pick<LocalModel, 'kind' | 'source' | 'state'>[] | null } }
 export type DuplicateGroup = { savings: number, copies: { fileId: number, path: string, size: number, mtime: number }[] }
 export type SynonymGroup = { terms: string[], enabled: boolean, note: string | null }
 export type HistoryRecord = {
@@ -101,6 +101,7 @@ export type Privacy = {
 }
 type Purpose = 'query' | 'pdf' | 'ocr' | 'chat' | 'embedding'
 export type Outbound = {
+  batchFiles?: number,
   requestId: number, verify?: boolean, probe?: boolean, endpoint: string, purpose: Purpose, closed: boolean
   files: { name: string, pages: number[], text: string | null }[]
 }

@@ -355,6 +355,7 @@ fn call_scoped(
         && follow.is_none()
         && !matches!(task, Task::Probe(_))
         && !prompts.ask(Notice {
+            batch_files: 0,
             verify: false,
             request_id: 0,
             endpoint: url.to_string(),

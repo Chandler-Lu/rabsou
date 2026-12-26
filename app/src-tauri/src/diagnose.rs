@@ -21,6 +21,7 @@ pub struct Diagnosis {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Report {
+    models: Option<Vec<ModelHealth>>,
     app: &'static str,
     os: String,
     ext: String,
@@ -31,6 +32,30 @@ pub struct Report {
     flags: Vec<&'static str>,
     steps: Vec<String>,
     query: Vec<Shape>,
+}
+
+// 报告可分享，只保留已选模型的枚举值，名称、摘要、路径和提示原文留在本机。
+#[derive(Serialize)]
+struct ModelHealth {
+    kind: local_models::Kind,
+    source: local_models::Source,
+    state: local_models::State,
+}
+
+fn health(status: local_models::Status) -> Vec<ModelHealth> {
+    status
+        .models
+        .into_iter()
+        .filter(|m| match m.kind {
+            local_models::Kind::Ocr => m.id == status.ocr,
+            local_models::Kind::Embedding => Some(&m.id) == status.embedding.as_ref(),
+        })
+        .map(|m| ModelHealth {
+            kind: m.kind,
+            source: m.source,
+            state: m.state,
+        })
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -46,6 +71,10 @@ struct Shape {
 }
 
 impl Diagnosis {
+    pub fn include_models(&mut self, status: local_models::Status) {
+        self.report.models = Some(health(status))
+    }
+
     fn finish(mut self, code: &str) -> Self {
         self.code = code.to_owned();
         self.report.steps.push(self.code.clone());
@@ -242,6 +271,7 @@ impl Session {
             limit: None,
             suggestion: None,
             report: Report {
+                models: None,
                 app: env!("CARGO_PKG_VERSION"),
                 os,
                 ext: kind
@@ -395,6 +425,28 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn model_health_excludes_names_ids_and_paths() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut status = local_models::status(temp.path()).unwrap();
+        let custom = status
+            .models
+            .iter_mut()
+            .find(|m| m.kind == local_models::Kind::Embedding)
+            .unwrap();
+        custom.name = "合成路径/内部模型".into();
+        custom.id = "custom-private".into();
+        custom.source = local_models::Source::Path;
+        custom.state = local_models::State::Unreachable;
+        status.embedding = Some(custom.id.clone());
+        let report = serde_json::to_value(health(status)).unwrap();
+        assert_eq!(report.as_array().unwrap().len(), 2);
+        assert_eq!(
+            report[1],
+            serde_json::json!({"kind":"embedding","source":"path","state":"unreachable"})
+        );
+        assert!(!report.to_string().contains("private"));
+    }
     #[test]
     fn ordered_relaxations() {
         assert_eq!(verified_code(false, Some(false)), "index_stale");

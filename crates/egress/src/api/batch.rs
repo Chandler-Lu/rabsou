@@ -92,6 +92,7 @@ impl Batch {
         }
         if manual
             && !prompts.ask(Notice {
+                batch_files: files.len(),
                 endpoint,
                 purpose: Purpose::Chat,
                 files: previews,
