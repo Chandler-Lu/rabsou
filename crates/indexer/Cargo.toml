@@ -24,6 +24,7 @@ text.workspace = true
 search.workspace = true
 extract.workspace = true
 ocr = {path="../ocr"}
+local-models = { path = "../local-models" }
 ipc.workspace = true
 serde.workspace = true
 

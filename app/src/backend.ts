@@ -45,9 +45,35 @@ export type BackupPreview = {
   platform: 'macos' | 'windows', samePlatform: boolean, keys: number, global: Mode,
   trusted: string[], endpoints: string[], image: ImageSpec['image'], embedded: ImageSpec['image'] | null, pdf: Privacy['policy']['pdf'], projects: [string, string[]][]
 }
-export type Model = 'medium' | 'small'
-export type ModelPreferences = { model: Model }
-export type Models = { preferences: ModelPreferences, ready: boolean[], assets: { name: string, size: number }[][] }
+export type ModelKind = 'ocr' | 'embedding'
+export type ModelSource = 'builtin' | 'imported' | 'path'
+
+export type LocalModel = {
+  id: string                    // 内置如 'bge-small-zh-v1.5'；导入或自定义为 'custom-<摘要前 12 位>'
+  kind: ModelKind
+  name: string
+  source: ModelSource
+  state: 'missing' | 'downloading' | 'ready' | 'incomplete' | 'changed' | 'unreachable'
+  received: number
+  total: number
+  assets: { name: string, size: number }[]
+  reason: string | null
+  preset: EmbeddingOptions | null
+  checked: boolean              // false 表示未经兔搜校验（导入或自定义路径）
+}
+
+export type EmbeddingOptions = {
+  pooling: 'cls' | 'mean' | 'sentence'
+  queryPrefix: string
+  passagePrefix: string
+  maxTokens: number             // 默认 512，最多 1024
+}
+
+export type CustomModel =
+  | { kind: 'embedding', name: string, model: string, tokenizer: string, copy: boolean, options: EmbeddingOptions }
+  | { kind: 'ocr', name: string, det: string, rec: string, dict: string, copy: boolean }
+
+export type Models = { ocr: string, embedding: string | null, models: LocalModel[] }
 export type ModelProgress = { name: string, done: number, total: number }
 export type Mode = 'off' | 'manual' | 'auto'
 export type NaturalPlan = {
@@ -207,14 +233,17 @@ export const backend = {
   adhocClose: (session: number) => core().invoke<void>('adhoc_close', { session }),
   openProjectPage: (url: string) => core().invoke<void>('open_project_page', { url }),
   checkUpdate: () => core().invoke<ReleaseCheck>('check_update'),
-  openModelPage: () => core().invoke<void>('open_model_page'),
-  models: () => core().invoke<Models>('ocr_models'),
-  setModel: (preferences: ModelPreferences) => core().invoke<void>('set_ocr_model', { preferences }),
-  stopModel: () => core().invoke<void>('stop_model'),
-  installModel(model: Model, source: string | null, progress: Channel<ModelProgress>['onmessage']) {
+  openModelPage: (kind: ModelKind, id: string) => core().invoke<void>('open_model_page', { kind, id }),
+  models: () => core().invoke<Models>('local_models'),
+  setModel: (kind: ModelKind, id: string | null) => core().invoke<Models>('set_local_model', { kind, id }),
+  stopModel: () => core().invoke<void>('stop_download'),
+  chooseModelFile: () => core().invoke<string | null>('choose_model_file'),
+  addModel: (model: CustomModel) => core().invoke<Models>('add_custom_model', { model }),
+  removeModel: (kind: ModelKind, id: string) => core().invoke<Models>('remove_model', { kind, id }),
+  downloadModel(kind: ModelKind, id: string, progress: Channel<ModelProgress>['onmessage']) {
     const onEvent = new (core().Channel)<ModelProgress>()
     onEvent.onmessage = progress
-    return core().invoke<Models>('install_model', { model, source, onEvent })
+    return core().invoke<Models>('download_model', { kind, id, onEvent })
   },
   setApiKey: (kind: 'chat' | 'embedding', spec: ApiSpec, key: string | null) =>
     core().invoke<void>('set_api_key', { kind, spec, key }),

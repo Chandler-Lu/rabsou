@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 只用 tests/ocr/generate.py 生成的样本，核对真实索引、位置、切换引擎和改名复用。
-use ocr::models::{Model, Preferences};
+use ocr::models::{Model, directory};
 use rabsou::{SearchRequest, Session};
 use std::{collections::BTreeSet, fs, path::PathBuf, process::ExitCode, sync::Arc};
 
@@ -32,8 +32,16 @@ fn verify() -> Result<(), &'static str> {
     assert!(missing.needs_model && missing.indexed == 0 && missing.failed == 2);
     let mut query_id = 0;
     for model in [Model::Medium, Model::Small, Model::Medium] {
-        Preferences { model }.save(data)?;
-        model.install(data, Some(&models), |_, _| panic!(), |_| true)?;
+        local_models::select(
+            data,
+            local_models::Kind::Ocr,
+            Some(local_models::ocr_id(model)),
+        )?;
+        fs::create_dir_all(directory(data)).unwrap();
+        for asset in model.assets() {
+            fs::copy(models.join(asset.name), directory(data).join(asset.name)).unwrap();
+        }
+        assert!(model.verified(data).is_some());
         let report = indexer::index(data).unwrap();
         println!(
             "{model:?} 索引={} 失败={} 新识别={} 复用页={}",
@@ -89,6 +97,29 @@ fn verify() -> Result<(), &'static str> {
     let report = indexer::index(data).unwrap();
     assert_eq!((report.parsed, report.ocr_pages), (0, 0));
     println!("改名后重新解析=0 重新识别=0");
+    // 同一套内置权重使用自定义路径后，必须以新的引擎名独立缓存。
+    let [det, rec, dict] = Model::Small.assets().map(|a| models.join(a.name));
+    let custom = local_models::add(
+        data,
+        local_models::CustomModel::Ocr {
+            name: "自定义识别".into(),
+            det,
+            rec,
+            dict,
+            copy: false,
+        },
+    )?;
+    for (id, new, reused) in [
+        (custom.as_str(), 2, 0),
+        ("medium", 0, 2),
+        (custom.as_str(), 0, 2),
+    ] {
+        local_models::select(data, local_models::Kind::Ocr, Some(id))?;
+        let report = indexer::index(data).unwrap();
+        assert_eq!((report.ocr_pages, report.ocr_reused), (new, reused));
+        assert_eq!(report.failed, 0);
+    }
+    println!("自定义引擎首次识别=2 切回内置复用=2 切回自定义复用=2");
     let external_db = tempfile::tempdir().unwrap();
     external(external_db.path(), folder)?;
     Ok(())

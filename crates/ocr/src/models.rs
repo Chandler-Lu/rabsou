@@ -13,7 +13,6 @@ const IO: &str = "无法读写模型目录，请检查磁盘空间和权限";
 const BAD: &str = "模型校验失败，已丢弃损坏的文件，请重试";
 const STOP: &str = "已停止，重新下载时将继续";
 const BROKEN: &str = "传输中断，请重试以继续下载";
-const SOURCE: &str = "未找到完整的模型文件，请选择包含检测模型、识别模型和字典的文件夹";
 const CONFIG: &str = "local-ocr.json";
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -36,21 +35,14 @@ impl Preferences {
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default()
     }
-    pub fn save(self, data: &Path) -> Result<()> {
-        fs::create_dir_all(data).map_err(|_| IO)?;
-        let file = tempfile::NamedTempFile::new_in(data).map_err(|_| IO)?;
-        serde_json::to_writer(file.as_file(), &self).map_err(|_| IO)?;
-        file.as_file().sync_all().map_err(|_| IO)?;
-        file.persist(data.join(CONFIG)).map_err(|_| IO)?;
-        Ok(())
-    }
 }
 
 #[derive(Clone, Copy, Serialize)]
 pub struct Asset {
     pub name: &'static str,
     pub size: u64,
-    hash: &'static str,
+    #[serde(skip)]
+    pub hash: &'static str,
 }
 
 const MEDIUM_DET: Asset = Asset {
@@ -101,64 +93,46 @@ impl Model {
             .all(|(a, p)| a.valid(p))
             .then_some(paths)
     }
+}
 
-    pub fn install(
-        self,
-        data: &Path,
-        source: Option<&Path>,
-        mut fetch: impl FnMut(Asset, u64) -> Result<Stream>,
-        mut progress: impl FnMut(Progress) -> bool,
-    ) -> Result<()> {
-        let dir = directory(data);
-        fs::create_dir_all(&dir).map_err(|_| IO)?;
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(dir.join(".install"))
-            .map_err(|_| IO)?;
-        lock.try_lock().map_err(|_| "正在安装模型，请稍后重试")?;
-        let assets = self.assets();
-        let total = assets.iter().map(|a| a.size).sum();
-        let mut base = 0;
-        for asset in assets {
-            let target = dir.join(asset.name);
-            if !asset.valid(&target) {
-                let mut report = |bytes| {
-                    progress(Progress {
-                        name: asset.name,
-                        done: base + bytes,
-                        total,
-                    })
-                };
-                if let Some(folder) = source {
-                    let input = folder.join(asset.name);
-                    if !input.is_file() {
-                        return Err(SOURCE);
-                    }
-                    let mut file = File::open(input).map_err(|_| SOURCE)?;
-                    let mut temp = tempfile::NamedTempFile::new_in(&dir).map_err(|_| IO)?;
-                    asset.copy(&mut file, temp.as_file_mut(), 0, &mut report)?;
-                    if !asset.valid(temp.path()) {
-                        return Err(BAD);
-                    }
-                    temp.persist(&target).map_err(|_| IO)?;
-                    let _ = fs::remove_file(asset.partial(&dir));
-                } else {
-                    asset.download(&dir, &mut fetch, &mut report)?;
-                }
-            }
-            base += asset.size;
-            if !progress(Progress {
-                name: asset.name,
-                done: base,
-                total,
-            }) {
-                return Err(STOP);
-            }
+pub fn download(
+    dir: &Path,
+    assets: &[Asset],
+    mut fetch: impl FnMut(Asset, u64) -> Result<Stream>,
+    mut progress: impl FnMut(Progress) -> bool,
+) -> Result<()> {
+    fs::create_dir_all(dir).map_err(|_| IO)?;
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(".install"))
+        .map_err(|_| IO)?;
+    lock.try_lock().map_err(|_| "正在安装模型，请稍后重试")?;
+    let total = assets.iter().map(|a| a.size).sum();
+    let mut base = 0;
+    for &asset in assets {
+        let target = dir.join(asset.name);
+        if !asset.valid(&target) {
+            let mut report = |bytes| {
+                progress(Progress {
+                    name: asset.name,
+                    done: base + bytes,
+                    total,
+                })
+            };
+            asset.download(dir, &mut fetch, &mut report)?;
         }
-        Ok(())
+        base += asset.size;
+        if !progress(Progress {
+            name: asset.name,
+            done: base,
+            total,
+        }) {
+            return Err(STOP);
+        }
     }
+    Ok(())
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -174,10 +148,10 @@ pub struct Stream {
 }
 
 impl Asset {
-    fn partial(self, dir: &Path) -> PathBuf {
+    pub fn partial(self, dir: &Path) -> PathBuf {
         dir.join(format!("{}.part", self.name))
     }
-    fn valid(self, path: &Path) -> bool {
+    pub fn valid(self, path: &Path) -> bool {
         let Ok(file) = File::open(path) else {
             return false;
         };
@@ -300,43 +274,24 @@ mod tests {
     }
 
     #[test]
-    fn downloads_need_no_opt_in_and_import_stays_offline() {
+    fn legacy_selection_and_offline_download() {
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path();
-        let prefs = Preferences::load(data);
-        assert_eq!(prefs.model, Model::Medium);
-        let check_download = |model: Model| {
-            let mut requested = None;
-            let result = model.install(
-                data,
-                None,
-                |asset, offset| {
-                    requested = Some((asset.name, offset));
-                    Err("模拟离线")
-                },
-                |_| true,
-            );
-            assert_eq!(result, Err("模拟离线"));
-            assert_eq!(requested, Some((model.assets()[0].name, 0)));
-        };
-        check_download(prefs.model);
-        assert_eq!(
-            prefs
-                .model
-                .install(data, Some(data), |_, _| panic!(), |_| true),
-            Err(SOURCE)
-        );
+        assert_eq!(Preferences::load(data).model, Model::Medium);
         fs::write(data.join(CONFIG), r#"{"model":"small","download":false}"#).unwrap();
-        let old = Preferences::load(data);
-        assert_eq!(old.model, Model::Small);
-        check_download(old.model);
-        old.save(data).unwrap();
-        assert_eq!(
-            fs::read_to_string(data.join(CONFIG)).unwrap(),
-            r#"{"model":"small"}"#
+        let model = Preferences::load(data).model;
+        assert_eq!(model, Model::Small);
+        let result = download(
+            &directory(data),
+            &model.assets(),
+            |asset, offset| {
+                assert_eq!((asset.name, offset), (SMALL_DET.name, 0));
+                Err("模拟离线")
+            },
+            |_| true,
         );
-        assert_eq!(Preferences::load(data).model, Model::Small);
-        assert!(Model::Small.verified(data).is_none());
+        assert_eq!(result, Err("模拟离线"));
+        assert!(model.verified(data).is_none());
     }
 
     #[test]

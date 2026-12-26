@@ -1,71 +1,71 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { ref } from 'vue'
 import { feedback } from './locales/feedback'
-import { computed, ref } from 'vue'
-import { backend, type Model, type ModelProgress, type Models } from './backend'
+import { backend, type CustomModel, type LocalModel, type ModelKind, type ModelProgress, type Models } from './backend'
 import { modelText as t, privacyText } from './messages'
+import CustomModelForm from './CustomModelForm.vue'
 
 const dialog = ref<HTMLDialogElement>()
 const status = ref<Models>()
 const progress = ref<ModelProgress>()
 const error = ref('')
-const active = ref(false)
-const changing = ref(false)
+const busy = ref(false)
+const downloading = ref('')
 const stopping = ref(false)
-const names: Model[] = ['medium', 'small']
-const index = computed(() => status.value?.preferences.model === 'small' ? 1 : 0)
+const removing = ref('')
+const adding = ref<ModelKind>()
+const groups: ModelKind[] = ['ocr', 'embedding']
 const failed = (e: unknown) => { error.value = typeof e === 'string' ? e : t.error }
+
+async function update(action: () => Promise<Models>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
+  removing.value = ''
+  try {
+    status.value = await action()
+    adding.value = undefined
+  } catch (e) {
+    failed(e)
+    try { status.value = await backend.models() } catch { /* 保留原错误 */ }
+  } finally { busy.value = false }
+}
 
 async function show() {
   dialog.value?.showModal()
-  if (active.value || changing.value) return
-  error.value = ''
+  if (busy.value) return
+  adding.value = undefined
   status.value = undefined
-  try { status.value = await backend.models() } catch (e) { failed(e) }
+  await update(backend.models)
 }
-
-async function select(model: Model) {
-  if (!status.value || changing.value || active.value) return
-  changing.value = true
-  error.value = ''
-  try {
-    await backend.setModel({ model })
-    status.value.preferences = { model }
-  } catch (e) { failed(e) }
-  finally { changing.value = false }
+function select(kind: ModelKind, id: string | null) {
+  return update(() => backend.setModel(kind, id))
 }
-
-async function install(local: boolean) {
-  if (!status.value || active.value || changing.value) return
-  error.value = ''
-  active.value = true
+function add(input: CustomModel) {
+  return update(() => backend.addModel(input))
+}
+async function download(model: LocalModel) {
+  if (busy.value) return
   stopping.value = false
+  downloading.value = model.id
   try {
-    const paths = local ? await backend.choose(t.import) : []
-    if (local && !paths.length) return
-    if (paths.length > 1) { error.value = t.one; return }
-    status.value = await backend.installModel(status.value.preferences.model, paths[0] ?? null, data => { progress.value = data })
-  } catch (e) { failed(e) }
-  finally { active.value = false; progress.value = undefined }
+    await update(() => backend.downloadModel(model.kind, model.id, data => { progress.value = data }))
+  } finally { downloading.value = ''; progress.value = undefined }
 }
-
-async function openPage() {
-  error.value = ''
-  try { await backend.openModelPage() } catch (e) { failed(e) }
-}
-
 async function stop() {
   stopping.value = true
   try { await backend.stopModel() } catch (e) { failed(e); stopping.value = false }
 }
 async function need() {
-  if (active.value || changing.value || dialog.value?.open) return
+  if (busy.value || dialog.value?.open) return
   try {
     const data = await backend.models()
-    if (active.value || changing.value || dialog.value?.open) return
+    if (busy.value || dialog.value?.open) return
     status.value = data
-    if (data.ready[index.value]) return
-    await install(false)
+    const current = data.models.find(m => m.kind === 'ocr' && m.id === data.ocr)
+    if (!current || current.source !== 'builtin' || current.state === 'ready') return
+    await download(current)
     return error.value
   } catch { return t.error }
 }
@@ -73,63 +73,86 @@ defineExpose({ show, need })
 </script>
 
 <template>
-  <dialog ref="dialog" class="models sheet" aria-labelledby="models-heading">
+  <dialog ref="dialog" class="models sheet" aria-labelledby="models-heading" @close="adding = undefined">
     <div class="heading">
-      <h2 id="models-heading">{{ t.title }}</h2>
+      <h2 id="models-heading">{{ adding ? t.groups[adding] : t.title }}</h2>
       <button @click="dialog?.close()">{{ privacyText.close }}</button>
     </div>
-    <div class="scroll">
+    <div :key="adding || 'list'" class="scroll">
       <p v-if="!status && !error">{{ t.loading }}</p>
-      <template v-if="status">
-        <fieldset :disabled="active || changing" class="stack">
-          <label v-for="(model, i) in names" :key="model" class="line option">
-            <input type="radio" name="model" :value="model" :checked="i === index" @change="select(model)" />
-            <span>{{ i ? t.light : t.high }} · PP-OCRv6 {{ model }}<small>{{ status.ready[i] ? t.installed : t.missing }}</small></span>
-            <small>{{ t.size(status.assets[i]!.reduce((n, file) => n + file.size, 0)) }}</small>
+      <CustomModelForm v-if="status && adding" :kind="adding" :models="status.models" :busy="busy"
+        @save="add" @failed="failed" @cancel="adding = undefined; error = ''" />
+      <template v-else-if="status">
+        <fieldset v-for="kind in groups" :key="kind" :disabled="busy" class="stack" :class="kind">
+          <legend>{{ t.groups[kind] }}</legend>
+          <p>{{ t.usage[kind] }}</p>
+          <p v-if="kind === 'embedding' && status.embedding" class="caution">{{ t.selectionHint }}</p>
+          <label v-if="kind === 'embedding'" class="none">
+            <input type="radio" name="embedding" :checked="status.embedding === null" @change="select('embedding', null)" />
+            {{ t.none }}
           </label>
+          <section v-for="m in status.models.filter(item => item.kind === kind)" :key="m.id" class="entry">
+            <div class="line">
+              <label class="option">
+                <input type="radio" :name="kind" :value="m.id" :checked="status[kind] === m.id"
+                  :disabled="m.state !== 'ready' && m.state !== 'changed' && !(kind === 'ocr' && m.source === 'builtin')"
+                  @change="select(kind, m.id)" />
+                <span>{{ m.name }}<small v-if="kind === 'ocr' && m.source === 'builtin'">{{ m.id === 'medium' ? t.high : t.light }}</small></span>
+              </label>
+              <button v-if="m.source === 'builtin' && m.state !== 'ready'" class="link download" :aria-label="t.get + ' · ' + m.name" @click="download(m)">
+                {{ m.state === 'incomplete' ? t.retry : t.get }}
+              </button>
+              <button v-if="m.state !== 'missing'" class="link remove" :aria-label="t.remove + ' · ' + m.name" @click="removing = m.id">{{ t.remove }}</button>
+            </div>
+            <div class="meta">
+              <small :class="{ caution: m.reason || m.state === 'changed' }">{{ t.states[downloading === m.id ? 'downloading' : m.state] }}</small>
+              <small>{{ m.state === 'incomplete' ? t.size(m.received) + ' / ' : '' }}{{ t.size(m.total) }} · {{ t.sources[m.source] }}</small>
+              <small v-if="m.source !== 'builtin' && !m.checked">{{ t.unverified }}</small>
+              <button v-if="m.state === 'changed'" class="link" @click="select(kind, m.id)">{{ t.use }}</button>
+            </div>
+            <small v-if="m.reason" class="caution">{{ feedback(m.reason) }}</small>
+            <details v-if="m.assets.length">
+              <summary>{{ t.files }}</summary>
+              <code v-for="a in m.assets" :key="a.name">{{ kind === 'embedding' && a.name.endsWith('.onnx') ? 'onnx/' : '' }}{{ a.name }}</code>
+              <button class="link open-download" @click="backend.openModelPage(kind, m.id).catch(failed)">{{ t.page }} ↗</button>
+            </details>
+            <div v-if="removing === m.id" class="line confirm">
+              <small>{{ m.source === 'path' ? t.keep : t.erase }}</small>
+              <button @click="removing = ''">{{ t.back }}</button>
+              <button class="caution" @click="update(() => backend.removeModel(kind, m.id))">{{ t.remove }}</button>
+            </div>
+          </section>
+          <button class="link add" @click="adding = kind; error = ''; removing = ''">＋ {{ t.add }}</button>
         </fieldset>
-        <div class="stack divider">
-          <div class="line">
-            <span>{{ t.manual }}</span>
-            <button class="link open-download" @click="openPage">
-              {{ t.page }}
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 14 15 5M7 5h8v8"/></svg>
-            </button>
-          </div>
-          <details>
-            <summary>{{ t.files }}</summary>
-            <p>{{ t.pick }}</p>
-            <code v-for="asset in status.assets[index]" :key="asset.name">{{ asset.name }}</code>
-          </details>
-        </div>
       </template>
     </div>
     <p v-if="error" role="alert">{{ feedback(error) }}</p>
-    <template v-if="status">
-      <div v-if="active" class="actions transfer" role="status">
-        <div>
-          <small>{{ progress?.done && progress.done === progress.total ? t.verifying : progress?.name }}</small>
-          <progress :value="progress?.done" :max="progress?.total || 1" :aria-label="t.title" />
-        </div>
-        <button :disabled="stopping" @click="stop">{{ stopping ? t.stop : t.cancel }}</button>
+    <div v-if="downloading" class="actions transfer" role="status">
+      <div>
+        <small>{{ progress?.done && progress.done === progress.total ? t.verifying : progress?.name || t.states.downloading }}</small>
+        <progress :value="progress?.done" :max="progress?.total || 1" :aria-label="t.title" />
       </div>
-      <div v-else-if="!status.ready[index]" class="actions buttons">
-        <button :disabled="changing" @click="install(true)">{{ t.import }}</button>
-        <button class="primary" :disabled="changing" @click="install(false)">{{ error ? t.retry : t.get }}</button>
-      </div>
-      <div v-else class="actions ready" role="status">{{ t.done }}</div>
-    </template>
+      <button :disabled="stopping" @click="stop">{{ stopping ? t.stop : t.cancel }}</button>
+    </div>
+    <div v-else-if="!adding" class="actions">
+      <button :disabled="busy" @click="update(backend.models)">{{ busy ? t.verifying : t.refresh }}</button>
+    </div>
   </dialog>
 </template>
 
 <style scoped>
-.option { padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; }
-.option:has(:checked) { background: var(--active); }
-.option span, .transfer div { flex: 1; min-width: 0; }
-.option > small { flex-shrink: 0; }
-small, code { display: block; }
-.open-download { display: flex; align-items: center; gap: 8px; }
-.open-download svg { width: 16px; }
-.ready { color: var(--green); }
+.models { width: min(570px, calc(100vw - 32px)); }
+legend { font-weight: 600; padding: 0 0 6px; }
+.entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.entry:has(:checked) { background: var(--active); }
+.option, .none, .meta { display: flex; align-items: center; gap: 8px; }
+.option, .transfer div, .confirm small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.option small { margin-inline-start: 6px; }
+.meta { flex-wrap: wrap; gap: 0 10px; }
+.meta, details, .entry > small { margin-inline-start: 22px; }
+details { margin-top: 6px; }
+code { display: block; }
+.add { align-self: start; }
+.confirm { padding-top: 8px; }
 progress { width: 100%; margin: 0; }
 </style>

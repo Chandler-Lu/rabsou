@@ -2,10 +2,7 @@
 //! 工作进程只在当前扫描有未缓存的页面时加载模型，扫描结束即释放。
 pub(super) mod embedded;
 use crate::{Extracted, Failure, Kind, PageRenderer, PageRequest, Report};
-use ocr::{
-    Recognizer,
-    models::{Model, Preferences, directory},
-};
+use ocr::Recognizer;
 use std::path::Path;
 use store::{
     Writer,
@@ -16,7 +13,7 @@ use text::OcrLine;
 pub(super) struct Local<'a> {
     data: &'a Path,
     formats: &'a crate::Formats,
-    model: Model,
+    engine: String,
     pub ready: bool,
     recognizer: Option<Result<Recognizer, Failure>>,
     renderer: PageRenderer,
@@ -24,17 +21,12 @@ pub(super) struct Local<'a> {
 
 impl<'a> Local<'a> {
     pub fn new(data: &'a Path, formats: &'a crate::Formats) -> Self {
-        let model = Preferences::load(data).model;
-        let dir = directory(data);
-        let ready = model.assets().iter().all(|a| {
-            dir.join(a.name)
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.len() == a.size)
-        });
+        let (engine, ready) =
+            local_models::ocr_engine(data).unwrap_or_else(|_| ("pending".to_string(), false));
         Self {
             data,
             formats,
-            model,
+            engine,
             ready,
             recognizer: None,
             renderer: PageRenderer::default(),
@@ -42,7 +34,7 @@ impl<'a> Local<'a> {
     }
 
     pub fn engine(&self) -> &str {
-        self.model.engine()
+        &self.engine
     }
 
     pub fn parser(&self, kind: Kind) -> String {
@@ -65,7 +57,7 @@ impl<'a> Local<'a> {
             return Err(Failure::Unsupported);
         }
         let engine = self.recognizer.get_or_insert_with(|| {
-            Recognizer::open(self.data, self.model).map_err(|_| Failure::Io)
+            local_models::recognizer(self.data, &self.engine).map_err(|_| Failure::Io)
         });
         let engine = engine.as_ref().map_err(|reason| *reason)?;
         let image = self.renderer.render_as(

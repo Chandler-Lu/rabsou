@@ -63,3 +63,8 @@ ppocrv6_dict.txt.part
 
 user.db
 user.db-*
+
+# 本地模型配置、权重和分词器
+/local-models.json
+**/models/embedding/
+**/models/imported/

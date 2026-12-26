@@ -42,18 +42,48 @@ pub(crate) fn client_builder(endpoint: &url::Url) -> reqwest::blocking::ClientBu
         }))
 }
 
-pub fn model(name: &str, offset: u64, total: u64) -> Result<(u64, Response)> {
-    if !matches!(
-        name,
-        "pp-ocrv6_medium_det.onnx"
-            | "pp-ocrv6_medium_rec.onnx"
-            | "pp-ocrv6_small_det.onnx"
-            | "pp-ocrv6_small_rec.onnx"
-            | "ppocrv6_dict.txt"
-    ) {
-        return Err(ERROR);
+const BGE: &str = "bge-small-zh-v1.5";
+const E5: &str = "multilingual-e5-small";
+const BGE_REV: &str = "75c43b069aac4d136ba6bc1122f995fedcfd2781";
+const E5_REV: &str = "761b726dd34fb83930e26aab4e9ac3899aa1fa78";
+
+pub fn page(id: &str) -> Result<String> {
+    match id {
+        "medium" | "small" => Ok(RELEASE_PAGE.to_owned()),
+        BGE | E5 => Ok(format!(
+            "https://huggingface.co/Xenova/{id}/tree/{}",
+            if id == BGE { BGE_REV } else { E5_REV }
+        )),
+        _ => Err(ERROR),
     }
-    let endpoint = crate::parse(&format!("{REPO}/{name}")).map_err(|_| ERROR)?;
+}
+
+fn model_url(id: &str, name: &str) -> Result<String> {
+    match (id, name) {
+        (
+            "medium",
+            "pp-ocrv6_medium_det.onnx" | "pp-ocrv6_medium_rec.onnx" | "ppocrv6_dict.txt",
+        )
+        | ("small", "pp-ocrv6_small_det.onnx" | "pp-ocrv6_small_rec.onnx" | "ppocrv6_dict.txt") => {
+            Ok(format!("{REPO}/{name}"))
+        }
+        (BGE | E5, "model_int8.onnx" | "tokenizer.json") => {
+            let rev = if id == BGE { BGE_REV } else { E5_REV };
+            let prefix = if name == "model_int8.onnx" {
+                "onnx/"
+            } else {
+                ""
+            };
+            Ok(format!(
+                "https://huggingface.co/Xenova/{id}/resolve/{rev}/{prefix}{name}"
+            ))
+        }
+        _ => Err(ERROR),
+    }
+}
+
+pub fn model(id: &str, name: &str, offset: u64, total: u64) -> Result<(u64, Response)> {
+    let endpoint = crate::parse(&model_url(id, name)?).map_err(|_| ERROR)?;
     let client = client_builder(&endpoint).build().map_err(|_| ERROR)?;
     let mut request = client.get(endpoint);
     if offset > 0 {
@@ -85,5 +115,22 @@ fn validates_resume_and_accepts_full_restart() {
     assert!(position(206, Some("bytes 10-99/100"), 20, 100).is_err());
     assert!(position(206, None, 20, 100).is_err());
     assert!(position(416, None, 20, 100).is_err());
-    assert!(model("../file", 0, 1).is_err());
+    assert!(model("medium", "../file", 0, 1).is_err());
+    assert!(model_url("small", "pp-ocrv6_medium_det.onnx").is_err());
+    assert!(model_url("custom", "tokenizer.json").is_err());
+    assert!(page("https://example.com").is_err());
+    for (id, rev) in [(BGE, BGE_REV), (E5, E5_REV)] {
+        assert!(page(id).unwrap().ends_with(rev));
+        assert!(
+            model_url(id, "model_int8.onnx")
+                .unwrap()
+                .ends_with(&format!("{rev}/onnx/model_int8.onnx"))
+        );
+        assert!(
+            model_url(id, "tokenizer.json")
+                .unwrap()
+                .ends_with(&format!("{rev}/tokenizer.json"))
+        );
+        assert!(model_url(id, "../model_int8.onnx").is_err());
+    }
 }

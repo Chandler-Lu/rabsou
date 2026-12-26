@@ -803,6 +803,9 @@ fn main() -> std::process::ExitCode {
             controller: Mutex::default(),
         })
         .setup(move |app| {
+            if let Ok(dir) = data_dir(app.handle()) {
+                tauri::async_runtime::spawn_blocking(move || local_models::initialize(&dir));
+            }
             background::setup(app)?;
             #[cfg(windows)]
             single_instance::listen(instance, app.handle().clone())?;
@@ -832,10 +835,13 @@ fn main() -> std::process::ExitCode {
             pages::open_project_page,
             background::check_update,
             models::open_model_page,
-            models::ocr_models,
-            models::set_ocr_model,
-            models::install_model,
-            models::stop_model,
+            models::local_models,
+            models::set_local_model,
+            models::download_model,
+            models::stop_download,
+            models::choose_model_file,
+            models::add_custom_model,
+            models::remove_model,
             privacy::set_api_key,
             privacy::credential_saved,
             privacy::list_models,

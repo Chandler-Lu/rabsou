@@ -17,7 +17,7 @@ pub(super) fn open_project_page(url: &str) -> Result<()> {
     open(page)
 }
 
-pub(super) fn open(address: &'static str) -> Result<()> {
+pub(super) fn open(address: &str) -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         use objc2_app_kit::NSWorkspace;

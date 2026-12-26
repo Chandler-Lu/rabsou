@@ -587,7 +587,10 @@ impl Scanner {
                                 .split_once('@')
                                 .map(|(_, engine)| engine)
                         })
-                        .is_some_and(|s| s.starts_with("ppocrv6-") && s != local.engine());
+                        .is_some_and(|s| {
+                            (s.starts_with("ppocrv6-") || s.starts_with("custom-"))
+                                && s != local.engine()
+                        });
                 let requested = previous.as_ref().is_some_and(|row| {
                     (row.failed
                         && retries.contains(&row.id)

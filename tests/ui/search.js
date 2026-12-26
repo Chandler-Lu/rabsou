@@ -811,10 +811,13 @@ function checkInsets(selector) {
 }
 
 function missingOcrModels() {
-  return { preferences: { model: 'medium' }, ready: [false, false],
-    assets: ['medium', 'small'].map(model => ['det', 'rec'].map(role =>
-      ({ name: 'pp-ocrv6_' + model + '_' + role + '.onnx', size: model === 'medium' ? 69000000 : 15500000 }))
-      .concat({ name: 'ppocrv6_dict.txt', size: 74947 })) }
+  const models = ['medium', 'small', 'bge-small-zh-v1.5', 'multilingual-e5-small'].map((id, i) => ({
+    id, name: id, kind: i < 2 ? 'ocr' : 'embedding', source: 'builtin', state: 'missing',
+    checked: false, total: 24000000, received: 0,
+    assets: (i < 2 ? ['det.onnx', 'rec.onnx', 'dictionary.txt'] : ['model_int8.onnx', 'tokenizer.json']).map(name => ({ name })),
+    preset: i < 2 ? null : { pooling: i === 2 ? 'cls' : 'mean', queryPrefix: 'query: ', passagePrefix: 'passage: ', maxTokens: 512 },
+  }))
+  return { ocr: 'medium', embedding: null, models }
 }
 
 window.checkModels = async () => {
@@ -823,26 +826,41 @@ window.checkModels = async () => {
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame() }
   const data = missingOcrModels()
-  let downloads = 0, imports = 0, manual = 0, reject
+  let downloads = 0, imports = 0, manual = 0, reject, files = 0
   commands.invoke = async (cmd, args) => {
     if (cmd === 'open_model_page') {
-      if (Object.keys(args ?? {}).length) throw Error('不应接收自定义地址')
+      if (Object.keys(args).sort().join() !== 'id,kind' || args.id !== 'medium') throw Error('下载页面只接收模型标识')
       manual++
       return
     }
-    if (cmd === 'ocr_models') return structuredClone(data)
-    if (cmd === 'set_ocr_model') { data.preferences = { ...args.preferences }; return }
-    if (cmd === 'choose_folders') return ['/sample/models']
-    if (cmd === 'stop_model') { reject('已停止'); return }
-    if (cmd === 'install_model') {
-      const i = args.model === 'medium' ? 0 : 1
-      if (args.source) imports++
-      else {
-        downloads++
-        args.onEvent.onmessage({ name: data.assets[i][0].name, done: 100, total: 500 })
-        if (downloads === 1) return new Promise((_, stop) => { reject = stop })
+    if (cmd === 'local_models') return structuredClone(data)
+    if (cmd === 'set_local_model') { data[args.kind] = args.id; return structuredClone(data) }
+    if (cmd === 'choose_model_file') return '/sample/test' + ++files
+    if (cmd === 'add_custom_model') {
+      imports++
+      if (args.model.kind === 'ocr') {
+        if (!args.model.copy || args.model.det !== '/sample/test3' || args.model.rec !== '/sample/test4' || args.model.dict !== '/sample/test5') throw Error('识别模型参数错误')
+        data.models.push({ ...data.models[0], id: 'custom-123456789013', source: 'imported', name: args.model.name, state: 'ready', assets: [] })
+        return structuredClone(data)
       }
-      data.ready[i] = true
+      if (args.model.kind !== 'embedding' || args.model.options.pooling !== 'mean' || args.model.copy ||
+        args.model.tokenizer !== '/sample/test2' || args.model.model !== '/sample/test1') throw Error('模型参数错误')
+      data.models.push({ ...data.models[3], id: 'custom-123456789012', source: 'path', name: args.model.name, state: 'ready', preset: null, assets: [] })
+      return structuredClone(data)
+    }
+    if (cmd === 'remove_model') {
+      if (args.id !== data.models.at(-1).id) throw Error('移除模型错误')
+      data.models.pop()
+      data.embedding = null
+      return structuredClone(data)
+    }
+    if (cmd === 'stop_download') { reject('已停止'); return }
+    if (cmd === 'download_model') {
+      const model = data.models.find(m => m.id === args.id && m.kind === args.kind)
+      downloads++
+      args.onEvent.onmessage({ name: model.assets[0].name, done: 100, total: 500 })
+      if (downloads === 1) return new Promise((_, stop) => { reject = stop })
+      model.state = 'ready'
       return structuredClone(data)
     }
     return old(cmd, args)
@@ -853,25 +871,46 @@ window.checkModels = async () => {
     await click('.open-models')
     await click('.models summary')
     await click('.open-download')
-    if (manual !== 1 || downloads || imports || document.querySelectorAll('.models code').length !== 3)
+    if (manual !== 1 || downloads || imports || document.querySelectorAll('.models details[open] code').length !== 3)
       throw Error('手动下载错误')
     checkInsets('.models')
-    if (!el('.models input[value=medium]').checked || el('.models .primary').disabled || el('.models input[type=checkbox]'))
+    if (!el('.models input[value=medium]').checked || el('.models .download').disabled || el('.models input[type=checkbox]'))
       throw Error('应可直接下载默认档位，无需额外开关')
-    await click('.models .buttons button')
-    if (downloads || imports !== 1 || !el('.models .ready')) throw Error('离线导入异常')
     await click('.models input[value=small]')
-    if (data.preferences.model !== 'small' || 'download' in data.preferences || downloads) throw Error('切换档位应只保存模型')
-    await click('.models .primary')
+    if (data.ocr !== 'small' || downloads) throw Error('切换档位应只保存模型')
+    await click('.models .ocr .entry:has(:checked) .download')
     checkInsets('.models')
     if (el('.models progress').position !== 0.2) throw Error('没有显示进度')
     await click('.models .transfer button')
     if (!el('.models [role=alert]')) throw Error('没有提示中断')
+    await click('.models .ocr .entry:has(:checked) .download')
+    if (el('.models .ocr .entry:has(:checked) .download') || downloads !== 2) throw Error('恢复失败')
+    await click('.models .embedding .add')
+    await click('.models .segmented label:last-child input')
+    const name = el('.models form input[required]')
+    name.value = '测试模型'
+    name.dispatchEvent(new Event('input'))
+    for (const pick of document.querySelectorAll('.models .pick')) { pick.click(); await nextFrame() }
+    await click('.models .presets button:last-child')
     await click('.models .primary')
-    if (!el('.models .ready') || downloads !== 2) throw Error('恢复失败')
-    await click('.models button')
+    if (downloads !== 2 || imports !== 1 || data.models.length !== 5) throw Error('离线导入异常')
+    await click('.models .embedding .entry:last-of-type input')
+    if (data.embedding !== 'custom-123456789012') throw Error('本地向量选择错误')
+    await click('.models .embedding .remove')
+    await click('.models .confirm button:last-child')
+    if (data.models.length !== 4 || data.embedding !== null) throw Error('移除记录错误')
+    await click('.models .ocr .add')
+    const ocrName = el('.models form input[required]')
+    ocrName.value = '识别测试'
+    ocrName.dispatchEvent(new Event('input'))
+    for (const pick of document.querySelectorAll('.models .pick')) { pick.click(); await nextFrame() }
+    await click('.models .primary')
+    if (downloads !== 2 || imports !== 2 || !el('.models .ocr .entry:last-of-type .remove')) throw Error('识别导入异常')
+    await click('.models .ocr .entry:last-of-type input')
+    if (data.ocr !== 'custom-123456789013') throw Error('自定义识别模型选择错误')
+    await click('.models .heading button')
     await click('.settings .actions button')
-    return { imports, downloads, manual, ready: data.ready, progress: true, retry: true }
+    return { imports, downloads, manual, files, progress: true, retry: true, removed: true }
   } finally { commands.invoke = old }
 }
 
@@ -884,11 +923,11 @@ window.checkPicture = async () => {
   let automatic = 0
   const models = missingOcrModels()
   core.invoke = async (cmd, args) => {
-    if (cmd === 'ocr_models') return structuredClone(models)
-    if (cmd === 'install_model') {
-      if (args.model !== 'medium' || args.source !== null) throw Error('默认应下载高精度模型')
+    if (cmd === 'local_models') return structuredClone(models)
+    if (cmd === 'download_model') {
+      if (args.id !== 'medium' || args.kind !== 'ocr') throw Error('默认应下载高精度模型')
       automatic++
-      models.ready[0] = true
+      models.models[0].state = 'ready'
       return structuredClone(models)
     }
     if (cmd === 'preview') return { ...mockPreview(1), lowConfidence: [0] }

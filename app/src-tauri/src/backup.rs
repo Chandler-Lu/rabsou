@@ -177,19 +177,23 @@ impl Backup {
             .filter(|(_, loc)| loc.is_none())
             .count();
         let old = background::get_settings(app.state());
-        let original = Preferences::load(&dir);
+        let original = local_models::selected_ocr(&dir)?;
         let patch = self.desktop.import_patch(self.platform == OS)?;
         background::set_settings(app.clone(), patch)?;
         // 凭据保存失败时回滚桌面和 OCR。项目路径与外发策略最后在同一个事务中提交。
-        let result = self
-            .ocr
-            .save(&dir)
-            .and_then(|()| self.services.restore(&dir, projects));
+        let result = local_models::select(
+            &dir,
+            local_models::Kind::Ocr,
+            Some(local_models::ocr_id(self.ocr.model)),
+        )
+        .and_then(|()| self.services.restore(&dir, projects));
         if let Err(err) = result {
             let desktop = old
                 .import_patch(true)
                 .and_then(|patch| background::set_settings(app.clone(), patch));
-            if original.save(&dir).is_err() || desktop.is_err() {
+            if local_models::select(&dir, local_models::Kind::Ocr, Some(&original)).is_err()
+                || desktop.is_err()
+            {
                 return Err("导入失败，部分设置未能还原，请检查本机设置");
             }
             return Err(err);
@@ -257,7 +261,10 @@ pub(super) async fn export_settings(
                 .transpose()
                 .map_err(|_| READ)?,
             desktop: background::get_settings(app.state()),
-            ocr: Preferences::load(&dir),
+            ocr: Preferences {
+                model: local_models::ocr_model(&local_models::selected_ocr(&dir)?)
+                    .unwrap_or_default(),
+            },
             projects: include_projects
                 .then(|| Paths::capture(&dir, home(&app).as_deref()))
                 .transpose()

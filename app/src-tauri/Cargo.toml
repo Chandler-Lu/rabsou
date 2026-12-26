@@ -17,6 +17,7 @@ serde_json.workspace = true
 indexer.workspace = true
 egress = { path = "../../crates/egress" }
 ocr = { path = "../../crates/ocr" }
+local-models = { path = "../../crates/local-models" }
 serde.workspace = true
 search.workspace = true
 semantic = { path = "../../crates/semantic" }
