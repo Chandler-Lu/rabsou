@@ -67,6 +67,8 @@ impl Term {
 }
 /// `must` 各组之间是“且”，组内是“或”；`not` 里的任意一项命中即排除。
 pub struct Query {
+    regex: bool,
+    direct: bool,
     must: Vec<Vec<Term>>,
     not: Vec<Term>,
     // 全部词都只查文件名时，跳过正文读取。
@@ -125,6 +127,8 @@ fn compile(
     let mut expanded = 0;
     if f.regex {
         return Ok(Query {
+            direct: false,
+            regex: true,
             must: vec![vec![regex_term(input, f)?]],
             not: vec![],
             only_names: f.name_only,
@@ -240,7 +244,20 @@ fn compile(
     if must.is_empty() {
         return Err("至少需要一个非排除的查询词".into());
     }
+    // 短字面量的前缀词典完整覆盖核对语义。复杂展开、空白和边界查询走逐份统计。
+    let direct = !f.case
+        && !f.word
+        && !f.name_only
+        && lattice.is_none()
+        && not.is_empty()
+        && must.len() == 1
+        && must[0].len() == 1
+        && matches!(&must[0][0].matcher, Matcher::Re { .. })
+        && matches!(&must[0][0].plan,Plan::Lit(s) if (1..=3).contains(&s.chars().count()) &&
+            s.chars().all(|c|c.is_ascii_alphanumeric() || ('一'..='龥').contains(&c)));
     Ok(Query {
+        direct,
+        regex: false,
         must,
         not,
         only_names: f.name_only,
@@ -590,6 +607,8 @@ pub struct Snippet {
 impl Query {
     /// 保留组的顺序与每个词独立编译的选项，统一核对和计分。
     pub fn and(mut self, other: Self) -> Self {
+        self.direct = false;
+        self.regex |= other.regex;
         self.expanded += other.expanded;
         self.limited |= other.limited || self.expanded > 64;
         self.only_names &= other.only_names;
@@ -725,6 +744,21 @@ impl Query {
             }
         }
         Snippet { text, marks }
+    }
+
+    pub(crate) fn direct_count(&self) -> bool {
+        self.direct
+    }
+
+    pub(crate) fn regex(&self) -> bool {
+        self.regex
+    }
+
+    pub(crate) fn term_plans(&self) -> impl Iterator<Item = Option<(&Plan, bool)>> {
+        self.must.iter().flatten().map(|t| {
+            t.body()
+                .then_some((&t.plan, matches!(t.matcher, Matcher::Re { .. })))
+        })
     }
 
     pub(crate) fn groups(&self) -> impl Iterator<Item = Plan> + '_ {

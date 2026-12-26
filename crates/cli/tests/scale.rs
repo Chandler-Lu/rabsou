@@ -55,6 +55,11 @@ fn scale_is_repeatable_and_isolates_existing_data() {
         assert_eq!(rows.len(), 10);
         for r in rows {
             assert_eq!(r["total_us"].as_array().unwrap().len(), 5);
+            let first = r["ranked_us"].as_array().unwrap();
+            assert_eq!(first.len(), 5);
+            for (i, t) in first.iter().enumerate() {
+                assert!(t.as_u64().unwrap() <= r["total_us"][i].as_u64().unwrap());
+            }
             assert!(r["candidates"].as_u64().unwrap() >= r["matches"].as_u64().unwrap());
         }
         let counts: Vec<_> = rows

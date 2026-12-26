@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 三字索引只返回候选编号。排除词、全词和大小写留给原文核对。
+mod bounds;
 mod initials;
 mod projection;
 use anyhow::{Result, ensure};

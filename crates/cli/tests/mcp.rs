@@ -689,3 +689,49 @@ fn page_images_use_parser_for_plain_and_archived_pdfs() {
     }
     c.finish()
 }
+
+#[test]
+fn ranked_first_page_reports_lower_bound_until_tail_is_verified() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let mut writer = Writer::create(path).unwrap();
+    project(path, "甲", &["一"]);
+    writer
+        .transaction(|tx| {
+            for i in 1..=1300 {
+                let name = format!("记录{i:04}.txt");
+                let text = tx.put(Input::plain(&format!("负载均衡 设置 {i:04}")))?;
+                tx.save_file(
+                    &FileMeta {
+                        root: 1,
+                        relative: name.clone(),
+                        size: 30,
+                        mtime: 1,
+                        ctime: 1,
+                    },
+                    &name,
+                    Ok((text, false)),
+                    0,
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    drop(writer);
+    search::synchronize(path).unwrap();
+    projects::set_mcp_projects(path, &[1]).unwrap();
+    let mut client = Client::start(path, &["--project", "甲"]);
+    let first = client.data("rabsou_search", json!({"query":"负载均衡","limit":5}));
+    assert!(first["total"].is_null());
+    assert_eq!(first["totalAtLeast"], 1024);
+    assert_eq!(first["nextOffset"], 5);
+    let next = client.data(
+        "rabsou_search",
+        json!({"query":"负载均衡","offset":499,"limit":5}),
+    );
+    assert_eq!(next["total"], 1300);
+    assert_eq!(next["nextOffset"], 504);
+    let exact = client.data("rabsou_search", json!({"query":"设置","limit":5}));
+    assert_eq!(exact["total"], 1300);
+    client.finish();
+}

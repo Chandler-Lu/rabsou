@@ -121,6 +121,6 @@ impl Engine {
         if stopped() {
             return Ok(Vec::new());
         }
-        Ok(self.corpus(query, files).score(rows))
+        self.score_files(query, files, rows)
     }
 }

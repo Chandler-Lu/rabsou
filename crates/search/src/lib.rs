@@ -14,6 +14,8 @@ mod preview;
 pub use preview::{Direction, Preview, PreviewRequest, passage};
 mod query;
 mod rank;
+mod ranked;
+pub use ranked::RankProgress;
 mod similar;
 pub use similar::MatchedPassages;
 mod stream;
@@ -170,6 +172,7 @@ impl Engine {
         let mut hits = self.verify(
             query,
             work,
+            self.body_scoring(query)?,
             Corpus {
                 total: self.lengths.len(),
                 chars: self.chars,
@@ -206,7 +209,12 @@ impl Engine {
     /// 交给持有文件大小和类型的上层按指定顺序排列，避免二次排序。
     pub fn matching_files(&self, query: &Query, files: &[FileRef<'_>]) -> Result<Vec<Hit>> {
         let work = self.jobs(query, files, &AtomicBool::new(false))?;
-        self.verify(query, work, self.corpus(query, files))
+        self.verify(
+            query,
+            work,
+            self.file_scoring(query, files)?,
+            self.corpus(query, files),
+        )
     }
 
     fn jobs(
@@ -304,7 +312,7 @@ impl Engine {
                 rows.push((Name { id: file.id, terms }, length, counts));
             }
         }
-        let mut hits = self.corpus(query, files).score(rows);
+        let mut hits = self.score_files(query, files, rows)?;
         sort_default(&mut hits, files);
         Ok(hits)
     }
@@ -354,7 +362,13 @@ impl Engine {
         Ok(query.snippet(&self.read_body(text_id, &mut None)?, false))
     }
 
-    fn verify(&self, query: &Query, jobs: Vec<Job>, corpus: Corpus) -> Result<Vec<Hit>> {
+    fn verify(
+        &self,
+        query: &Query,
+        jobs: Vec<Job>,
+        scoring: Option<rank::Scoring>,
+        corpus: Corpus,
+    ) -> Result<Vec<Hit>> {
         let batches = jobs
             .into_par_iter()
             .chunks(64)
@@ -377,7 +391,11 @@ impl Engine {
                 Ok(matches)
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(corpus.score(batches.into_iter().flatten().collect()))
+        let rows = batches.into_iter().flatten().collect();
+        Ok(match scoring {
+            Some(model) => model.score(rows),
+            None => corpus.score(rows),
+        })
     }
 }
 

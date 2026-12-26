@@ -20,7 +20,7 @@ fn list() -> Value {
     json!({"tools":[
         {
             "name":"rabsou_search",
-            "description":"按匹配度搜索兔搜已授权的项目，省略 project 时跨项目检索，共用文件夹的命中只返回一次。空格表示同时包含，OR 表示任选，-词 排除，双引号表示短语。返回相对路径、命中次数、带位置的首段摘录和 sourceId。正文命中为零时展示文件开头。用 nextOffset 翻页。",
+            "description":"按匹配度搜索兔搜已授权的项目，省略 project 时跨项目检索，共用文件夹的命中只返回一次。空格表示同时包含，OR 表示任选，-词 排除，双引号表示短语。返回相对路径、命中次数、带位置的首段摘录和 sourceId。正文命中为零时展示文件开头。用 nextOffset 翻页。统计中 total 为空，totalAtLeast 为已确认的命中数。",
             "annotations":hints,
             "inputSchema":{"type":"object","required":["query"],"additionalProperties":false,"properties":{
                 "project":{"type":"string","minLength":1,"description":"可选，仅搜索此名称的授权项目"},
@@ -228,11 +228,48 @@ impl Library {
             sort: SortKey::Score,
             desc: true,
         };
-        let hits =
-            indexer::search_files(&engine, &query, &files, &filter, order).map_err(|_| INDEX)?;
-        let total = hits.len();
+        let mut first = None;
+        let mut candidates = 0;
+        let mut verified_hits = 0;
+        let selected = filter.select(&files);
+        let hits = engine
+            .ranked_files(
+                &query,
+                &selected,
+                order,
+                |hit| {
+                    indexer::find_file(&files, hit.id)
+                        .expect("候选来自同一份清单")
+                        .rank(hit)
+                },
+                &std::sync::atomic::AtomicBool::new(false),
+                |event| {
+                    match event {
+                        search::RankProgress::Started { candidates: n } => candidates = n,
+                        search::RankProgress::Batch { hits, .. } => verified_hits += hits.len(),
+                        search::RankProgress::Ranked {
+                            hits,
+                            verified,
+                            exact_ids,
+                        } if verified < candidates
+                            && args.offset.saturating_add(limit) <= hits.len() =>
+                        {
+                            first = Some((hits, exact_ids.map(|ids| ids.len())));
+                            return false;
+                        }
+                        _ => {}
+                    }
+                    true
+                },
+            )
+            .map_err(|_| INDEX)?;
+        let (hits, total) = first.unwrap_or_else(|| {
+            let total = hits.len();
+            (hits, Some(total))
+        });
         let mut results = Vec::new();
-        for (file, hit) in hits.into_iter().skip(args.offset).take(limit) {
+        for hit in hits.into_iter().skip(args.offset).take(limit) {
+            let file = indexer::find_file(&files, hit.id).ok_or(INDEX)?;
             let (source, doc) = engine
                 .read_preview(file.text_id.ok_or(INDEX)?, |db, text_id| {
                     Ok((db.source(file.id)?, db.document(text_id)?))
@@ -254,10 +291,12 @@ impl Library {
             .project
             .as_ref()
             .or_else(|| (scope.names.len() == 1).then(|| &scope.names[0]));
-        Ok(
-            json!({"project":project,"projects":scope.names,"total":total,
-            "nextOffset":(end<total).then_some(end),"hits":results}),
-        )
+        let mut output = json!({"project":project,"projects":scope.names,"total":total,
+            "nextOffset":total.is_none_or(|n|end<n).then_some(end),"hits":results});
+        if total.is_none() {
+            output["totalAtLeast"] = json!(verified_hits);
+        }
+        Ok(output)
     }
 }
 

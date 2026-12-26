@@ -25,6 +25,17 @@ pub struct FileRecord {
 }
 
 impl FileRecord {
+    pub fn rank(&self, hit: search::Hit) -> search::Rank<'_> {
+        search::Rank {
+            id: self.id,
+            name_hit: hit.name_hit,
+            score: hit.score,
+            size: self.size,
+            mtime: self.mtime,
+            ext: &self.ext,
+        }
+    }
+
     pub fn disk_path(&self) -> &Path {
         self.member
             .as_ref()
@@ -204,14 +215,7 @@ pub fn sort_hits<'a>(
             Ok((file, *hit))
         })
         .collect::<Result<Vec<_>>>()?;
-    let rank = |(file, hit): &(&'a FileRecord, search::Hit)| search::Rank {
-        id: hit.id,
-        score: hit.score,
-        name_hit: hit.name_hit,
-        size: file.size,
-        mtime: file.mtime,
-        ext: &file.ext,
-    };
+    let rank = |(file, hit): &(&'a FileRecord, search::Hit)| file.rank(*hit);
     rows.sort_unstable_by(|a, b| order.compare(rank(a), rank(b)));
     Ok(rows)
 }

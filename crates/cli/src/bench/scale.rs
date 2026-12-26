@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 规模基准直接生成规范文本和文件记录，使用正式写入器、三字索引和检索引擎。
 use anyhow::{Result, ensure};
-use search::{Engine, Flags, Input, Lattice};
+use search::{Engine, Flags, Input, Lattice, RankProgress};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -183,7 +183,12 @@ fn p95(values: &[u128]) -> u128 {
     sorted[(sorted.len() * 95).div_ceil(100) - 1]
 }
 
-fn query_times(engine: &Engine) -> Result<(Vec<Value>, u128)> {
+fn query_times(engine: &Engine, files: &[indexer::FileRecord]) -> Result<(Vec<Value>, u128)> {
+    let selected = indexer::FileFilter::default().select(files);
+    ensure!(
+        files.iter().enumerate().all(|(i, f)| f.id == i as i64 + 1),
+        "规模库编号不连续"
+    );
     let mut rows = vec![];
     let mut ordinary = vec![];
     for (case, term) in [
@@ -204,13 +209,38 @@ fn query_times(engine: &Engine) -> Result<(Vec<Value>, u128)> {
             ..Default::default()
         };
         let q = search::parse(term, flags).map_err(anyhow::Error::msg)?;
-        let candidates = engine.candidates(&q)?.len();
+        let mut candidates = 0;
         let mut times = Vec::new();
+        let mut ranked_times = Vec::new();
+        let mut verified_when_ranked = 0;
         let mut expected = None;
         for _ in 0..ROUNDS {
             let start = Instant::now();
-            let hits = engine.search(&q)?;
-            times.push(start.elapsed().as_micros());
+            let mut first = None;
+            let hits = engine.ranked_files(
+                &q,
+                &selected,
+                Default::default(),
+                |hit| files[hit.id as usize - 1].rank(hit),
+                &AtomicBool::new(false),
+                |event| {
+                    match event {
+                        RankProgress::Started { candidates: n } => candidates = n,
+                        RankProgress::Ranked { verified, .. } => {
+                            first = Some(start.elapsed().as_micros());
+                            verified_when_ranked = verified;
+                        }
+                        RankProgress::Batch { .. } => {}
+                    }
+                    true
+                },
+            )?;
+            let total = start.elapsed().as_micros();
+            times.push(total);
+            if flags.regex {
+                verified_when_ranked = candidates;
+            }
+            ranked_times.push(first.unwrap_or(total));
             if let Some(previous) = &expected {
                 ensure!(previous == &hits, "重复查询结果不一致");
             } else {
@@ -218,13 +248,12 @@ fn query_times(engine: &Engine) -> Result<(Vec<Value>, u128)> {
             }
         }
         if !flags.regex && !flags.case {
-            ordinary.extend_from_slice(&times);
+            ordinary.extend_from_slice(&ranked_times);
         }
-        // v0.7 的前 500 名直到完整排序结束才确定。
         let matches = expected.unwrap().len();
         rows.push(
             json!({"case":case,"query":term,"candidates":candidates,"matches":matches,
-            "ranked":matches.min(500),"ranked_p95_us":p95(&times),"total_us":times}),
+            "ranked":matches.min(500),"ranked_p95_us":p95(&ranked_times),"ranked_us":ranked_times,"verified_at_rank":verified_when_ranked,"total_us":times}),
         );
     }
     Ok((rows, p95(&ordinary)))
@@ -249,7 +278,7 @@ fn measure(data: &Path) -> Result<Value> {
     .ok_or_else(|| anyhow::anyhow!("拼音建表中断"))?;
     let resident = current_rss()?;
     std::hint::black_box((&files, &lattice));
-    let (queries, ranked_p95_us) = query_times(&engine)?;
+    let (queries, ranked_p95_us) = query_times(&engine, &files)?;
     Ok(
         json!({"files":files.len(),"open_us":open_us,"memory_bytes":resident,
         "rss_bytes":{"base":base,"engine":opened,"files":loaded,"pinyin":resident},

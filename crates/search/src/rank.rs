@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 分数只依赖本次检索的文件范围与核对结果。排序不改变分数。
+//! 词权重在核对前按文件范围固定。正则和临时检索仍按核对结果统计。
 use super::{Hit, Name};
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -67,43 +67,66 @@ pub(super) struct Corpus {
     pub chars: u64,
 }
 
+pub(super) struct Scoring {
+    average: f64,
+    weights: Vec<f64>,
+}
+
+impl Scoring {
+    pub fn hit(&self, name: &Name, length: u32, counts: &[usize]) -> Hit {
+        let penalty = 1.2 * (0.25 + 0.75 * f64::from(length) / self.average);
+        let score = counts
+            .iter()
+            .zip(&self.weights)
+            .zip(&name.terms)
+            .map(|((&count, &weight), &in_name)| {
+                let f = count as f64;
+                let body = f * 2.2 / (f + penalty);
+                weight * (body + if in_name { 1.5 } else { 0.0 })
+            })
+            .sum();
+        Hit {
+            id: name.id,
+            count: counts.iter().sum(),
+            name_hit: name.terms.contains(&true),
+            score,
+        }
+    }
+
+    pub fn score(&self, rows: Vec<(Name, u32, crate::Counts)>) -> Vec<Hit> {
+        rows.into_iter()
+            .map(|(name, length, counts)| self.hit(&name, length, &counts))
+            .collect()
+    }
+}
+
 impl Corpus {
-    pub fn score(self, rows: Vec<(Name, u32, crate::Counts)>) -> Vec<Hit> {
-        let Some((_, _, first)) = rows.first() else {
-            return Vec::new();
-        };
-        let n = self.total as f64;
-        // 全部文件都没有正文时，只有文件名加分。避免 0 / 0。
-        let average = self.chars.max(1) as f64 / n;
-        let weights: Vec<_> = (0..first.len())
-            .map(|i| {
-                let found = rows
-                    .iter()
-                    .filter(|(name, _, counts)| counts[i] > 0 || name.terms[i])
-                    .count() as f64;
+    pub fn scoring(&self, frequencies: &[usize]) -> Scoring {
+        let n = self.total.max(1) as f64;
+        let weights = frequencies
+            .iter()
+            .map(|&found| {
+                let found = found as f64;
                 ((n - found + 0.5) / (found + 0.5)).ln_1p()
             })
             .collect();
-        rows.into_iter()
-            .map(|(name, length, counts)| {
-                let penalty = 1.2 * (0.25 + 0.75 * f64::from(length) / average);
-                let score = counts
-                    .iter()
-                    .zip(&weights)
-                    .zip(&name.terms)
-                    .map(|((&count, &weight), &in_name)| {
-                        let f = count as f64;
-                        let body = f * 2.2 / (f + penalty);
-                        weight * (body + if in_name { 1.5 } else { 0.0 })
-                    })
-                    .sum();
-                Hit {
-                    id: name.id,
-                    count: counts.iter().sum(),
-                    name_hit: name.terms.contains(&true),
-                    score,
-                }
+        Scoring {
+            average: self.chars.max(1) as f64 / n,
+            weights,
+        }
+    }
+
+    pub fn score(self, rows: Vec<(Name, u32, crate::Counts)>) -> Vec<Hit> {
+        let Some((_, _, first)) = rows.first() else {
+            return vec![];
+        };
+        let frequencies: Vec<_> = (0..first.len())
+            .map(|i| {
+                rows.iter()
+                    .filter(|(name, _, counts)| counts[i] > 0 || name.terms[i])
+                    .count()
             })
-            .collect()
+            .collect();
+        self.scoring(&frequencies).score(rows)
     }
 }
