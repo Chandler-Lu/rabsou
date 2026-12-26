@@ -31,7 +31,7 @@ pub fn cleanup_copies(base: &Path) {
 impl Session {
     pub fn open_path(&self, id: i64, base: &Path) -> Result<(PathBuf, bool), &'static str> {
         let path = self.file(id).ok_or("原文件已离线或已移动")?;
-        let file = indexer::find_file(&self.files, id).ok_or("文件清单已更新")?;
+        let file = self.files.get(id).ok_or("文件清单已更新")?;
         let Some(member) = &file.member else {
             return Ok((path, false));
         };

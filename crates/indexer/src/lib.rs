@@ -24,9 +24,11 @@ pub mod facets;
 mod member;
 pub use member::Member;
 mod folder;
+mod table;
 pub use folder::{
     FileFilter, FileRecord, FolderScope, build_folder, files, find_file, search_files, sort_hits,
 };
+pub use table::{FileRow, FileTable};
 mod pool;
 mod samples;
 use extract::PdfParser;

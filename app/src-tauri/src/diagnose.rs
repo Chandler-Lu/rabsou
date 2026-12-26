@@ -143,7 +143,7 @@ fn explain(
         "typo",
     ] {
         let candidate = relax(spec, code);
-        let grid = Arc::new(search::Lattice::default());
+        let grid = Arc::new(search::Lattice);
         let Ok(q) = candidate.compile_layers(distance, dict, (code == "typo").then_some(&grid))
         else {
             continue;
@@ -202,7 +202,9 @@ impl Session {
         if generation != self.status.generation {
             return Err("文件清单已更新");
         }
-        let id = indexer::find_file(&self.files, file_id)
+        let id = self
+            .files
+            .get(file_id)
             .and_then(|f| f.text_id)
             .ok_or("无法读取预览")?;
         let raw = self
@@ -333,13 +335,15 @@ impl Session {
         let Some(file) = self
             .files
             .iter()
-            .find(|f| f.root == root.id && Path::new(&f.relative) == relative)
+            .filter(|f| f.root == root.id)
+            .map(indexer::FileRow::record)
+            .find(|f| Path::new(&f.relative) == relative)
         else {
             return Ok(d.finish("not_scanned"));
         };
         d.file_id = Some(file.id);
         d.ok();
-        d.limit = self.limit_detail(file);
+        d.limit = self.limit_detail(&file);
         // 成员路径是虚拟路径。核对磁盘上的最外层包，报告仍使用成员大小。
         let (meta, size, expected_time) = if let Some(member) = &file.member {
             d.report.size = file.size;
@@ -374,7 +378,7 @@ impl Session {
             .within
             .iter()
             .chain(std::iter::once(spec))
-            .all(|layer| layer.filter.accepts(file))
+            .all(|layer| layer.filter.accepts(&file))
         {
             let mut suggestion = spec.clone();
             suggestion.filter = Default::default();

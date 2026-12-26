@@ -52,7 +52,7 @@ impl Session {
             }
         };
         let mut by_id = HashMap::<i64, Vec<_>>::new();
-        for file in &self.files {
+        for file in self.files.iter() {
             if let Some(id) = file.text_id
                 && allowed.as_ref().is_none_or(|set| set.contains(&file.id))
             {
@@ -68,7 +68,7 @@ impl Session {
                     .into_iter()
                     .map(|f| CopyInfo {
                         file_id: f.id,
-                        path: f.path.to_string_lossy().into_owned(),
+                        path: f.record().path.to_string_lossy().into_owned(),
                         size: f.size,
                         mtime: f.mtime,
                     })

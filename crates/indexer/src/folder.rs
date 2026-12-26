@@ -8,6 +8,7 @@ use std::{
 };
 use store::Reader;
 
+#[derive(Clone)]
 pub struct FileRecord {
     pub member: Option<Box<crate::Member>>,
     pub id: i64,
@@ -63,52 +64,56 @@ impl FileRecord {
 }
 
 pub fn files(db: &Reader) -> Result<Vec<FileRecord>> {
+    let mut files = Vec::new();
+    visit(db, |file| {
+        files.push(file);
+        Ok(())
+    })?;
+    Ok(files)
+}
+
+pub(crate) fn visit(db: &Reader, mut push: impl FnMut(FileRecord) -> Result<()>) -> Result<()> {
     let roots: BTreeMap<_, _> = db
         .roots()?
         .into_iter()
         .map(|r| (r.id, std::sync::Arc::new(r)))
         .collect();
-    let stored = db.files()?;
+    let stored = db.archive_files()?;
     let mut members = crate::member::resolve(db, &stored, &roots)?;
-    stored
-        .into_iter()
-        .map(|file| {
-            let root = roots
-                .get(&file.meta.root)
-                .ok_or_else(|| anyhow::anyhow!("文件夹已移除"))?;
-            let path = root.display_path().join(&file.meta.relative);
-            let external = (root.kind != store::catalog::VolumeKind::Internal
-                || root.mount.is_none())
+    drop(stored);
+    db.visit_files(|file| {
+        let root = roots
+            .get(&file.meta.root)
+            .ok_or_else(|| anyhow::anyhow!("文件夹已移除"))?;
+        let path = root.display_path().join(&file.meta.relative);
+        let external = (root.kind != store::catalog::VolumeKind::Internal || root.mount.is_none())
             .then(|| root.clone());
-            let failure = if matches!(file.status.as_str(), "failed" | "skipped") {
-                Some(
-                    file.reason
-                        .as_ref()
-                        .and_then(|s| {
-                            serde_json::from_value(serde_json::Value::String(s.clone())).ok()
-                        })
-                        .unwrap_or(Failure::Io),
-                )
-            } else {
-                None
-            };
-            Ok(FileRecord {
-                member: members.remove(&file.id),
-                id: file.id,
-                root: file.meta.root,
-                relative: file.meta.relative,
-                name: file.name,
-                ext: file.ext,
-                path,
-                external,
-                size: file.meta.size as u64,
-                mtime: file.meta.mtime as u64,
-                text_id: file.text_id,
-                failure,
-                partial: file.status == "partial",
-            })
+        let failure = if matches!(file.status.as_str(), "failed" | "skipped") {
+            Some(
+                file.reason
+                    .as_ref()
+                    .and_then(|s| serde_json::from_value(serde_json::Value::String(s.clone())).ok())
+                    .unwrap_or(Failure::Io),
+            )
+        } else {
+            None
+        };
+        push(FileRecord {
+            member: members.remove(&file.id),
+            id: file.id,
+            root: file.meta.root,
+            relative: file.meta.relative,
+            name: file.name,
+            ext: file.ext,
+            path,
+            external,
+            size: file.meta.size as u64,
+            mtime: file.meta.mtime as u64,
+            text_id: file.text_id,
+            failure,
+            partial: file.status == "partial",
         })
-        .collect()
+    })
 }
 
 pub fn build_folder(root: &Path, data: &Path) -> Result<Vec<FileRecord>> {
@@ -165,20 +170,31 @@ impl FileFilter {
     }
 
     pub fn accepts(&self, f: &FileRecord) -> bool {
-        (self.root_ids.is_empty() || self.root_ids.contains(&f.root))
+        self.matches(f.root, &f.ext, f.mtime, f.size, |prefix| {
+            f.relative
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+
+    pub(crate) fn matches(
+        &self,
+        root: i64,
+        ext: &str,
+        mtime: u64,
+        size: u64,
+        in_folder: impl Fn(&str) -> bool,
+    ) -> bool {
+        (self.root_ids.is_empty() || self.root_ids.contains(&root))
             && (self.folders.is_empty()
                 || self.folders.iter().any(|scope| {
-                    scope.root_id == f.root
-                        && (scope.prefix.is_empty()
-                            || f.relative
-                                .strip_prefix(&scope.prefix)
-                                .is_some_and(|rest| rest.starts_with('/')))
+                    scope.root_id == root && (scope.prefix.is_empty() || in_folder(&scope.prefix))
                 }))
-            && (self.exts.is_empty() || self.exts.iter().any(|e| f.ext.eq_ignore_ascii_case(e)))
-            && self.mtime_from.is_none_or(|min| f.mtime as i64 >= min)
-            && self.mtime_to.is_none_or(|max| (f.mtime as i64) <= max)
-            && self.size_min.is_none_or(|min| f.size >= min)
-            && self.size_max.is_none_or(|max| f.size <= max)
+            && (self.exts.is_empty() || self.exts.iter().any(|e| ext.eq_ignore_ascii_case(e)))
+            && self.mtime_from.is_none_or(|min| mtime as i64 >= min)
+            && self.mtime_to.is_none_or(|max| (mtime as i64) <= max)
+            && self.size_min.is_none_or(|min| size >= min)
+            && self.size_max.is_none_or(|max| size <= max)
     }
 }
 

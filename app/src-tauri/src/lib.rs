@@ -127,13 +127,12 @@ pub struct CatalogItem {
 
 pub struct Session {
     pub formats: indexer::Formats,
-    lattice: std::sync::OnceLock<Arc<search::Lattice>>,
     active: Mutex<Option<Arc<Active>>>,
     pages: stream::Pages,
     pub status: Status,
     vectors: Mutex<store::vectors::Cache>,
     engine: Engine,
-    files: Vec<FileRecord>,
+    files: indexer::FileTable,
     #[cfg(test)]
     _directory: Option<tempfile::TempDir>,
 }
@@ -195,20 +194,21 @@ impl Session {
             .flat_map(|path| path.ancestors().skip(1))
             .filter_map(|parent| locations.get(parent).copied())
             .collect();
-        let mut files = indexer::files(&db).map_err(|_| "无法读取文件清单")?;
-        files.retain(|file| {
+        let files = indexer::FileTable::load(&db, |file| {
             current.is_some_and(|p| p.roots.contains(&file.root))
                 && (!nested.contains(&file.root)
                     || file.path.ancestors().find_map(|p| locations.get(p)) == Some(&file.root))
-        });
+        })
+        .map_err(|_| "无法读取文件清单")?;
         let engine = Engine::from_snapshot(data, db).map_err(|_| "索引版本不一致")?;
         let mut failed = Vec::new();
-        for file in &files {
+        for file in files.iter() {
             match (file.text_id, file.failure) {
                 (Some(_), None) => {}
                 (None, None)
-                    if file.member.is_some()
-                        || formats.for_path(&file.path) == Some(indexer::Kind::Archive) => {}
+                    if file.record().member.is_some()
+                        || formats.for_path(&file.record().path)
+                            == Some(indexer::Kind::Archive) => {}
                 (None, Some(reason)) => failed.push((file.id, reason)),
                 _ => return Err("索引记录不完整，请重试"),
             }
@@ -226,7 +226,6 @@ impl Session {
         };
         Ok(Self {
             formats,
-            lattice: Default::default(),
             active: Mutex::default(),
             pages: Default::default(),
             vectors: Default::default(),
@@ -276,15 +275,12 @@ impl Session {
             ..Default::default()
         };
         let mut types = std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
-        for file in &self.files {
+        for file in self.files.iter() {
             if file.failure.is_none()
-                && scope.accepts(file)
-                && within.iter().all(|layer| layer.accepts(file))
+                && file.accepts(&scope)
+                && within.iter().all(|layer| file.accepts(layer))
             {
-                types
-                    .entry(file.root)
-                    .or_default()
-                    .insert(file.ext.as_str());
+                types.entry(file.root).or_default().insert(file.ext);
             }
         }
         types
@@ -299,15 +295,16 @@ impl Session {
             .filter(|file| file.failure.is_some() == failed)
             .skip(start)
             .take(50)
+            .map(indexer::FileRow::record)
             .map(|file| CatalogItem {
                 id: file.id,
                 name: file.name.clone(),
                 relative: file.relative.clone(),
                 root: file.root,
                 failure: file.failure,
-                limit: self.limit_detail(file),
+                limit: self.limit_detail(&file),
                 partial: file.partial,
-                offline: self.offline(file),
+                offline: self.offline(&file),
             })
             .collect()
     }
@@ -348,7 +345,7 @@ impl Session {
         let ids: Vec<_> = self
             .files
             .iter()
-            .filter(|f| f.failure.is_some() && !self.offline(f))
+            .filter(|f| f.failure.is_some() && !self.offline(&f.record()))
             .map(|f| f.id)
             .collect();
         if ids.is_empty() {
@@ -358,8 +355,8 @@ impl Session {
     }
 
     pub fn file(&self, id: i64) -> Option<PathBuf> {
-        let record = indexer::find_file(&self.files, id)?;
-        if self.offline(record) || !record.available() {
+        let record = self.files.get(id)?;
+        if self.offline(&record) || !record.available() {
             return None;
         }
         let path = record.disk_path();
@@ -378,22 +375,29 @@ impl Session {
     pub fn reorder(&self, query_id: u64, order: SortOrder) -> Result<Vec<i64>, &'static str> {
         let current = self.current(query_id)?;
         let hits = current.hits.get().ok_or("搜索尚未完成")?;
-        let rows = indexer::sort_hits(&self.files, hits, order).map_err(|_| "文件清单已更新")?;
+        let rows = self
+            .files
+            .sorted(hits, order)
+            .map_err(|_| "文件清单已更新")?;
         let approximate = current.approximate.get().ok_or("搜索尚未完成")?;
-        let extra =
-            indexer::sort_hits(&self.files, approximate, order).map_err(|_| "文件清单已更新")?;
+        let extra = self
+            .files
+            .sorted(approximate, order)
+            .map_err(|_| "文件清单已更新")?;
         *current.order.lock().unwrap() = order;
-        Ok(rows
-            .into_iter()
-            .chain(extra)
-            .map(|(_, hit)| hit.id)
-            .collect())
+        Ok(rows.into_iter().chain(extra).map(|hit| hit.id).collect())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn change_files(session: &mut Session, edit: impl FnOnce(&mut [FileRecord])) {
+        let mut files: Vec<_> = session.files.iter().map(indexer::FileRow::record).collect();
+        edit(&mut files);
+        session.files = indexer::FileTable::from_files(files).unwrap();
+    }
 
     fn fixture() -> Session {
         fixture_rows(2, true)
@@ -433,7 +437,6 @@ mod tests {
         }
         Session {
             formats: Default::default(),
-            lattice: Default::default(),
             active: Mutex::default(),
             pages: Default::default(),
             vectors: Default::default(),
@@ -449,7 +452,7 @@ mod tests {
                 partial: 0,
             },
             engine,
-            files,
+            files: indexer::FileTable::from_files(files).unwrap(),
             _directory: Some(dir),
         }
     }
@@ -518,9 +521,11 @@ mod tests {
     #[test]
     fn file_names_search_independently_when_text_is_shared_or_missing() {
         let mut session = fixture();
-        session.files[1].id = 9;
-        session.files[1].text_id = None;
-        session.files[1].failure = Some(Failure::Corrupt);
+        change_files(&mut session, |files| {
+            files[1].id = 9;
+            files[1].text_id = None;
+            files[1].failure = Some(Failure::Corrupt);
+        });
         let mut req = SearchRequest {
             query_id: 1,
             spec: SearchSpec {
@@ -553,11 +558,13 @@ mod tests {
     #[test]
     fn filters_apply_to_individual_copies_with_inclusive_bounds() {
         let mut session = fixture();
-        session.files[1].root = 2;
-        session.files[1].name = "1.docx".into();
-        session.files[1].ext = "docx".into();
-        session.files[1].size = 2048;
-        session.files[1].mtime = 1_780_000_000_000;
+        change_files(&mut session, |files| {
+            files[1].root = 2;
+            files[1].name = "1.docx".into();
+            files[1].ext = "docx".into();
+            files[1].size = 2048;
+            files[1].mtime = 1_780_000_000_000;
+        });
         for (index, (mut json, expected)) in [
             (serde_json::json!({"rootIds":[1,2], "exts":[]}), vec![1, 2]),
             (serde_json::json!({"rootIds":[2]}), vec![2]),
@@ -600,8 +607,10 @@ mod tests {
     #[test]
     fn request_uses_flat_order_fields_and_reorders_only_the_latest_query() {
         let mut session = fixture();
-        session.files[0].size = 20;
-        session.files[1].size = 10;
+        change_files(&mut session, |files| {
+            files[0].size = 20;
+            files[1].size = 10;
+        });
         let mut req: SearchRequest = serde_json::from_value(serde_json::json!({
             "queryId": 8, "text":"兔搜", "word":false, "regex":false, "caseSensitive":false,
             "sort":"size", "desc":false, "filter":{"exts":["pdf"], "sizeMin":10}
@@ -654,7 +663,9 @@ mod tests {
         assert!(preview(&session, 2, 1).unwrap().unwrap().marks.is_empty());
         session.cancel(2);
         assert!(preview(&session, 2, 1).is_err());
-        session.files[0].text_id = None;
+        change_files(&mut session, |files| {
+            files[0].text_id = None;
+        });
         req.query_id = 3;
         session.search(&req).unwrap();
         assert!(preview(&session, 3, 1).unwrap().is_none());
@@ -663,8 +674,10 @@ mod tests {
     #[test]
     fn approximate_results_follow_unchanged_exact_hits() {
         let mut session = fixture();
-        session.files[0].name = "chongqing.pdf".into();
-        session.files[1].name = "重-庆.pdf".into();
+        change_files(&mut session, |files| {
+            files[0].name = "chongqing.pdf".into();
+            files[1].name = "重-庆.pdf".into();
+        });
         let mut req = request(1);
         req.spec.text = "chongqing".into();
         let exact = session.search(&req).unwrap();
@@ -693,9 +706,11 @@ mod tests {
     #[test]
     fn duplicate_groups_ignore_availability_and_use_query_ids() {
         let mut s = fixture();
-        for file in &mut s.files {
-            file.size = 720;
-        }
+        change_files(&mut s, |files| {
+            for file in files {
+                file.size = 720;
+            }
+        });
         let groups = || {
             s.duplicate_groups(1, DuplicateScope::Project, None)
                 .unwrap()
@@ -703,7 +718,7 @@ mod tests {
         let initial = groups();
         assert_eq!(initial[0].savings, 720);
         assert_eq!(initial[0].copies[0].file_id, 2);
-        std::fs::remove_file(&s.files[0].path).unwrap();
+        std::fs::remove_file(&s.files.get(1).unwrap().path).unwrap();
         assert_eq!(groups(), initial);
         let mut req = request(1);
         req.spec.text = "0.pdf".into();
@@ -717,7 +732,9 @@ mod tests {
             s.duplicate_groups(2, DuplicateScope::Project, None)
                 .is_err()
         );
-        s.files[1].text_id = None;
+        change_files(&mut s, |files| {
+            files[1].text_id = None;
+        });
         assert!(
             s.duplicate_groups(1, DuplicateScope::Project, None)
                 .unwrap()

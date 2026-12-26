@@ -77,9 +77,8 @@ impl Temporary {
         let session = Arc::new(Session {
             formats: formats.clone(),
             engine: search::Engine::memory(cache.clone()),
-            files,
+            files: indexer::FileTable::from_files(files).map_err(|_| "文件清单已更新")?,
             status,
-            lattice: Default::default(),
             active: Default::default(),
             pages: Default::default(),
             vectors: Default::default(),

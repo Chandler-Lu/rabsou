@@ -38,7 +38,7 @@ impl Session {
         scope: &[egress::api::Evidence],
         embed: impl FnOnce(&str) -> egress::Result<Vec<f32>>,
     ) -> egress::Result<Retrieval> {
-        let mut files = query.filter.select(&self.files);
+        let mut files = self.files.select(query.filter, &[]);
         if !scope.is_empty() {
             let allowed = scope.iter().map(|e| e.source.file).collect::<BTreeSet<_>>();
             files.retain(|f| allowed.contains(&f.id));
@@ -78,7 +78,7 @@ impl Session {
                 .collect();
             let ids = files
                 .iter()
-                .filter_map(|f| indexer::find_file(&self.files, f.id))
+                .filter_map(|f| self.files.row(f.id))
                 .filter(|file| roots.contains(&file.root))
                 .filter_map(|file| file.text_id)
                 .collect::<BTreeSet<_>>();

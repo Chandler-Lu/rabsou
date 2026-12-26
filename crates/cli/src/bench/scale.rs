@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 规模基准直接生成规范文本和文件记录，使用正式写入器、三字索引和检索引擎。
 use anyhow::{Result, ensure};
-use search::{Engine, Flags, Input, Lattice, RankProgress};
+use search::{Engine, Flags, Input, RankProgress};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -183,8 +183,8 @@ fn p95(values: &[u128]) -> u128 {
     sorted[(sorted.len() * 95).div_ceil(100) - 1]
 }
 
-fn query_times(engine: &Engine, files: &[indexer::FileRecord]) -> Result<(Vec<Value>, u128)> {
-    let selected = indexer::FileFilter::default().select(files);
+fn query_times(engine: &Engine, files: &indexer::FileTable) -> Result<(Vec<Value>, u128)> {
+    let selected = files.select(&indexer::FileFilter::default(), &[]);
     ensure!(
         files.iter().enumerate().all(|(i, f)| f.id == i as i64 + 1),
         "规模库编号不连续"
@@ -221,7 +221,7 @@ fn query_times(engine: &Engine, files: &[indexer::FileRecord]) -> Result<(Vec<Va
                 &q,
                 &selected,
                 Default::default(),
-                |hit| files[hit.id as usize - 1].rank(hit),
+                |hit| files.row(hit.id).expect("清单已核对").rank(hit),
                 &AtomicBool::new(false),
                 |event| {
                     match event {
@@ -265,19 +265,13 @@ fn measure(data: &Path) -> Result<Value> {
     let engine = Engine::open(data)?;
     let open_us = start.elapsed().as_micros();
     let opened = current_rss()?;
-    let files = indexer::files(&store::Reader::open(data)?)?;
+    let files = indexer::FileTable::load(&store::Reader::open(data)?, |_| true)?;
     ensure!(
         engine.text_ids().count() == files.len(),
         "文件清单与原文数量不一致"
     );
     let loaded = current_rss()?;
-    let lattice = Lattice::build(
-        files.iter().map(|f| f.name.as_str()),
-        &AtomicBool::new(false),
-    )
-    .ok_or_else(|| anyhow::anyhow!("拼音建表中断"))?;
-    let resident = current_rss()?;
-    std::hint::black_box((&files, &lattice));
+    let resident = loaded;
     let (queries, ranked_p95_us) = query_times(&engine, &files)?;
     Ok(
         json!({"files":files.len(),"open_us":open_us,"memory_bytes":resident,

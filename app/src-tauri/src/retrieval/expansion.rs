@@ -26,7 +26,7 @@ impl Session {
         let query = active.query.get().ok_or(STALE)?;
         let names = self
             .engine
-            .initial_names(term, query, &filter.select(&self.files), valid)
+            .initial_names(term, query, &self.files.select(filter, &[]), valid)
             .map_err(|_| STALE)?;
         if !valid() {
             return Err(STALE);
@@ -53,7 +53,7 @@ impl Session {
             if seen.len() >= 16 {
                 break;
             }
-            let file = indexer::find_file(&self.files, hit.id).ok_or(STALE)?;
+            let file = self.files.row(hit.id).ok_or(STALE)?;
             let Some(text) = file.text_id else { continue };
             if !seen.insert(text) {
                 continue;

@@ -27,7 +27,7 @@ impl Session {
         let mut blocked = 0;
         let mut ranked = Vec::new();
         for hit in hits {
-            let file = indexer::find_file(&self.files, hit.id).ok_or(STALE)?;
+            let file = self.files.row(hit.id).ok_or(STALE)?;
             let Some(text) = file.text_id else { continue };
             if denied.contains(&file.root) {
                 blocked += 1;
@@ -82,7 +82,7 @@ impl Session {
                         key,
                         Passage {
                             source,
-                            name: file.name.clone(),
+                            name: file.name.to_owned(),
                             start: chunk.start,
                             end: chunk.end,
                             heading: chunk.heading,

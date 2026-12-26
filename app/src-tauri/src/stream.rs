@@ -147,9 +147,9 @@ impl super::SearchSpec {
         })
     }
 
-    pub fn select<'a>(&self, files: &'a [indexer::FileRecord]) -> Vec<search::FileRef<'a>> {
+    pub fn select<'a>(&self, files: &'a indexer::FileTable) -> Vec<search::FileRef<'a>> {
         let outer: Vec<_> = self.within.iter().map(|s| &s.filter).collect();
-        self.filter.select_within(files, &outer)
+        files.select(&self.filter, &outer)
     }
 
     fn compile_layer(
@@ -247,10 +247,10 @@ impl Session {
         distribution: Option<&mut indexer::facets::Distribution>,
         approx: bool,
     ) -> Option<Hit> {
-        let file = indexer::find_file(&self.files, found.id)?;
+        let file = self.files.get(found.id)?;
 
         if let Some(counts) = distribution {
-            counts.add(file);
+            counts.add(&file);
         }
         let container = file.member.as_ref().map(|m| crate::Container {
             file_id: m.outer_id,
@@ -296,7 +296,7 @@ impl Session {
             mtime: file.mtime,
             count: found.count,
             name_hit: found.name_hit,
-            offline: self.offline(file),
+            offline: self.offline(&file),
             score: found.score,
         })
     }
@@ -371,11 +371,7 @@ impl Session {
             query,
             &files,
             req.order,
-            |hit| {
-                indexer::find_file(&self.files, hit.id)
-                    .expect("命中来自当前清单")
-                    .rank(hit)
-            },
+            |hit| self.files.row(hit.id).expect("命中来自当前清单").rank(hit),
             &current.stop,
             |event| {
                 if current.cancelled() {
@@ -422,8 +418,8 @@ impl Session {
                                 if current.cancelled() {
                                     return false;
                                 }
-                                if let Some(file) = indexer::find_file(&self.files, id) {
-                                    all.add(file);
+                                if let Some(file) = self.files.get(id) {
+                                    all.add(&file);
                                 }
                             }
                             distribution = all;
@@ -476,14 +472,7 @@ impl Session {
         if current.cancelled() {
             return;
         }
-        let Ok(mut rows) = results.map_err(|_| ()).and_then(|hits| {
-            hits.into_iter()
-                .map(|hit| {
-                    let file = indexer::find_file(&self.files, hit.id).ok_or(())?;
-                    Ok((file, hit))
-                })
-                .collect::<Result<Vec<_>, ()>>()
-        }) else {
+        let Ok(mut rows) = results else {
             self.cancel(req.query_id);
             send(SearchEvent::Failed {
                 code: "read_error",
@@ -493,46 +482,38 @@ impl Session {
         };
 
         let approximate = req.spec.wants_approx();
-        let search_extra =
-            |send: &mut dyn FnMut(SearchEvent) -> bool,
-             exact: &[(&indexer::FileRecord, search::Hit)]| {
-                let ids: std::collections::HashSet<_> = exact.iter().map(|(_, h)| h.id).collect();
-                let remaining: Vec<_> = files
-                    .iter()
-                    .copied()
-                    .filter(|f| !ids.contains(&f.id))
-                    .collect();
-                if self.lattice.get().is_none() {
-                    let grid = search::Lattice::build(
-                        self.files.iter().map(|f| f.name.as_str()),
-                        &current.stop,
-                    )
-                    .ok_or("搜索已取消")?;
-                    let _ = self.lattice.set(Arc::new(grid));
-                }
-                let relaxed = req
-                    .spec
-                    .compile_layers(distance, dictionary, self.lattice.get())?;
-                let query = current.relaxed.get_or_init(|| relaxed);
-                let hits = self
-                    .engine
-                    .stream_files(query, &remaining, &current.stop, |event| {
-                        if current.cancelled() {
-                            return false;
-                        }
-                        if !hide
-                            && let Progress::Batch { hits, .. } = event
-                            && !hits.is_empty()
-                        {
-                            return send(SearchEvent::Approx {
-                                hits: self.batch(&current, hits, None, true),
-                            });
-                        }
-                        true
-                    })
-                    .map_err(|_| "读取原文失败")?;
-                indexer::sort_hits(&self.files, &hits, req.order).map_err(|_| "文件清单已更新")
-            };
+        let search_extra = |send: &mut dyn FnMut(SearchEvent) -> bool, exact: &[search::Hit]| {
+            let ids: std::collections::HashSet<_> = exact.iter().map(|h| h.id).collect();
+            let remaining: Vec<_> = files
+                .iter()
+                .copied()
+                .filter(|f| !ids.contains(&f.id))
+                .collect();
+            let relaxed = req
+                .spec
+                .compile_layers(distance, dictionary, Some(&Arc::default()))?;
+            let query = current.relaxed.get_or_init(|| relaxed);
+            let hits = self
+                .engine
+                .stream_files(query, &remaining, &current.stop, |event| {
+                    if current.cancelled() {
+                        return false;
+                    }
+                    if !hide
+                        && let Progress::Batch { hits, .. } = event
+                        && !hits.is_empty()
+                    {
+                        return send(SearchEvent::Approx {
+                            hits: self.batch(&current, hits, None, true),
+                        });
+                    }
+                    true
+                })
+                .map_err(|_| "读取原文失败")?;
+            self.files
+                .sorted(&hits, req.order)
+                .map_err(|_| "文件清单已更新")
+        };
         // 隐藏重复时一起比较两组命中，避免旧的精确结果遮住更新的近似结果。
         let mut early = (hide && approximate).then(|| search_extra(&mut send, &rows));
         if hide {
@@ -548,7 +529,7 @@ impl Session {
                 }
                 let hits = self.batch(
                     &current,
-                    batch.iter().map(|(_, hit)| *hit),
+                    batch.iter().copied(),
                     Some(&mut distribution),
                     false,
                 );
@@ -567,9 +548,7 @@ impl Session {
         }
         current.spec.get_or_init(|| req.spec.clone());
         *current.order.lock().unwrap() = req.order;
-        let hits = current
-            .hits
-            .get_or_init(|| rows.iter().map(|(_, hit)| *hit).collect());
+        let hits = current.hits.get_or_init(|| rows);
         if !approximate {
             let _ = current.approximate.set(vec![]);
         }
@@ -588,7 +567,7 @@ impl Session {
         if !approximate || current.cancelled() {
             return;
         }
-        let extra = early.unwrap_or_else(|| search_extra(&mut send, &rows));
+        let extra = early.unwrap_or_else(|| search_extra(&mut send, hits));
         if current.cancelled() {
             return;
         }
@@ -605,16 +584,14 @@ impl Session {
                 if current.cancelled() {
                     return;
                 }
-                let hits = self.batch(&current, batch.iter().map(|(_, hit)| *hit), None, true);
+                let hits = self.batch(&current, batch.iter().copied(), None, true);
                 if !send(SearchEvent::Approx { hits }) {
                     self.cancel(req.query_id);
                     return;
                 }
             }
         }
-        let approx = current
-            .approximate
-            .get_or_init(|| rows.into_iter().map(|(_, h)| h).collect());
+        let approx = current.approximate.get_or_init(|| rows);
         let (order, scores) = approx.iter().map(|h| (h.id, h.score)).unzip();
         if !current.cancelled()
             && !send(SearchEvent::ApproxDone {
@@ -656,8 +633,8 @@ impl Session {
     fn hide_similar(
         &self,
         active: &Active,
-        exact: &mut Vec<(&indexer::FileRecord, search::Hit)>,
-        extra: &mut Vec<(&indexer::FileRecord, search::Hit)>,
+        exact: &mut Vec<search::Hit>,
+        extra: &mut Vec<search::Hit>,
     ) {
         let mut candidates = Vec::new();
         for (rows, query) in [
@@ -665,8 +642,9 @@ impl Session {
             (extra.as_slice(), active.relaxed.get()),
         ] {
             let Some(query) = query else { continue };
-            for (file, hit) in rows {
+            for hit in rows {
                 if hit.count > 0
+                    && let Some(file) = self.files.row(hit.id)
                     && let Some(id) = file.text_id
                 {
                     candidates.push((file.mtime, file.id, id, query));
@@ -684,8 +662,8 @@ impl Session {
                 hidden.insert(file);
             }
         }
-        exact.retain(|(_, hit)| !hidden.contains(&hit.id));
-        extra.retain(|(_, hit)| !hidden.contains(&hit.id));
+        exact.retain(|hit| !hidden.contains(&hit.id));
+        extra.retain(|hit| !hidden.contains(&hit.id));
     }
 
     pub fn preview(
@@ -702,7 +680,7 @@ impl Session {
             .unwrap()
             .get(&file_id)
             .ok_or("该文件不在结果中")?;
-        let file = indexer::find_file(&self.files, file_id).ok_or("文件已更新")?;
+        let file = self.files.row(file_id).ok_or("文件已更新")?;
         let Some(text_id) = file.text_id else {
             return Ok(None);
         };
@@ -733,13 +711,13 @@ impl Session {
                 .unwrap()
                 .get(&file_id)
                 .ok_or("该文件不在结果中")?;
-            let file = indexer::find_file(&self.files, file_id).ok_or("文件已更新")?;
+            let file = self.files.row(file_id).ok_or("文件已更新")?;
             let item = if has_body {
                 self.engine
                     .snippet(query, file.text_id.ok_or("没有正文")?)
                     .map_err(|_| "读取摘要失败")?
             } else {
-                query.name_snippet(&file.name)
+                query.name_snippet(file.name)
             };
             output.push(Snippet {
                 file_id,

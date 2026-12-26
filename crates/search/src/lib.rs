@@ -45,11 +45,71 @@ pub struct Hit {
     pub score: f64,
 }
 
+/// 连续编号直接寻址。删除造成编号空洞时只增加一列有序编号。
+#[derive(Default)]
+struct Lengths {
+    first: i64,
+    sparse: Vec<i64>,
+    values: Vec<u32>,
+}
+
+impl Lengths {
+    fn from_sorted(rows: Vec<(i64, u32)>) -> Self {
+        let first = rows.first().map_or(0, |row| row.0);
+        let dense = rows
+            .last()
+            .is_none_or(|row| row.0.checked_sub(first) == Some(rows.len() as i64 - 1));
+        let sparse = if dense {
+            Vec::new()
+        } else {
+            rows.iter().map(|r| r.0).collect()
+        };
+        Self {
+            first,
+            sparse,
+            values: rows.iter().map(|r| r.1).collect(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.values.len()
+    }
+
+    fn ids(&self) -> impl Iterator<Item = i64> + '_ {
+        (0..self.len()).map(|i| {
+            self.sparse
+                .get(i)
+                .copied()
+                .unwrap_or_else(|| self.first + i as i64)
+        })
+    }
+
+    fn get(&self, id: &i64) -> Option<&u32> {
+        let slot = if self.sparse.is_empty() {
+            usize::try_from(id.checked_sub(self.first)?).ok()?
+        } else {
+            self.sparse.binary_search(id).ok()?
+        };
+        self.values.get(slot)
+    }
+
+    fn contains_key(&self, id: &i64) -> bool {
+        self.get(id).is_some()
+    }
+}
+
+impl std::ops::Index<&i64> for Lengths {
+    type Output = u32;
+    fn index(&self, id: &i64) -> &Self::Output {
+        self.get(id).expect("已核对的正文编号")
+    }
+}
+
 pub struct Engine {
     path: PathBuf,
     index: Option<Candidates>,
     memory: Option<std::sync::Arc<Memory>>,
-    lengths: BTreeMap<i64, u32>,
+    lengths: Lengths,
     chars: u64,
     snapshot: Option<std::sync::Mutex<Reader>>,
 }
@@ -99,8 +159,8 @@ impl Engine {
             Some(values) => values,
             None => db.lengths()?,
         };
-        let lengths: BTreeMap<_, _> = lengths.into_iter().collect();
-        let chars = lengths.values().map(|&len| u64::from(len)).sum();
+        let lengths = Lengths::from_sorted(lengths);
+        let chars = lengths.values.iter().map(|&len| u64::from(len)).sum();
         Ok(Self {
             path: dir.into(),
             index: Some(index),
@@ -113,7 +173,7 @@ impl Engine {
 
     /// 从原文快照取得编号，供自测建立独立于索引的文件清单。
     pub fn text_ids(&self) -> impl Iterator<Item = i64> + '_ {
-        self.lengths.keys().copied()
+        self.lengths.ids()
     }
 
     pub fn file_state(&self, id: i64) -> Result<(String, u32, Option<u32>)> {
@@ -150,7 +210,7 @@ impl Engine {
     }
 
     pub fn full_scan(&self, query: &Query) -> Result<Vec<Hit>> {
-        self.verify_bodies(query, self.lengths.keys().copied())
+        self.verify_bodies(query, self.lengths.ids())
     }
 
     fn verify_bodies(&self, query: &Query, ids: impl IntoIterator<Item = i64>) -> Result<Vec<Hit>> {
@@ -435,4 +495,25 @@ struct Job {
     files: smallvec::SmallVec<[Name; 1]>,
     name_hit: bool,
     mtime: u64,
+}
+
+#[cfg(test)]
+mod length_tests {
+    use super::Lengths;
+    #[test]
+    fn dense_and_sparse_lengths_keep_zero_and_large_ids() {
+        for rows in [
+            vec![],
+            vec![(11, 0), (12, 90)],
+            vec![(1, 3), (3, 0), (i64::MAX, 8)],
+        ] {
+            let values = Lengths::from_sorted(rows.clone());
+            assert_eq!(
+                values.ids().map(|id| (id, values[&id])).collect::<Vec<_>>(),
+                rows
+            );
+            assert!(!values.contains_key(&2));
+            assert!(!values.contains_key(&i64::MIN));
+        }
+    }
 }

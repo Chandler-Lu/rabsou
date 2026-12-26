@@ -118,7 +118,7 @@ impl Session {
         if !active.sent.lock().unwrap().contains_key(&key.file) {
             return Err("该文件不在结果中");
         }
-        let file = indexer::find_file(&self.files, key.file).ok_or("文件清单已更新")?;
+        let file = self.files.get(key.file).ok_or("文件清单已更新")?;
         let kind = self
             .formats
             .for_path(&file.path)
@@ -132,10 +132,10 @@ impl Session {
                 )
             })
             .ok_or("仅支持 PDF、图片和 Office 内嵌图片")?;
-        if self.offline(file) {
+        if self.offline(&file) {
             return Err(OFFLINE);
         }
-        check_file(file)?;
+        check_file(&file)?;
         let cached = || self.pages.cache.lock().unwrap().get(key);
         if let Some(page) = cached() {
             return Ok(page);
@@ -181,7 +181,7 @@ impl Session {
             indexer::Failure::Password => "文件已加密，无法显示页面",
             _ => "无法渲染页面",
         })?;
-        check_file(file)?;
+        check_file(&file)?;
         let page = Arc::new(page);
         if valid() {
             self.pages
@@ -247,7 +247,9 @@ impl Session {
             return Ok(Vec::new());
         }
         let query = active.for_file(file).ok_or(STALE)?;
-        let id = indexer::find_file(&self.files, file)
+        let id = self
+            .files
+            .get(file)
             .and_then(|f| f.text_id)
             .ok_or(UPDATED)?;
         let runs = self

@@ -110,8 +110,8 @@ pub async fn evidence_add(
             let mut entry = selection(&last.as_ref().ok_or(CHANGED)?.1, &sel, origin == "preview")?;
             entry.text_id = source.text;
             entry.seq = source.seq;
-            entry.name = name.into();
-            entry.rel_path = path.into();
+            entry.name = name;
+            entry.rel_path = path;
             entry.origin = origin.clone();
             entry.question = question.clone();
             entries.push(entry);
@@ -177,8 +177,8 @@ fn refresh(
             e.text_id = source.text;
         }
         if changed || e.name != name || e.rel_path != path {
-            e.name = name.into();
-            e.rel_path = path.into();
+            e.name = name;
+            e.rel_path = path;
             db.relocate(project, e).map_err(|_| FAILED)?;
         }
         e.stale = false;

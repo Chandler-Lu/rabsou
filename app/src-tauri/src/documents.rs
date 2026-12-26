@@ -12,10 +12,10 @@ pub struct Document {
 }
 
 impl Session {
-    pub fn evidence_file(&self, source: Source) -> Option<(&str, &str)> {
-        let file = indexer::find_file(&self.files, source.file)?;
+    pub fn evidence_file(&self, source: Source) -> Option<(String, String)> {
+        let file = self.files.get(source.file)?;
         (file.root == source.root && file.text_id == Some(source.text))
-            .then_some((&file.name, &file.relative))
+            .then_some((file.name, file.relative))
     }
 
     pub fn documents(&self, dir: &Path, query_id: u64, ids: &[i64]) -> Result<Vec<Document>> {
@@ -36,7 +36,9 @@ impl Session {
         let db = Reader::open(dir).map_err(|_| STALE)?;
         ids.iter()
             .map(|&id| {
-                let file = indexer::find_file(&self.files, id)
+                let file = self
+                    .files
+                    .get(id)
                     .filter(|_| hits.contains(&id))
                     .ok_or(STALE)?;
                 let source = db

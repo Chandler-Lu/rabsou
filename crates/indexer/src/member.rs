@@ -15,6 +15,7 @@ use store::{
     catalog::{Root, StoredFile},
 };
 
+#[derive(Clone)]
 pub struct Member {
     pub outer_id: i64,
     pub outer_path: PathBuf,

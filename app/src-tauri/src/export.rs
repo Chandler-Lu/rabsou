@@ -50,30 +50,31 @@ impl Session {
         }
         self.export_title(id, format)?;
         let order = *active.order.lock().unwrap();
-        let sorted =
-            indexer::sort_hits(&self.files, active.hits.get().ok_or("搜索尚未完成")?, order)
-                .map_err(|_| "文件清单已更新")?;
-        let mut rows: Vec<_> = sorted
-            .into_iter()
-            .map(|(file, hit)| Row {
+        let sorted = self
+            .files
+            .sorted(active.hits.get().ok_or("搜索尚未完成")?, order)
+            .map_err(|_| "文件清单已更新")?;
+        let extra = self
+            .files
+            .sorted(active.approximate.get().ok_or("搜索尚未完成")?, order)
+            .map_err(|_| "文件清单已更新")?;
+        let count = sorted.len();
+        let files = sorted
+            .iter()
+            .chain(&extra)
+            .map(|hit| self.files.get(hit.id).ok_or("文件清单已更新"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let rows: Vec<_> = files
+            .iter()
+            .zip(sorted.into_iter().chain(extra))
+            .enumerate()
+            .map(|(i, (file, hit))| Row {
                 file,
                 hit,
                 offline: self.offline(file),
-                approx: false,
+                approx: i >= count,
             })
             .collect();
-        let extra = indexer::sort_hits(
-            &self.files,
-            active.approximate.get().ok_or("搜索尚未完成")?,
-            order,
-        )
-        .map_err(|_| "文件清单已更新")?;
-        rows.extend(extra.into_iter().map(|(file, hit)| Row {
-            file,
-            hit,
-            offline: self.offline(file),
-            approx: true,
-        }));
         let project = self
             .status
             .projects

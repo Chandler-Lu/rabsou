@@ -333,6 +333,39 @@ impl Reader {
     }
 
     pub fn files(&self) -> Result<Vec<StoredFile>> {
+        let mut files = Vec::new();
+        self.visit_files(|file| {
+            files.push(file);
+            Ok(())
+        })?;
+        Ok(files)
+    }
+
+    /// 只取压缩包及其成员，供按父编号还原虚拟路径。
+    pub fn archive_files(&self) -> Result<Vec<StoredFile>> {
+        let mut files = Vec::new();
+        if crate::schema_version(&self.0)? > 1 {
+            self.visit_file_rows(
+                "WHERE f.container_id IS NOT NULL OR f.id IN
+                (SELECT container_id FROM files WHERE container_id IS NOT NULL)",
+                |file| {
+                    files.push(file);
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(files)
+    }
+
+    pub fn visit_files(&self, visit: impl FnMut(StoredFile) -> Result<()>) -> Result<()> {
+        self.visit_file_rows("", visit)
+    }
+
+    fn visit_file_rows(
+        &self,
+        clause: &str,
+        mut visit: impl FnMut(StoredFile) -> Result<()>,
+    ) -> Result<()> {
         let parent = if crate::schema_version(&self.0)? == 1 {
             "NULL"
         } else {
@@ -341,7 +374,7 @@ impl Reader {
         let mut stmt = self.0.prepare(&format!(
             "SELECT f.id,f.root_id,f.rel_path,f.size,f.mtime,f.ctime,f.text_id,
                     t.parser_version,f.status,f.reason,f.attempts,f.name,f.ext,{parent}
-             FROM files f LEFT JOIN texts t ON t.id=f.text_id ORDER BY f.id"
+             FROM files f LEFT JOIN texts t ON t.id=f.text_id {clause} ORDER BY f.id"
         ))?;
         let rows = stmt.query_map([], |r| {
             Ok(StoredFile {
@@ -363,7 +396,10 @@ impl Reader {
                 ext: r.get(12)?,
             })
         })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        for row in rows {
+            visit(row?)?;
+        }
+        Ok(())
     }
 
     pub fn cached(
