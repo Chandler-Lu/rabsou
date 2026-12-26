@@ -93,6 +93,7 @@ pub(super) struct Request {
 #[derive(Serialize, Deserialize)]
 enum Action {
     Render { image: bool, page: u32, scale: f32 },
+    Check,
     Copy(PathBuf),
 }
 
@@ -104,13 +105,21 @@ enum Output {
 
 impl Member {
     fn request(&self, hash: [u8; 32], action: Action) -> Result<Output, Failure> {
+        self.request_with(
+            &std::env::current_exe().map_err(|_| Failure::Io)?,
+            hash,
+            action,
+        )
+    }
+
+    fn request_with(&self, exe: &Path, hash: [u8; 32], action: Action) -> Result<Output, Failure> {
         let request = Request {
             path: self.outer_path.clone(),
             chain: self.chain.clone(),
             hash,
             action,
         };
-        let mut process = Process::start("--parser").map_err(|_| Failure::Io)?;
+        let mut process = Process::start_with("--parser", exe).map_err(|_| Failure::Io)?;
         Pool::default().exchange(&mut process, &request, &AtomicBool::new(false))
     }
     pub fn render(
@@ -125,10 +134,40 @@ impl Member {
             _ => Err(Failure::Corrupt),
         }
     }
+    pub fn pdf_with(
+        &self,
+        exe: &Path,
+        hash: [u8; 32],
+        page: u32,
+        scale: f32,
+    ) -> Result<RenderedPage, Failure> {
+        match self.request_with(
+            exe,
+            hash,
+            Action::Render {
+                image: false,
+                page,
+                scale,
+            },
+        )? {
+            Output::Page(page) => Ok(page),
+            _ => Err(Failure::Corrupt),
+        }
+    }
     pub fn copy_to(&self, hash: [u8; 32], path: &Path) -> Result<(), Failure> {
         match self.request(hash, Action::Copy(path.to_owned()))? {
             Output::Saved => Ok(()),
             _ => Err(Failure::Corrupt),
+        }
+    }
+}
+
+impl crate::FileRecord {
+    pub fn matches_content(&self, exe: &Path, expected: [u8; 32]) -> bool {
+        if let Some(member) = &self.member {
+            member.request_with(exe, expected, Action::Check).is_ok()
+        } else {
+            crate::scan::fingerprint(&self.path).ok() == Some(expected)
         }
     }
 }
@@ -182,6 +221,7 @@ impl Request {
                     .render(*image, parser.as_ref(), *page, *scale)
                     .map(Output::Page)
             }
+            Action::Check => Ok(Output::Saved),
             Action::Copy(path) => {
                 let mut file = std::fs::File::create_new(path).map_err(|_| Failure::Io)?;
                 file.write_all(&data).map_err(|_| Failure::Io)?;

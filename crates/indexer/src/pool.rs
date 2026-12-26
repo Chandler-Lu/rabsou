@@ -201,9 +201,13 @@ impl Pool {
 
 /// 页面请求串行复用独立解析器，与索引共用超时、内存监督和崩溃重试。
 #[derive(Default)]
-pub struct PageRenderer(Option<Process>);
+pub struct PageRenderer(Option<Process>, Option<PathBuf>);
 
 impl PageRenderer {
+    pub fn with_program(path: PathBuf) -> Self {
+        Self(None, Some(path))
+    }
+
     pub fn render(&mut self, request: &PageRequest) -> Result<RenderedPage, Failure> {
         self.render_as(request, Kind::for_path(&request.path).unwrap_or(Kind::Pdf))
     }
@@ -230,7 +234,13 @@ impl PageRenderer {
         let pool = Pool::default();
         for attempt in 0..2 {
             if self.0.is_none() {
-                self.0 = Some(Process::start("--parser").map_err(|_| Failure::Io)?);
+                self.0 = Some(
+                    match &self.1 {
+                        Some(path) => Process::start_with("--parser", path),
+                        None => Process::start("--parser"),
+                    }
+                    .map_err(|_| Failure::Io)?,
+                );
             }
             let result = pool.exchange(self.0.as_mut().unwrap(), request, &AtomicBool::new(false));
             if matches!(result, Err(Failure::Crashed | Failure::Timeout)) {

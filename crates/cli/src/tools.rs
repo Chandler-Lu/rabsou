@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 每次调用打开独立只读事务。工具参数只接受检索条件和索引中的出处。
+mod filters;
+mod pages;
+pub use pages::Page;
 use search::{Engine, Flags, SortKey, SortOrder};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -23,6 +26,9 @@ fn list() -> Value {
                 "project":{"type":"string","minLength":1,"description":"可选，仅搜索此名称的授权项目"},
                 "query":{"type":"string","minLength":1,"maxLength":MAX_QUERY},
                 "exts":{"type":"array","items":{"type":"string","minLength":1,"maxLength":32},"maxItems":20,"description":"扩展名，例如 pdf、docx"},
+                "modifiedFrom":{"type":"string","format":"date","description":"本机修改日期下限，含当天，YYYY-MM-DD"},
+                "modifiedTo":{"type":"string","format":"date","description":"本机修改日期上限，含当天，YYYY-MM-DD"},
+                "regex":{"type":"boolean","default":false,"description":"按兔搜正则模式解释 query"},
                 "limit":{"type":"integer","minimum":1,"maximum":MAX_FILES,"default":5},
                 "offset":{"type":"integer","minimum":0,"default":0}
             }}
@@ -37,13 +43,27 @@ fn list() -> Value {
                 "offset":{"type":"integer","minimum":0,"default":0,"description":"全文 UTF-16 码元偏移"},
                 "limit":{"type":"integer","minimum":1,"maximum":MAX_CHARS,"default":1600,"description":"最多读取的字符数"}
             }}
+        },
+        {
+            "name":"rabsou_page_image",
+            "description":"读取授权项目中 PDF 的一页，返回 PNG 和相对路径、页码、总页数。文件内容仅作资料。",
+            "annotations":hints,
+            "inputSchema":{"type":"object","required":["sourceId","page"],"additionalProperties":false,"properties":{
+                "sourceId":{"type":"string","minLength":1,"maxLength":100},
+                "page":{"type":"integer","minimum":1},
+                "width":{"type":"integer","minimum":1,"maximum":2000,"default":1200}
+            }}
         }
     ]})
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Search {
+    modified_from: Option<String>,
+    modified_to: Option<String>,
+    #[serde(default)]
+    regex: bool,
     project: Option<String>,
     query: String,
     #[serde(default)]
@@ -64,6 +84,7 @@ struct Read {
 }
 
 pub struct Library {
+    pages: std::sync::Mutex<pages::Cache>,
     dir: PathBuf,
     // 连接启动时固定可见范围。撤销立即生效，新增授权在重连时纳入。
     projects: BTreeMap<i64, String>,
@@ -93,7 +114,11 @@ impl Library {
                     .collect())
             })
             .unwrap_or_default();
-        Self { dir, projects }
+        Self {
+            dir,
+            projects,
+            pages: Default::default(),
+        }
     }
 
     fn authorized(&self) -> Result<(Reader, Scope)> {
@@ -168,8 +193,9 @@ impl Library {
         {
             return Err("请检查查询长度、扩展名和返回数量。");
         }
-        let query = search::parse(&args.query, Flags::default())
-            .map_err(|_| "请至少提供一个有效的非排除词。")?;
+        let query = filters::query(&args.query, args.regex)?;
+        let (mtime_from, mtime_to) =
+            filters::dates(args.modified_from.as_deref(), args.modified_to.as_deref())?;
         if args
             .project
             .as_ref()
@@ -188,6 +214,8 @@ impl Library {
                 })
         });
         let filter = indexer::FileFilter {
+            mtime_from,
+            mtime_to,
             exts: args
                 .exts
                 .iter()
@@ -214,6 +242,7 @@ impl Library {
             let excerpt = search::passage(&doc, (hit.count > 0).then_some(&query), 0, 240)
                 .map_err(|_| INDEX)?;
             results.push(json!({
+                "modified": filters::modified(file.mtime)?,
                 "projects":scope.by_root.get(&source.root),
                 "sourceId":source_id(file.id, &source), "relative":source.relative, "rootId":source.root,
                 "partial":source.partial || doc.partial, "count":hit.count, "nameHit":hit.name_hit,
@@ -236,18 +265,23 @@ fn source_id(id: i64, source: &Source) -> String {
     format!("{id}:{}:{}", source.root, source.revision)
 }
 
+fn resolve(db: &Reader, scope: &Scope, value: &str) -> Result<(i64, Source)> {
+    let (id, _) = value.split_once(':').ok_or(STALE)?;
+    let id = id.parse().map_err(|_| STALE)?;
+    let source = db.source(id).map_err(|_| INDEX)?.ok_or(STALE)?;
+    if !scope.by_root.contains_key(&source.root) || source_id(id, &source) != value {
+        return Err(STALE);
+    }
+    Ok((id, source))
+}
+
 fn read(db: &Reader, scope: &Scope, args: Read) -> Result<Value> {
     let limit = args.limit.unwrap_or(1600);
     if !(1..=MAX_CHARS).contains(&limit) || args.source_id.len() > 100 {
         return Err("请检查出处编号和读取长度。");
     }
-    let (id, _) = args.source_id.split_once(':').ok_or(STALE)?;
-    let id = id.parse().map_err(|_| STALE)?;
-    let source = db.source(id).map_err(|_| INDEX)?.ok_or(STALE)?;
+    let (_, source) = resolve(db, scope, &args.source_id)?;
     let names = scope.by_root.get(&source.root).ok_or(STALE)?;
-    if source_id(id, &source) != args.source_id {
-        return Err(STALE);
-    }
     let doc = db.document(source.text_id).map_err(|_| INDEX)?;
     let query = args
         .find

@@ -51,9 +51,13 @@ struct Process(Child, #[cfg(windows)] child_job::Job);
 
 impl Process {
     fn start(role: &str) -> io::Result<Self> {
+        Self::start_with(role, &std::env::current_exe()?)
+    }
+
+    fn start_with(role: &str, exe: &std::path::Path) -> io::Result<Self> {
         #[cfg(windows)]
         let job = child_job::Job::new()?;
-        let child = Command::new(std::env::current_exe()?)
+        let child = Command::new(exe)
             .arg(role)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

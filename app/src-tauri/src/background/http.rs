@@ -31,6 +31,7 @@ fn route(dir: &Path, path: &str, args: Value) -> Result<Reply> {
     let data = match path {
         "/v1/projects" => json!({"projects":library.projects()}),
         "/v1/search" => library.call("rabsou_search", args)?,
+        "/v1/page" => return Ok(Reply::Png(library.page(args)?.png)),
         "/v1/read" => library.call("rabsou_read", args)?,
         _ => return Err("未知工具"),
     };

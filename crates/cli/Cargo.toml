@@ -11,6 +11,10 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 regex.workspace = true
+regex-syntax.workspace = true
+time = "0.3"
+image = { version="0.25",default-features=false,features=["webp","png"] }
+base64="0.21"
 search.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -18,3 +22,7 @@ tempfile.workspace = true
 text.workspace = true
 indexer.workspace = true
 store.workspace = true
+
+[dev-dependencies]
+blake3.workspace = true
+zip = { version="9",default-features=false,features=["deflate-flate2"] }

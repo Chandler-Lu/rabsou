@@ -30,6 +30,7 @@ fn generate() -> Result<Zeroizing<String>> {
 }
 
 pub enum Reply {
+    Invalid(&'static str),
     Json(Value),
     Png(Vec<u8>),
 }
@@ -149,11 +150,13 @@ impl Drop for Server {
 
 fn serve(mut stream: TcpStream, port: u16, secret: &Secret, handle: &Handler) {
     let (code, response) = match dispatch(&mut stream, port, secret, handle) {
+        Ok(Reply::Invalid(message)) => (400, Reply::Json(json!({"error":message}))),
         Ok(response) => (200, response),
         Err(code) => (code, Reply::Json(json!({"status":code}))),
     };
     let (mime, bytes) = match response {
         Reply::Json(data) => ("application/json", data.to_string().into_bytes()),
+        Reply::Invalid(_) => unreachable!(),
         Reply::Png(bytes) => ("image/png", bytes),
     };
     let _ = Response::from_data(bytes)
@@ -254,7 +257,7 @@ fn dispatch(
         }
         _ => return Err(404),
     };
-    let result = handle(path, args).map_err(|_| 400u16)?;
+    let result = handle(path, args).unwrap_or_else(Reply::Invalid);
     if !authorized() {
         return Err(401);
     }

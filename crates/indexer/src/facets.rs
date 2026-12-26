@@ -48,6 +48,11 @@ pub fn local_time(millis: u64) -> Option<[i32; 6]> {
 
 // 每个本地年份只调用一次系统的时间转换，夏令时由系统处理。
 fn year_start(year: i32) -> u64 {
+    midnight(year, 1, 1).unwrap_or(0).max(0) as u64
+}
+
+/// 按本机时区独立换算相邻两个午夜，覆盖夏令时切换日。
+pub fn midnight(year: i32, month: i32, day: i32) -> Option<i64> {
     #[cfg(windows)]
     unsafe extern "C" {
         fn _mktime64(tm: *mut libc::tm) -> i64;
@@ -56,13 +61,14 @@ fn year_start(year: i32) -> u64 {
     unsafe {
         let mut t: libc::tm = std::mem::zeroed();
         t.tm_year = year - 1900;
-        t.tm_mday = 1;
+        t.tm_mon = month - 1;
+        t.tm_mday = day;
         t.tm_isdst = -1;
         #[cfg(windows)]
         let secs = _mktime64(&mut t);
         #[cfg(unix)]
         let secs = libc::mktime(&mut t);
-        secs.max(0) as u64 * 1000
+        (secs != -1).then_some(secs.checked_mul(1000)?)
     }
 }
 

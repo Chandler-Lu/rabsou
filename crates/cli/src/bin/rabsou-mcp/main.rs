@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 本机 MCP 服务。标准输出仅写入逐行 JSON-RPC，应答和错误均不回显原始请求。
+use base64::{Engine, engine::general_purpose::STANDARD};
 use rabsou_cli::tools::Library;
 
 use serde_json::{Value, json};
@@ -88,18 +89,33 @@ fn dispatch(req: Value, phase: &mut Phase, library: &Library) -> Option<Value> {
         _ if *phase != Phase::Ready => return Some(error(id, -32002, "请先完成初始化")),
         "tools/list" => library.tools(),
         "tools/call" => {
-            let Some(name @ ("rabsou_search" | "rabsou_read")) = params["name"].as_str() else {
+            let Some(name @ ("rabsou_search" | "rabsou_read" | "rabsou_page_image")) =
+                params["name"].as_str()
+            else {
                 return invalid();
             };
             let args = params
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            match library.call(name, args) {
-                Ok(data) => {
-                    json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data})
+            if name == "rabsou_page_image" {
+                match library.page(args) {
+                    Ok(page) => {
+                        json!({"content":[{"type":"image","mimeType":"image/png","data":STANDARD.encode(&page.png)},{"type":"text","text":format!("{} · 第 {} 页，共 {} 页",page.relative,page.number,page.count)}]})
+                    }
+                    Err(message) => {
+                        json!({"isError":true,"content":[{"type":"text","text":message}]})
+                    }
                 }
-                Err(message) => json!({"isError":true,"content":[{"type":"text","text":message}]}),
+            } else {
+                match library.call(name, args) {
+                    Ok(data) => {
+                        json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data})
+                    }
+                    Err(message) => {
+                        json!({"isError":true,"content":[{"type":"text","text":message}]})
+                    }
+                }
             }
         }
         _ => return Some(error(id, -32601, "方法不存在")),

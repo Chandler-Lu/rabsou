@@ -152,7 +152,8 @@ fn stdio_search_read_and_resume_offline() {
     let mut c = Client::start(dir.path(), &["--project", "甲"]);
     let tools = c.rpc("tools/list", json!({}));
     let tools = tools["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 2);
+    assert_eq!(tools.len(), 3);
+    assert_eq!(tools[2]["name"], "rabsou_page_image");
     assert!(
         tools
             .iter()
@@ -501,4 +502,190 @@ fn archive_paths_survive_search_and_read() {
     let doc = client.data("rabsou_read", json!({"sourceId":hit["sourceId"]}));
     assert_eq!(doc["relative"], relative);
     client.finish();
+}
+
+#[test]
+fn search_accepts_local_date_and_regular_expression_and_checks_page_inputs() {
+    let dir = fixture();
+    let mut c = Client::start(dir.path(), &[]);
+    let result = c.data("rabsou_search", json!({"query":"电解.乙","regex":true}));
+    assert_eq!(result["total"], 1);
+    let day = &result["hits"][0]["modified"];
+    assert_eq!(day.as_str().unwrap().len(), 10);
+    let found = c.data(
+        "rabsou_search",
+        json!({"query":"电解液","modifiedFrom":day,"modifiedTo":day}),
+    );
+    assert_eq!(found["total"], 1);
+    assert_eq!(
+        c.data(
+            "rabsou_search",
+            json!({"query":"电解液","modifiedFrom":"2025-01-01"})
+        )["total"],
+        0
+    );
+    for args in [
+        json!({"query":"(a+)+","regex":true}),
+        json!({"query":"电","modifiedFrom":"2026-02-30"}),
+        json!({"query":"电","modifiedFrom":"2026-02-01","modifiedTo":"2026-01-01"}),
+    ] {
+        assert_eq!(c.tool("rabsou_search", args)["isError"], true);
+    }
+    let id = &result["hits"][0]["sourceId"];
+    for args in [
+        json!({"sourceId":id,"page":0}),
+        json!({"sourceId":id,"page":1,"width":2001}),
+        json!({"sourceId":id,"page":1}),
+    ] {
+        assert_eq!(c.tool("rabsou_page_image", args)["isError"], true);
+    }
+    c.finish();
+}
+
+fn synthetic_pdf() -> Vec<u8> {
+    let mut pdf = String::from("%PDF-1.4\n");
+    let mut table = String::from("xref\n0 5\n0000000000 65535 f \n");
+    let stream = "0.5 0 0 rg 25 10 180 40 re f";
+    for (i, object) in [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".into(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 100] /Resources << >> /Contents 4 0 R >>"
+            .into(),
+        format!(
+            "<< /Length {} >>\nstream\n{stream}\nendstream",
+            stream.len()
+        ),
+    ]
+    .iter()
+    .enumerate()
+    {
+        table.push_str(&format!("{:010} 00000 n \n", pdf.len()));
+        pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", i + 1));
+    }
+    format!(
+        "{pdf}{table}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{}\n%%EOF",
+        pdf.len()
+    )
+    .into_bytes()
+}
+
+#[test]
+#[ignore = "先构建同目录主程序，并准备 PDFium"]
+fn page_images_use_parser_for_plain_and_archived_pdfs() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use std::{fs, time::UNIX_EPOCH};
+    use store::archives::State;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path();
+    let folder = path.join("files");
+    fs::create_dir(&folder).unwrap();
+    drop(Writer::create(path).unwrap());
+    projects::change(
+        path,
+        Change::Save {
+            id: None,
+            name: "项目".into(),
+            now: 0,
+            folders: vec![Location {
+                uid: "mock".into(),
+                kind: VolumeKind::Internal,
+                mount: path.to_string_lossy().into_owned(),
+                relative: "files".into(),
+            }],
+        },
+    )
+    .unwrap();
+    projects::set_mcp_projects(path, &[1]).unwrap();
+    store::catalog::set_options(path, 1, &[], Some(true), None).unwrap();
+    let pdf = synthetic_pdf();
+    let raw = folder.join("直接.pdf");
+    fs::write(&raw, &pdf).unwrap();
+    let mut zip = zip::ZipWriter::new(fs::File::create(folder.join("包.zip")).unwrap());
+    zip.start_file("成员.pdf", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(&pdf).unwrap();
+    zip.finish().unwrap();
+    let meta = |name: &str| {
+        let m = fs::metadata(folder.join(name)).unwrap();
+        FileMeta {
+            root: 1,
+            relative: name.to_string(),
+            size: m.len() as i64,
+            mtime: m
+                .modified()
+                .unwrap()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64,
+            ctime: 1,
+        }
+    };
+    Writer::open(path)
+        .unwrap()
+        .transaction(|tx| {
+            let mut input = Input::plain("合成页图");
+            input.hash = blake3::hash(&pdf).into();
+            let id = tx.put(input)?;
+            tx.save_file(&meta("直接.pdf"), "直接.pdf", Ok((id, false)), 0)?;
+            let outer = tx.archive_file(&meta("包.zip"), None, State::Container(false))?;
+            let mut member = meta("直接.pdf");
+            member.relative = "包.zip/成员.pdf".into();
+            tx.archive_file(&member, Some(outer), State::Text(id, false))?;
+            Ok(())
+        })
+        .unwrap();
+    search::synchronize(path).unwrap();
+    let mut c = Client::start(path, &[]);
+    let result = c.data("rabsou_search", json!({"query":"合成页图"}));
+    assert_eq!(result["total"], 2);
+    let mut direct = Value::Null;
+    for hit in result["hits"].as_array().unwrap() {
+        let width = if hit["relative"] == "直接.pdf" {
+            640
+        } else {
+            720
+        };
+        let args = json!({"sourceId":hit["sourceId"],"page":1,"width":width});
+        let page = c.tool("rabsou_page_image", args.clone());
+        if page["isError"] == true {
+            panic!("{}", page["content"][0]["text"])
+        }
+        let data = STANDARD
+            .decode(page["content"][0]["data"].as_str().unwrap())
+            .unwrap();
+        assert!(data.len() <= 2 * 1024 * 1024);
+        let image = image::load_from_memory_with_format(&data, image::ImageFormat::Png).unwrap();
+        assert_eq!(image.width(), width);
+        assert_eq!(image.height(), width / 4);
+        assert!(
+            page["content"][1]["text"]
+                .as_str()
+                .unwrap()
+                .contains("第 1 页，共 1 页")
+        );
+        assert!(c.tool("rabsou_page_image", args.clone())["isError"].is_null());
+        if width == 640 {
+            direct = args;
+        }
+    }
+    let modified = fs::metadata(&raw).unwrap().modified().unwrap();
+    fs::write(&raw, vec![0; pdf.len()]).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&raw)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(c.tool("rabsou_page_image", direct)["isError"], true);
+    projects::set_mcp_projects(path, &[]).unwrap();
+    for hit in result["hits"].as_array().unwrap() {
+        assert_eq!(
+            c.tool(
+                "rabsou_page_image",
+                json!({"sourceId":hit["sourceId"],"page":1})
+            )["isError"],
+            true
+        )
+    }
+    c.finish()
 }
