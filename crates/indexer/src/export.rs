@@ -243,3 +243,33 @@ fn csv_escapes_formula_prefixes_and_double_quotes() {
         "\"'=a\",\"'+b\",\"'-c\",\"'@d\",\"'\tx\",\"'\ry\",\"a,\"\"b\"\r\n"
     );
 }
+
+/// 抽取表所有单元格强制使用文本类型，文件名、字段和值均不解释为公式。
+pub fn text_workbook(path: &Path, sheets: &[(&str, Vec<Vec<String>>)]) -> Result<()> {
+    let tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap_or(Path::new(".")))?;
+    let mut book = Workbook::new();
+    for (name, rows) in sheets {
+        let sheet = book.add_worksheet();
+        sheet.set_name(*name)?.set_freeze_panes(1, 1)?;
+        if let Some(header) = rows.first() {
+            sheet.autofilter(
+                0,
+                0,
+                rows.len().saturating_sub(1) as u32,
+                header.len().saturating_sub(1) as u16,
+            )?;
+            for col in 0..header.len() {
+                sheet.set_column_width(col as u16, if col == 1 || col >= 4 { 38. } else { 24. })?;
+            }
+        }
+        for (i, row) in rows.iter().enumerate() {
+            for (j, text) in row.iter().enumerate() {
+                sheet.write_string(i as u32, j as u16, text)?;
+            }
+        }
+    }
+    book.save_to_writer(tmp.as_file())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist(path)?;
+    Ok(())
+}

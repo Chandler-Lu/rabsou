@@ -3,8 +3,10 @@
 use super::*;
 mod conversation;
 mod numbers;
+mod table;
 pub use conversation::Followup;
 use std::sync::Arc;
+pub use table::{Cell, Field, extract_cells, validate_fields};
 mod review;
 pub use review::Verification;
 mod sentences;
@@ -36,9 +38,11 @@ pub enum AnswerTask<'a> {
     Expansion(&'a str),
 }
 
-#[derive(Serialize, Default, Clone)]
+#[derive(Serialize, Deserialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Reference {
+    #[serde(skip)]
+    pub heading: String,
     pub id: String,
     pub quotes: Vec<String>,
     pub repeat: bool,
@@ -82,7 +86,7 @@ fn location(loc: Loc) -> String {
 }
 
 impl Evidence {
-    fn read(&self, db: &Reader, doc: &text::CanonicalText) -> Result<Reference> {
+    pub fn read(&self, db: &Reader, doc: &text::CanonicalText) -> Result<Reference> {
         let name = self.source.name(db).map_err(|_| STALE)?;
         let (a, b) = (self.start as usize, self.end as usize);
         let body = doc

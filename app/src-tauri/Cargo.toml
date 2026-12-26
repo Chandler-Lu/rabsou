@@ -26,6 +26,7 @@ store.workspace = true
 tempfile.workspace = true
 ring = "=0.17.14"
 zeroize = "1"
+zip = {version="9",default-features=false,features=["deflate-flate2"]}
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"

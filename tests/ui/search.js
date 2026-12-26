@@ -2686,3 +2686,61 @@ window.checkAnswerCopy = async () => {
     document.querySelector('.answers .heading button')?.click()
   }
 }
+
+window.checkTable = async () => {
+  const core = window.__TAURI__.core, original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  const type = (s, text) => { el(s).value = text; el(s).dispatchEvent(new Event('input')) }
+  let saved = [], runs = 0, exported = 0
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'search') {
+      const hits = rows.slice(0, 2)
+      args.onEvent.onmessage({ event: 'batch', data: { hits, verified: 2 } })
+      args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1, 2], scores: [2, 1], elapsedMs: 1 } })
+      return
+    }
+    if (cmd === 'templates_list') return saved
+    if (cmd === 'templates_save') { saved = [{ id: 1, ...args }]; return 1 }
+    if (cmd === 'extract_table') {
+      runs++
+      const { req, onRow } = args
+      if (req.fileIds.join() !== (runs === 1 ? '1,2' : '2') || req.fields[0].name !== '总价') throw Error('请求范围异常')
+      for (const fileId of req.fileIds) {
+        const sources = [{ fileId, name: '示例', id: '1', body: '条目 125 元', location: '第 1 页', before: '', after: '', quotes: [] }]
+        const cells = { 总价: { value: '125', id: '1', quote: '125 元' } }
+        onRow.onmessage({ fileId, name: '示例', relative: '资料/示例', sources, cells, error: fileId === 2 && runs === 1 ? '请求超时' : null })
+      }
+      return
+    }
+    if (cmd === 'export_table') { exported = args.rows.filter(r => !r.error).length; return true }
+    return original(cmd, args)
+  }
+  try {
+    type('.searchbox input', '样本')
+    await pause(300)
+    await click('.summary .pick')
+    await click('.result[data-index="0"]')
+    await click('.result[data-index="1"]')
+    await click('.summary .extract')
+    type('.table-dialog .field input', '总价')
+    type('.table-dialog .templates input', '示例模板')
+    await nextFrame()
+    await click('.table-dialog .templates button')
+    await click('.table-dialog .start')
+    await pause(120)
+    await click('.table-dialog td.caution button')
+    await click('.table-dialog .cell')
+    if (el('.table-dialog mark')?.textContent !== '125 元') throw Error('引文定位错误')
+    await click('.table-dialog .heading button')
+    await click('.table-dialog .heading button')
+    if (!el('.table-dialog .actions .caution')) throw Error('未提醒导出')
+    await click('.table-dialog .download')
+    await click('.table-dialog .heading button')
+    if (exported !== 2 || runs !== 2 || saved.length !== 1 || el('.table-dialog').open) throw Error('未单独重试或导出')
+    return { exported, runs, templates: saved.length }
+  } finally {
+    el('.table-dialog')?.close()
+    core.invoke = original
+  }
+}

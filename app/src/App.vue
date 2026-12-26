@@ -19,6 +19,8 @@ import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
 import CatalogDialog from './CatalogDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
+import TableDialog from './TableDialog.vue'
+import { tableText as table } from './messages'
 import AnswerDialog from './AnswerDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
@@ -38,6 +40,17 @@ const {
   approxBest, approximating, limited, remember, issued, order, sorting, reorder, bestScore, crossLine, verified, candidates, snippets, loadVisible,
 } = search
 const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
+const picking = ref(false)
+const picked = ref<number[]>([])
+const tableDialog = ref<InstanceType<typeof TableDialog>>()
+function togglePick(id: number) {
+  if (picked.value.includes(id)) picked.value = picked.value.filter(v => v !== id)
+  else if (picked.value.length < 50) picked.value.push(id)
+}
+watch([issued, () => status.value?.generation], () => {
+  picking.value = false
+  picked.value = []
+})
 const duplicates = ref<InstanceType<typeof DuplicatesDialog>>()
 const preview = ref<InstanceType<typeof TextPreview>>()
 const previewShown = ref(true)
@@ -419,6 +432,10 @@ onUnmounted(() => {
         <span v-else-if="elapsed != null">{{ t.elapsed(elapsed) }}</span>
         <span v-if="problem" role="alert">{{ feedback(problem) }}</span>
         <button class="tool narrow" :disabled="pending || approximating || within.length >= 4" @click="refine">{{ u.within }}</button>
+        <template v-if="!temporary && issued">
+          <button class="tool pick" :disabled="pending || approximating" :aria-pressed="picking" @click="picking = !picking; picked = []">{{ picking ? table.cancel : table.select }}</button>
+          <button v-if="picking" class="tool extract" :disabled="!picked.length" @click="tableDialog?.show(issued, status!.generation, picked)">{{ table.title }} · {{ picked.length }}/50</button>
+        </template>
         <button class="tool export" :disabled="pending || approximating" @click="output">{{ u.export }}</button>
         <span v-if="approximating">{{ u.searching }}</span>
         <div class="ordering">
@@ -448,10 +465,12 @@ onUnmounted(() => {
           <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
             :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
             :class="{ current: selected === windowRows.start + i, approximate: hit.approx }" :aria-current="selected === windowRows.start + i"
-            @click="selected = windowRows.start + i; if (previewShown) remember()" @dblclick="open(windowRows.start + i)"
+            :aria-pressed="picking ? picked.includes(hit.fileId) : undefined"
+            @click="selected = windowRows.start + i; if (picking) togglePick(hit.fileId); else if (previewShown) remember()" @dblclick="!picking && open(windowRows.start + i)"
             @focus="selected = windowRows.start + i">
             <span v-if="hit.approx && windowRows.start + i === exactCount" class="partition">{{ u.divider.replace('{n}', String(hits.length - exactCount)) }}</span>
-            <svg class="file-icon" :class="formatFamily(hit.ext)" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
+            <span v-if="picking" class="pick-mark" aria-hidden="true">{{ picked.includes(hit.fileId) ? '✓' : '' }}</span>
+            <svg v-else class="file-icon" :class="formatFamily(hit.ext)" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
             <div class="details">
               <div class="filename">
                 <strong :title="hit.name"><SnippetText v-if="!hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /><template v-else>{{ hit.name }}</template></strong>
@@ -568,5 +587,6 @@ onUnmounted(() => {
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />
   <AnswerDialog v-if="status" ref="answers" :status="status" :query-id="issued" :pending="pending" :matched="hits.length > 0"
     @settings="privacy?.show('chat')" />
+  <TableDialog ref="tableDialog" />
   <SettingsDialog ref="settings" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

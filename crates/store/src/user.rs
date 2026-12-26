@@ -95,10 +95,13 @@ impl User {
         let writable = || -> Result<Self> {
             let db = Connection::open(&path)?;
             let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-            ensure!(version <= 1, "检索库版本较新");
+            ensure!(version <= 2, "检索库版本较新");
             db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;")?;
             if version == 0 {
                 db.execute_batch(include_str!("user.sql"))?;
+            }
+            if version < 2 {
+                db.execute_batch(include_str!("user_v2.sql"))?;
             }
             Ok(Self(db))
         };
@@ -108,6 +111,37 @@ impl User {
                 OpenFlags::SQLITE_OPEN_READ_ONLY,
             )?))
         })
+    }
+
+    pub fn templates(&self) -> Result<Vec<Value>> {
+        let mut stmt = self.0.prepare(
+            "SELECT id,name,fields FROM extract_templates ORDER BY updated DESC,id DESC",
+        )?;
+        let mut result = vec![];
+        let mut rows = stmt.query([])?;
+        while let Some(r) = rows.next()? {
+            result.push(serde_json::json!({"id":r.get::<_,i64>(0)?,"name":r.get::<_,String>(1)?,"fields":serde_json::from_str::<Value>(&r.get::<_,String>(2)?)?}));
+        }
+        Ok(result)
+    }
+
+    pub fn save_template(&self, name: &str, fields: &Value) -> Result<i64> {
+        let name = name.trim();
+        ensure!(
+            !name.is_empty()
+                && fields
+                    .as_array()
+                    .is_some_and(|v| (1..=12).contains(&v.len())),
+            "模板无效"
+        );
+        Ok(self.0.query_row("INSERT INTO extract_templates(name,fields,updated) VALUES(?1,?2,?3)
+            ON CONFLICT(name) DO UPDATE SET fields=excluded.fields,updated=excluded.updated RETURNING id",params![name,fields.to_string(),now()],|r|r.get(0))?)
+    }
+
+    pub fn delete_template(&self, id: i64) -> Result<()> {
+        self.0
+            .execute("DELETE FROM extract_templates WHERE id=?1", [id])?;
+        Ok(())
     }
 
     fn write(
@@ -329,6 +363,29 @@ impl User {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn version_two_preserves_history_and_validates_templates() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut old = User(Connection::open(dir.path().join("user.db"))?);
+        old.0.execute_batch(include_str!("user.sql"))?;
+        old.put(&json!({"text":"样本"}), 1, Some(3), None)?;
+        drop(old);
+        let db = User::open(dir.path())?;
+        assert_eq!(
+            db.0.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+            2
+        );
+        assert_eq!(db.list(10, "")?[0].spec["text"], "样本");
+        let plan = json!([{"name":"日期","kind":"date","hint":""}]);
+        let id = db.save_template("合同", &plan)?;
+        assert_eq!(db.save_template("合同", &plan)?, id);
+        assert_eq!(db.templates()?[0]["fields"], plan);
+        assert!(db.save_template("空", &json!([])).is_err());
+        db.delete_template(id)?;
+        assert!(db.templates()?.is_empty());
+        Ok(())
+    }
+
     #[test]
     fn retention_privacy_and_library() -> Result<()> {
         let dir = tempfile::tempdir()?;

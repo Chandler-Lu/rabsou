@@ -163,6 +163,10 @@ export type FileFilter = {
   sizeMax?: number
 }
 
+export type Field = { name: string, hint: string, kind: 'text' | 'number' | 'money' | 'date' }
+export type Template = { id: number, name: string, fields: Field[] }
+export type Cell = { value: string, id: string, quote: string } | { value: null, reason: string }
+export type TableRow = { fileId: number, name: string, relative: string, cells: Record<string, Cell>, sources: Reference[], error: string | null }
 export type Verdict = 'supported' | 'partial' | 'unsupported'
 export type CheckedSentence = { start: number, end: number, ids: string[], verdict: Verdict, reason: string | null }
 export type Reference = { id: string, quotes: string[], repeat: boolean, fileId: number, name: string, location: string, body: string, before: string, after: string }
@@ -264,6 +268,16 @@ export const backend = {
     onEvent.onmessage = receive
     return core().invoke<Answer>('ask', { req, onEvent })
   },
+  templates: () => core().invoke<Template[]>('templates_list'),
+  saveTemplate: (name: string, fields: Field[]) => core().invoke<number>('templates_save', { name, fields }),
+  deleteTemplate: (id: number) => core().invoke<void>('templates_delete', { id }),
+  extractTable(req: { id: number, generation: number, queryId: number, fileIds: number[], fields: Field[] }, receive: (row: TableRow) => void) {
+    const onRow = new (core().Channel)<TableRow>()
+    onRow.onmessage = receive
+    return core().invoke<void>('extract_table', { req, onRow })
+  },
+  cancelTask: (id: number) => core().invoke<void>('cancel_task', { id }),
+  exportTable: (fields: Field[], rows: TableRow[]) => core().invoke<boolean>('export_table', { fields, rows }),
   closeConversation: (conversation: number) => core().invoke<void>('close_conversation', { conversation }),
   stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),
   interpret: (question: string, today: string, smart = false) =>

@@ -10,6 +10,8 @@ mod diagnose;
 pub use diagnose::Diagnosis;
 mod duplicates;
 pub use duplicates::{DuplicateGroup, DuplicateScope};
+mod documents;
+pub use documents::Document;
 mod export;
 mod retrieval;
 mod stream;

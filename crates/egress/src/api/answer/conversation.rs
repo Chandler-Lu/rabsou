@@ -141,7 +141,7 @@ impl Followup {
             prompts,
             Task::Rewrite(REWRITE, &content),
             transport,
-            Some(&scope),
+            Some((&scope.snapshot, Some(scope.turn))),
         )?
         .text;
         if !valid()
@@ -161,7 +161,7 @@ impl Followup {
             prompts,
             Task::Vector(stamp, &self.standalone),
             &Network,
-            Some(self),
+            Some((&self.snapshot, Some(self.turn))),
         )?
         .vector
         .ok_or(BAD)
