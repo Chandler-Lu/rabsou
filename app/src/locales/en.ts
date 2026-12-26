@@ -47,6 +47,15 @@ export const tableText = {
   task: 'Extract table',
 }
 export const answerText = {
+  summarize: 'Summarize this file',
+  range: 'Select range',
+  rangeHint: 'Select up to 200,000 characters',
+  startSummary: 'Summarize',
+  progress: 'Processing',
+  chars: 'characters',
+  map: 'Extract key points',
+  merge: 'Merge key points',
+  requests: 'Estimated requests',
   quoted: (s: string) => ' “' + s + '”',
   copy: 'Copy',
   markdown: 'Copy as Markdown',

@@ -7,7 +7,7 @@ const STALE: &str = "资料或设置已更新，请重新提问";
 
 pub struct Batch {
     dir: PathBuf,
-    snapshot: db::Snapshot,
+    pub(super) snapshot: db::Snapshot,
     files: BTreeMap<i64, (Source, String)>,
     manual: bool,
     vector: bool,
@@ -20,6 +20,17 @@ impl Batch {
         items: &[(Source, usize)],
         vector: Option<&str>,
         verify: bool,
+    ) -> Result<Self> {
+        Self::prepare_with(dir, prompts, items, vector, verify, None)
+    }
+
+    pub(super) fn prepare_with(
+        dir: &Path,
+        prompts: &Confirmations,
+        items: &[(Source, usize)],
+        vector: Option<&str>,
+        verify: bool,
+        requests: Option<usize>,
     ) -> Result<Self> {
         let snapshot = db::load(dir).map_err(|_| STALE)?;
         let cfg = crate::with_embedding(dir, &snapshot)?;
@@ -37,6 +48,9 @@ impl Batch {
                 .ok_or(STALE)?;
             let decision = decide(&url, policy.global, folder.mode, &policy.trusted);
             if folder.mode == Some(crate::Mode::Off) || decision == Decision::Deny {
+                if requests.is_some() {
+                    return Err("文件夹已关闭外发");
+                }
                 continue;
             }
             manual |= decision == Decision::AskUser;
@@ -49,6 +63,13 @@ impl Batch {
             files.insert(source.file, (source, name));
         }
         drop(reader);
+        if let Some(n) = requests {
+            previews.push(Preview {
+                name: "预计请求次数".into(),
+                pages: vec![],
+                text: Some((n + usize::from(verify)).to_string()),
+            });
+        }
         let mut endpoint = url.to_string();
         let mut send_vector = false;
         if !files.is_empty()

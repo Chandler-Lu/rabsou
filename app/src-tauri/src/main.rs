@@ -861,6 +861,8 @@ fn main() -> std::process::ExitCode {
             tables::templates_save,
             tables::templates_delete,
             tables::export_table,
+            answers::summary::document_outline,
+            answers::summary::summarize_file,
             answers::ask,
             answers::stop_answer,
             answers::close_conversation,

@@ -40,6 +40,15 @@ export const tableText = {
   task: '表格抽取',
 }
 export const answerText = {
+  summarize: '总结此文件',
+  range: '选择范围',
+  rangeHint: '所选原文最多 20 万字',
+  startSummary: '开始总结',
+  progress: '正在处理',
+  chars: '字',
+  map: '提取要点',
+  merge: '归并要点',
+  requests: '预计请求次数',
   quoted: (s: string) => '：“' + s + '”',
   copy: '复制',
   markdown: '复制为 Markdown',

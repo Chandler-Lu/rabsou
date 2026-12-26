@@ -163,6 +163,9 @@ export type FileFilter = {
   sizeMax?: number
 }
 
+export type Outline = { name: string, chars: number, sections: { label: string, first: number, end: number, chars: number }[] }
+export type DocumentRequest = { id: number, generation: number, queryId: number, question: string, files: { fileId: number, first: number, end: number }[] }
+type DocumentProgress = { done: number, total: number, verifying: boolean }
 export type Field = { name: string, hint: string, kind: 'text' | 'number' | 'money' | 'date' }
 export type Template = { id: number, name: string, fields: Field[] }
 export type Cell = { value: string, id: string, quote: string } | { value: null, reason: string }
@@ -267,6 +270,12 @@ export const backend = {
     const onEvent = new (core().Channel)<AnswerEvent>()
     onEvent.onmessage = receive
     return core().invoke<Answer>('ask', { req, onEvent })
+  },
+  outline: (queryId: number, fileId: number) => core().invoke<Outline>('document_outline', { queryId, fileId }),
+  summarize(req: DocumentRequest, receive: (progress: DocumentProgress) => void) {
+    const onProgress = new (core().Channel)<DocumentProgress>()
+    onProgress.onmessage = receive
+    return core().invoke<Answer>('summarize_file', { req, onProgress })
   },
   templates: () => core().invoke<Template[]>('templates_list'),
   saveTemplate: (name: string, fields: Field[]) => core().invoke<number>('templates_save', { name, fields }),

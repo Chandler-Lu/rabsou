@@ -2744,3 +2744,63 @@ window.checkTable = async () => {
     core.invoke = original
   }
 }
+
+window.checkFileSummary = async () => {
+  const core = window.__TAURI__.core, original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
+  const type = (s, text) => { el(s).value = text; el(s).dispatchEvent(new Event('input')) }
+  let cancelled = 0, runs = 0, follow = false, id
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'search') {
+      args.onEvent.onmessage({ event: 'batch', data: { hits: rows.slice(0, 2), verified: 2 } })
+      args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1, 2], scores: [2, 1], elapsedMs: 1 } })
+      return
+    }
+    if (cmd === 'document_outline') return { name: '示例', chars: 250000, sections: [
+      { label: '第 1 页', first: 0, end: 1, chars: 100000 }, { label: '第 2 页', first: 1, end: 2, chars: 150000 }
+    ] }
+    if (cmd === 'cancel_task') { cancelled++; return }
+    if (cmd === 'summarize_file' || cmd === 'ask') {
+      const { req } = args
+      if (cmd === 'ask') follow = req.conversation === id
+      else {
+        if (req.files[0].first !== 0 || req.files[0].end !== 1) throw Error('选页错误')
+        id = req.id
+        args.onProgress.onmessage({ done: 1, total: 9 })
+        if (++runs === 1) { await pause(400); throw Error('已取消') }
+      }
+      return { conversation: id, question: req.question, text: '总结[1]。', sources: [
+        { fileId: 1, name: '示例', location: '第 1 页', id: '1', body: '内容', quotes: [] }
+      ], sentences: [{ start: 0, end: 6, ids: ['1'] }] }
+    }
+    return original(cmd, args)
+  }
+  try {
+    type('.searchbox input', '长文档')
+    await pause(320)
+    await click('.result[data-index="0"]')
+    await click('.preview-head .summarize')
+    const end = el('.answers select:last-child')
+    end.selectedIndex = 1
+    end.dispatchEvent(new Event('change'))
+    await nextFrame()
+    if (!el('.answers .summarize').disabled) throw Error('超长范围未拦截')
+    end.selectedIndex = 0
+    end.dispatchEvent(new Event('change'))
+    await nextFrame()
+    await click('.answers .summarize')
+    if (!el('.answers [role="status"]')?.textContent.includes('2 / 9')) throw Error('进度错误')
+    await click('.answers .heading button')
+    el('.result[data-index="0"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }))
+    await nextFrame()
+    await click('.file-menu')
+    await click('.answers .summarize')
+    await pause(420)
+    type('.answers .follow input', '还有吗')
+    await nextFrame()
+    await click('.answers .follow button')
+    if (!follow || cancelled !== 1 || document.querySelectorAll('.answers article').length !== 2) throw Error('总结或追问错误')
+    return { cancelled, runs, follow }
+  } finally { el('.answers .heading button')?.click(); core.invoke = original }
+}

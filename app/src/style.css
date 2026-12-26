@@ -303,3 +303,5 @@ nav label:has(:disabled) { opacity: .55; }
 .project-fields .folder-toggle input { width: 15px; height: 15px; margin: 0; accent-color: var(--green); }
 .result .pick-mark { width: 21px; height: 21px; border: 1px solid var(--field-edge); border-radius: 5px; text-align: center; margin-inline: auto; }
 .result[aria-pressed=true] .pick-mark { background: var(--green); color: var(--paper); }
+.file-menu { position: fixed; z-index: 20; background: var(--paper); border: 1px solid var(--line); box-shadow: 0 6px 20px #0002; border-radius: 8px; padding: 10px 16px; }
+.file-menu:hover { background: var(--mist); }

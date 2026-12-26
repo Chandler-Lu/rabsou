@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+pub(crate) mod summary;
 use crate::{Desktop, data_dir};
 use egress::{Confirmations, Result, api};
 use serde::{Deserialize, Serialize};
@@ -16,6 +17,7 @@ struct Conversation {
     query: Option<u64>,
     filter: indexer::FileFilter,
     turns: Vec<(String, api::Answer)>,
+    scope: Vec<api::Evidence>,
 }
 
 #[tauri::command]
@@ -109,6 +111,7 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
                 query: req.query_id,
                 filter: req.filter.clone(),
                 turns: vec![],
+                scope: vec![],
             }
         };
         let valid = || {
@@ -158,6 +161,7 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
                     },
                     &cfg,
                     dialog.query,
+                    &dialog.scope,
                     |stamp| {
                         if !valid() {
                             return Err("问答已关闭");
@@ -181,7 +185,7 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
         if !valid() {
             return Err("问答已关闭");
         }
-        let items = result
+        let mut items = result
             .passages
             .into_iter()
             .map(|p| {
@@ -199,6 +203,18 @@ pub async fn ask(app: AppHandle, req: Question, on_event: Channel<Event>) -> Res
                 })
             })
             .collect::<Result<Vec<_>>>()?;
+        if !dialog.scope.is_empty() {
+            items = items
+                .into_iter()
+                .filter_map(|p| {
+                    dialog
+                        .scope
+                        .iter()
+                        .find(|e| e.source.file == p.source.file && e.end == p.end)
+                        .cloned()
+                })
+                .collect();
+        }
         emit(Event::Answering)?;
         let task = if let Some(f) = &follow {
             api::AnswerTask::Follow(f)

@@ -3,9 +3,9 @@
 import AnswerCopy from "./AnswerCopy.vue"
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { backend, type Answer, type NaturalPlan, type Reference, type Status } from './backend'
+import { backend, type Answer, type NaturalPlan, type Reference, type Outline, type Status } from './backend'
 import { applyPlan, checkedRows, quoteParts, citations, localDay, questionPlan } from './answers'
-import { compileFilters, type Filters } from './filters'
+import { emptyFilters, compileFilters, type Filters } from './filters'
 import { sourceLabel } from './preview'
 import { answerText as t, previewText } from './messages'
 
@@ -25,6 +25,63 @@ const current = ref(0)
 const pendingText = ref('')
 const replacing = ref(false)
 const visible = computed(() => replacing.value && current.value ? turns.value.slice(0, -1) : turns.value)
+const documents = ref<(Outline & { fileId: number, start: number, stop: number })[]>([])
+const choosing = ref(false)
+const documentMode = ref(false)
+const totals = computed(() => documents.value.map(doc => doc.sections.slice(doc.start, doc.stop + 1).reduce((n, section) => n + section.chars, 0)))
+function cited(answer: Answer) {
+  const ids = new Set(answer.sentences.flatMap(s => s.ids))
+  return answer.sources.filter(s => ids.has(s.id))
+}
+
+async function showFiles(files: number[]) {
+  if (props.queryId == null || dialog.value?.open) return
+  initial = emptyFilters()
+  queryId = props.queryId
+  generation = props.status.generation
+  documentMode.value = true
+  dialog.value?.showModal()
+  const id = current.value = ++next
+  phase.value = t.searching
+  try {
+    const outlines = await Promise.all(files.map(file => backend.outline(queryId!, file)))
+    if (id !== current.value) return
+    documents.value = outlines.map((doc, i) => ({ ...doc, fileId: files[i], start: 0, stop: doc.chars > 200000 ? 0 : doc.sections.length - 1 }))
+    phase.value = ''
+    current.value = 0
+    choosing.value = outlines.some(d => d.chars > 200000)
+    if (!choosing.value) await summarize()
+  } catch (e) {
+    if (id === current.value) {
+      phase.value = ''
+      current.value = 0
+      message.value = typeof e === 'string' ? e : t.failed
+    }
+  }
+}
+async function summarize() {
+  if (!documents.value.length || current.value || queryId == null) return
+  const id = current.value = ++next
+  replacing.value = !!turns.value.length
+  choosing.value = false
+  message.value = ''
+  phase.value = t.progress
+  pendingText.value = t.summarize
+  try {
+    const files = documents.value.map(doc => ({ fileId: doc.fileId, first: doc.sections[doc.start].first, end: doc.sections[doc.stop].end }))
+    const answer = await backend.summarize({ id, generation, queryId, question: pendingText.value, files }, event => {
+      if (current.value === id) phase.value = event.verifying ? t.verifying : t.progress + ' ' + Math.min(event.done + 1, event.total) + ' / ' + event.total
+    })
+    if (id !== current.value) { void backend.closeConversation(answer.conversation).catch(() => {}); return }
+    conversation = answer.conversation
+    turns.value = [answer]
+    plan = { text: answer.question, nameOnly: false, exts: [], mtimeFrom: null, mtimeTo: null }
+  } catch (e) {
+    if (id === current.value) message.value = typeof e === 'string' ? e : t.failed
+  } finally {
+    if (id === current.value) { phase.value = ''; current.value = 0; replacing.value = false }
+  }
+}
 const preview = computed(() => citations(streamed.value, 0))
 function rows(answer: Answer) {
   if (/^没有找到依据[。.]?$/.test(answer.text.trim())) return [{ parts: [t.noEvidence], missing: false, reason: null, partial: false }]
@@ -50,6 +107,9 @@ async function jump(source?: Reference) {
 
 function forget() {
   waiting = false
+  if (current.value && documentMode.value) void backend.cancelTask(current.value).catch(() => {})
+  documentMode.value = choosing.value = false
+  documents.value = []
   if (current.value) void backend.stopAnswer(current.value).catch(() => {})
   if (conversation) void backend.closeConversation(conversation).catch(() => {})
   conversation = queryId = plan = undefined
@@ -71,6 +131,7 @@ async function scrollEnd() {
 }
 
 async function run(text: string, regenerate = false) {
+  if (documentMode.value && (!turns.value.length || (regenerate && turns.value.length === 1))) return summarize()
   text = text.trim()
   if (!text || current.value || (!regenerate && turns.value.length >= 10)) return
   pendingText.value = text
@@ -140,7 +201,7 @@ async function openFile() {
   try { if (await backend.open(reference.value!.fileId, generation)) message.value = previewText.copyOpened }
   catch (e) { message.value = typeof e === 'string' ? e : t.failed }
 }
-defineExpose({ show, forget })
+defineExpose({ show, showFiles, forget })
 </script>
 
 <template>
@@ -158,10 +219,25 @@ defineExpose({ show, forget })
         <div class="excerpt">{{ reference.before }}<template v-for="(part, i) in quoteParts(reference)" :key="i"><mark v-if="part.mark">{{ part.text }}</mark><template v-else>{{ part.text }}</template></template>{{ reference.after }}</div>
       </template>
       <template v-else>
+        <div v-if="choosing" class="stack">
+          <strong>{{ t.range }}</strong>
+          <small>{{ t.rangeHint }}</small>
+          <div v-for="(doc, index) in documents" :key="doc.fileId" class="stack">
+            <bdi>{{ doc.name }}</bdi>
+            <div v-if="doc.chars > 200000" class="line range">
+              <select v-model="doc.start" :aria-label="t.range"><option v-for="(section, i) in doc.sections" :key="i" :value="i">{{ sourceLabel(section.label) }}</option></select>
+              –
+              <select v-model="doc.stop" :aria-label="t.range"><option v-for="(section, i) in doc.sections" :key="i" :value="i" :disabled="i < doc.start">{{ sourceLabel(section.label) }}</option></select>
+            </div>
+            <small>{{ totals[index] }} {{ t.chars }}</small>
+          </div>
+          <button class="primary summarize" :disabled="totals.some(n => !n || n > 200000)" @click="summarize">{{ t.startSummary }}</button>
+        </div>
         <article v-for="(answer, index) in visible" :key="index" class="turn">
           <div class="stack">
             <strong class="question">{{ answer.question }}</strong>
-            <small v-if="!index && queryId != null">{{ t.results }}</small>
+            <small v-if="!index && documentMode">{{ documents.map(d => d.name).join(' · ') }}</small>
+            <small v-else-if="!index && queryId != null">{{ t.results }}</small>
             <small v-else>{{ answer.semantic ? t.combined : t.keywords }} · {{ answer.standalone ?? plan?.text }}</small>
           </div>
           <p v-if="!index && warning" class="caution">{{ warning }}</p>
@@ -179,9 +255,9 @@ defineExpose({ show, forget })
           <p v-if="answer.blocked" class="caution blocked">{{ t.blocked(answer.blocked) }}</p>
           <p v-if="answer.blockedFiles" class="caution blocked">{{ t.blockedFiles(answer.blockedFiles) }}</p>
           <p v-if="answer.warning" class="caution">{{ feedback(answer.warning ?? '') }}</p>
-          <div v-if="answer.sources.length" class="stack divider">
+          <div v-if="cited(answer).length" class="stack divider">
             <strong>{{ t.sources }}</strong>
-            <button v-for="source in answer.sources" :key="source.id" class="line source" @click="jump(source)">
+            <button v-for="source in cited(answer)" :key="source.id" class="line source" @click="jump(source)">
               <bdi>[{{ source.id }}] {{ source.name }}</bdi><small>{{ sourceLabel(source.location) }} ›</small>
             </button>
             <p>{{ t.disclaimer }}</p>
@@ -205,7 +281,7 @@ defineExpose({ show, forget })
     </div>
     <div v-else-if="message" class="actions">
       <button @click="emit('settings')">{{ t.settings }}</button>
-      <button class="primary" @click="run(pendingText, replacing)">{{ t.retry }}</button>
+      <button v-if="!documentMode || documents.length" class="primary" @click="run(pendingText, replacing || (documentMode && turns.length === 1 && pendingText === t.summarize))">{{ t.retry }}</button>
     </div>
     <template v-if="!reference && turns.length">
       <p v-if="turns.length >= 10">{{ t.limit }}</p>
@@ -219,6 +295,7 @@ defineExpose({ show, forget })
 
 <style scoped>
 .answers { width: min(650px, calc(100vw - 32px)); overflow-wrap: anywhere; }
+.range select { width: 43%; }
 .question { font-size: 16px; }
 .reply, .excerpt { white-space: pre-wrap; line-height: 1.9; }
 .excerpt { color: var(--muted); }

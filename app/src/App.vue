@@ -101,6 +101,18 @@ const active = computed(() => status.value?.projects.find(p => p.id === status.v
 const catalog = ref<InstanceType<typeof CatalogDialog>>()
 const settings = ref<InstanceType<typeof SettingsDialog>>()
 const answers = ref<InstanceType<typeof AnswerDialog>>()
+const fileMenu = ref<HTMLButtonElement>()
+const menuFile = ref(0)
+async function context(event: MouseEvent, id: number) {
+  if (temporary.value || pending.value) return
+  menuFile.value = id
+  await nextTick()
+  const menu = fileMenu.value
+  if (!menu) return
+  menu.style.left = Math.max(0, Math.min(event.clientX, innerWidth - menu.offsetWidth - 8)) + 'px'
+  menu.style.top = Math.max(0, Math.min(event.clientY, innerHeight - menu.offsetHeight - 8)) + 'px'
+  menu.focus()
+}
 const privacy = ref<InstanceType<typeof PrivacyDialog>>()
 const counts = ref<Counts>([])
 const paused = ref(false)
@@ -465,6 +477,7 @@ onUnmounted(() => {
           <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
             :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
             :class="{ current: selected === windowRows.start + i, approximate: hit.approx }" :aria-current="selected === windowRows.start + i"
+            @contextmenu.prevent="context($event, hit.fileId)"
             :aria-pressed="picking ? picked.includes(hit.fileId) : undefined"
             @click="selected = windowRows.start + i; if (picking) togglePick(hit.fileId); else if (previewShown) remember()" @dblclick="!picking && open(windowRows.start + i)"
             @focus="selected = windowRows.start + i">
@@ -501,6 +514,7 @@ onUnmounted(() => {
             @keydown.left.prevent="resize(share - 3)" @keydown.right.prevent="resize(share + 3)" />
           <TextPreview :class="{ approximate: hits[selected].approx }" ref="preview" :key="issued + '-' + hits[selected].fileId"
             :query-id="issued" :generation="status!.generation" :hit="hits[selected]"
+            :can-summarize="!temporary && !pending" @summarize="answers?.showFiles([hits[selected].fileId])"
             @open="open(selected)" @notice="notice = $event" />
         </template>
       </div>
@@ -587,6 +601,8 @@ onUnmounted(() => {
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />
   <AnswerDialog v-if="status" ref="answers" :status="status" :query-id="issued" :pending="pending" :matched="hits.length > 0"
     @settings="privacy?.show('chat')" />
+  <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc="menuFile = 0"
+    @click="answers?.showFiles([menuFile]); menuFile = 0">{{ answerText.summarize }}</button>
   <TableDialog ref="tableDialog" />
   <SettingsDialog ref="settings" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

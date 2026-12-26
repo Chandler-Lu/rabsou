@@ -3,13 +3,13 @@
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { backend, type Hit, type Preview, type PreviewRequest } from './backend'
-import { previewText as t } from './messages'
+import { answerText, previewText as t } from './messages'
 import { fullPath, locationLabel } from './preview'
 import PreviewPage from './PreviewPage.vue'
 import PdfView from './PdfView.vue'
 
-const props = defineProps<{ hit: Hit, queryId: number, generation: number }>()
-const emit = defineEmits<{ open: [], notice: [text: string] }>()
+const props = defineProps<{ canSummarize?: boolean, hit: Hit, queryId: number, generation: number }>()
+const emit = defineEmits<{ summarize: [], open: [], notice: [text: string] }>()
 const reader = ref<HTMLElement>()
 const pages = shallowRef<Preview[]>([])
 const current = ref(0)
@@ -140,6 +140,9 @@ defineExpose({ jump })
   <section class="preview" :aria-label="t.title">
     <div class="preview-head">
       <strong :title="path || hit.name">{{ hit.name }}</strong>
+      <button v-if="canSummarize" class="summarize" :title="answerText.summarize" :aria-label="answerText.summarize" @click="emit('summarize')">
+        <svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h4" /></svg>
+      </button>
       <button :title="t.open" :aria-label="t.open" :disabled="hit.offline" @click="emit('open')">
         <svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14M11 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-6"/></svg>
       </button>

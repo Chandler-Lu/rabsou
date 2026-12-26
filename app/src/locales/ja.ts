@@ -44,6 +44,15 @@ export const tableText = {
   task: '表の抽出',
 }
 export const answerText = {
+  summarize: 'このファイルを要約',
+  range: '範囲を指定',
+  rangeHint: '選択範囲は最大 20 万文字です',
+  startSummary: '要約を開始',
+  progress: '処理中',
+  chars: '文字',
+  map: '要点の抽出',
+  merge: '要点の統合',
+  requests: 'リクエスト予定数',
   quoted: (s: string) => '「' + s + '」',
   copy: 'コピー',
   markdown: 'Markdown でコピー',
