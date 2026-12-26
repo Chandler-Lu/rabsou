@@ -2,31 +2,18 @@
 
 [简体中文](README.md) · **English** · [日本語](README-JP.md)
 
-**Download v0.7** · [macOS 15+ · Apple silicon](https://github.com/Chandler-Lu/rabsou/releases/download/v0.7/RabSou-0.7.0-macOS.zip) · [Windows 11 · x64](https://github.com/Chandler-Lu/rabsou/releases/download/v0.7/RabSou-0.7.0-Windows.zip) · [Release notes in Chinese](https://github.com/Chandler-Lu/rabsou/releases/tag/v0.7)
-
 RabSou is a local full-text search app for macOS and Windows. Group folders from your computer, external drives, and network drives into a project to search file names and contents together.
 
 Suppose you remember reading a report about electrolytes at high temperatures but can’t recall its name. Search for `temperature electrolyte`, filter by PDF, select a result, and click **Page** to see the matches on the original page. The screenshots show sample files and simulated results.
 
 ![Search results for temperature electrolyte filtered to PDFs. The left panel shows a breakdown, the middle lists six files, and the right highlights both terms on the original page.](assets/screenshots/en/search-pdf.png)
 
-## System requirements and runtimes
-
-| System | Version and processor | Runtimes |
-| --- | --- | --- |
-| macOS | macOS 15.0 Sequoia or later, Apple silicon (arm64) only | The interface uses the built-in WebKit framework. No additional runtime is required. |
-| Windows | Windows 11, x64 (Intel or AMD) | The interface requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section), usually preinstalled on Windows 11. Local OCR and embeddings also require the [Microsoft Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). |
-
-Before upgrading from v0.6, quit RabSou and back up its data directory. Version 0.7 upgrades `user.db`.
-
-Both packages include PDFium and ONNX Runtime. On Windows, extract the entire archive and run `rabsou.exe` from the extracted folder. RabSou downloads the recognition models separately the first time you use local OCR.
-
 ## Your first search
 
-1. **Create a project.** On first launch, click **New project** and give it a name. To switch projects later, click the project name below the search box on the right. Use ↑ and ↓ to select a project, Enter to switch, or Esc to close the menu. Choose **Manage projects** to edit projects and folders.
-2. **Add folders.** Select multiple folders in the file picker or paste their full paths, one per line. Once you’ve created the project, you can add exclusion patterns such as `*.tmp` to individual folders.
+1. **Create a project.** On first launch, click **New project** and give it a name.
+2. **Add folders.** Select multiple folders in the file picker or paste their full paths, one per line.
 3. **Enter keywords.** The status bar shows indexing progress and lets you pause or resume. RabSou extracts existing text first. If it finds images or scanned pages, it offers to **Run OCR** when the first pass finishes.
-4. **Check the original.** Use ↑ and ↓ to select a result. Press F3 for the next match, Shift + F3 for the previous one, or Enter to open the file. The preview also lets you copy the path or show the file in its folder. Press ⌘ + F or Ctrl + F to return to the search box.
+4. **Check the original.** Use ↑ and ↓ to select a result. Press F3 for the next match, Shift + F3 for the previous one, or Enter to open the file. Press ⌘ + F or Ctrl + F to return to the search box.
 
 <img src="assets/screenshots/en/projects.png" width="650" alt="The Battery Materials project indexes four folders across the computer, an external drive, and a network drive.">
 
@@ -49,10 +36,10 @@ With **Regex** on, RabSou treats the entire query as one regular expression and 
 
 ## Refine and reuse results
 
-- Click the empty search box or press ↓ to rerun a saved search or one of your last 10 searches. Click the star to save the current criteria. Rerunning a search from another project switches back to that project first.
-- Click **Search within results** and enter another query. Each step has its own regex, file name, and filter settings. Click × on a condition to go back.
-- Open **Columns** to toggle **Breakdown** on the left and **Preview** on the right. Both are visible by default. Use the breakdown to filter exact matches by file type, folder, or year modified.
-- Select **Hide duplicates** at the bottom of the breakdown to keep only the most recently modified file when matching passages are very similar. To find copies of files across the project or in the current results, click **Duplicate files** at the bottom of the window.
+- Click the empty search box or press ↓ to rerun a saved search or one of your last 10 searches.
+- Click **Search within results** and enter another query. Each step has its own **Regex**, **Names only**, and filter settings.
+- Open **Columns** to toggle **Breakdown** on the left and **Preview** on the right. Both are visible by default.
+- Select **Hide duplicates** at the bottom of the breakdown to keep only the most recently modified file when matching passages are very similar.
 - Enable **Fuzzy** to include English words with similar spellings and file names that match full pinyin or pinyin initials. These results follow exact matches. To use synonyms, edit, import, or export your list in **Settings → Search**, then select **Synonyms** next to the search box. Regex mode disables both options.
 - Click **Export** to save the results in their current order as CSV or XLSX.
 - If a file is missing, open the diagnostic tool at the end of the list or on the empty results screen. Select or drop in the file to check exclusions, text extraction, filters, and matching step by step.
@@ -79,7 +66,7 @@ A temporary search keeps up to 20,000 of the most recently modified files and up
 | Images and scans | Text recognized in PNG, JPEG, TIFF, BMP, WebP, the primary image in HEIC, HEIF, and HIF files, and scanned PDFs. Check matches against the original image or page. |
 | Legacy Office, WPS, and OFD | Best-effort text extraction from DOC, XLS, PPT, WPS, ET, DPS, WPT, ETT, DPT, and OFD files |
 
-### File handling and OCR
+### File handling and local OCR
 
 **Custom file types.** Open **Settings → Formats** to see unrecognized extensions in the current project, sorted by file count. For example, treat `.nfo` as text or ignore `.log`. Rules apply to all projects. Saving them triggers a rescan and leaves the original files intact.
 
@@ -89,17 +76,19 @@ A temporary search keeps up to 20,000 of the most recently modified files and up
 
 **Images embedded in Office files.** This option is off by default. In **Manage projects**, open a folder and select **Search text in embedded images** to include text from images in Word, Excel, and PowerPoint files. More images usually mean a longer first indexing pass. If you turn the option off, the next index update removes the image text and keeps the document text.
 
-In **Settings → API settings → Images & PDFs**, choose a local OCR model, **Baidu General OCR**, **Tencent General OCR**, **DeepSeek OCR**, **OCR.Space**, **Custom HTTP**, or **Vision model** separately for **Image files** and **Office images**. Choose **Use image file settings** to share the configuration. **Use image OCR for scanned pages** also uses the image file settings.
-
-- [Tencent General OCR](https://cloud.tencent.com/document/product/866/34937) uses the high-accuracy service. Enter your Tencent Cloud `SecretId` and `SecretKey`.
-- [DeepSeek OCR](https://api-docs.deepseek.com/api/ocr/) requires an API key. You can save separate keys for image files, Office images, and entire PDFs. DeepSeek accepts [up to 100 MiB and 1,000 pages per PDF](https://api-docs.deepseek.com/guides/ocr/).
-- [OCR.Space](https://ocr.space/ocrapi) uses an API key and Engine 2 for automatic language detection. Leave **PRO endpoint** blank for the free plan. Images are resized to fit the 1 MB limit. Entire PDFs are limited to 1 MB and 3 pages. For larger files, choose **Use image OCR for scanned pages**. PRO users can enter the HTTPS endpoint supplied by OCR.Space.
-
 **Local OCR** works with image files, scans, and embedded Office images. On first use, RabSou automatically downloads missing model files from GitHub. In **API settings → Images & PDFs**, local models appear first. Uninstalled models are disabled. If both image types use local OCR, they share one model. Once the model is ready, OCR works offline. Choose **Don’t ask again** to hide the initial OCR prompt for all projects on this device. You can still start OCR from **Not indexed** or **Partial** in the status bar.
 
 For example, after OCR finishes, search for `"Sample ID"`, select the image of the handover form, and click **Image** to see the field on the original form.
 
 ![The sample ID search finds an image, a Word document, an Excel workbook, and a PDF. The preview outlines the matching field on the original form.](assets/screenshots/en/image-ocr.png)
+
+### OCR API settings
+
+In **Settings → API settings → Images & PDFs**, choose an OCR service or model separately for **Image files** (such as PNG and JPEG) and **Office images**. Options include a local OCR model, **Baidu General OCR**, **Tencent General OCR**, **DeepSeek OCR**, **OCR.Space**, **Custom HTTP**, and **Vision model**.
+
+- [Tencent General OCR](https://cloud.tencent.com/document/product/866/34937) uses the high-accuracy service. Enter your Tencent Cloud `SecretId` and `SecretKey`.
+- [DeepSeek OCR](https://api-docs.deepseek.com/api/ocr/) requires an API key. You can save separate keys for image files, Office images, and entire PDFs. DeepSeek accepts [up to 100 MiB and 1,000 pages per PDF](https://api-docs.deepseek.com/guides/ocr/).
+- [OCR.Space](https://ocr.space/ocrapi) uses an API key and Engine 2 for automatic language detection. Leave **PRO endpoint** blank for the free plan. RabSou automatically scales down images over 1 MB, preserving their aspect ratio. Entire PDFs are limited to 1 MB and 3 pages. If a PDF exceeds either limit, choose **Use image OCR for scanned pages**. PRO users can enter the HTTPS endpoint supplied by OCR.Space.
 
 ## Smart search and Ask AI
 
@@ -123,14 +112,10 @@ To compare two groups of samples, clear the filters, enter “How did the two gr
 
 ### Follow up, verify and save
 
-- **Follow-up questions**. Each conversation supports up to 10 turns. Follow-ups after a summary or comparison stay within the selection. RabSou uses the last two exchanges, previously verified quotes and passages retrieved for the current turn. Closing the dialog, switching projects or changing the index generation ends the conversation.
-- **Verify citations**. RabSou checks references, numbers and dates locally. **Verify citations after answering** is on by default. It sends the answer and cited passages to the chat service again, which may incur additional charges. Click a reference to see the original with verified quotes highlighted. If a section has no usable summary points, RabSou flags it and appends local excerpts.
-- **Copy answers**. Copy each answer as Markdown or plain text with its citations and verification labels. You can regenerate the last answer.
-- **Evidence**. Save selections from the preview, cited passages and comparison items. Open **Evidence** in the status bar to reorder excerpts, add notes, read the surrounding text or delete entries. Clearing the list requires confirmation and affects only the current project. Markdown and DOCX exports omit relative paths by default. RabSou keeps excerpts it can no longer locate and flags them when the source changes.
-
-### Local models
-
-Use **Settings → Local models** to download models, import copies or select existing files. Under **API settings → Embedding model**, choose BGE for Chinese or multilingual E5, then enable embeddings for your folders. OCR and embeddings can run locally. Generating answers still requires a configured chat service.
+- **Follow-up questions.** Each conversation supports up to 10 turns. After a summary or comparison, RabSou searches only the selected material. For each follow-up, it uses the last two exchanges, previously verified quotes, and passages retrieved for the current question.
+- **Verify citations.** RabSou checks citation numbers, figures, and dates locally, sentence by sentence. **Verify citations after answering** is on by default. It sends the answer and cited passages to the chat service again, which may incur additional charges. Click a citation number to see the original text with verified quotes highlighted.
+- **Copy answers.** Copy any answer as Markdown or plain text with its citations and verification labels.
+- **Evidence.** Select text in the preview or add excerpts from citations or comparison results. Open **Evidence** in the status bar to view excerpts by file, reorder them, add notes, read the surrounding text, or delete entries.
 
 ## Let an agent search and cite your files
 
@@ -171,12 +156,19 @@ In **Settings → MCP settings**, authorize the projects, select **Enable local 
 
 ## Everyday use
 
-- **Appearance.** Choose System, Light, or Dark in **Settings**. Preview Jade (the default), Rose, Apricot, Honey, Sprout, Lagoon, Sky, or Lilac. Saving updates the running app’s icon and the color menu bar or tray icon. Monochrome icons keep their original appearance.
-- **Startup.** In **Settings**, turn on **Launch at login** and save. If macOS requests approval, allow RabSou in **System Settings → General → Login Items & Extensions**. After moving the Windows folder, turn off launch at login, save, then enable it from the new location. **Start silently** is independent. It hides the window while indexing continues. Click the menu bar or tray icon, open RabSou again, or use your global shortcut to show the window.
+- **Appearance.** Choose System, Light, or Dark in **Settings**. The default theme color is Jade. You can also choose Rose, Apricot, Honey, Sprout, Lagoon, Sky, or Lilac.
+- **Startup.** In **Settings**, turn on **Launch at login** and save to start RabSou automatically when you sign in. You can enable **Start silently** separately to keep the main window hidden at startup while indexing continues in the background.
 - **Keep the index up to date.** RabSou updates the index as files change. Enable **Keep running when the window closes** to bring RabSou back with a custom global shortcut, from the menu bar, or from the system tray.
 - **Search offline.** When an external or network drive disconnects, you can still search its last indexed text.
 - **Troubleshoot missing files.** Click **Not indexed** in the status bar to see why files were skipped. Retry one file or click **Retry all** to retry every file that’s online. To rebuild the entire project index, choose **Clear cache and rebuild index** from the project menu.
 - **Move to another computer.** In **Settings**, export a password-encrypted `.rabsou` backup. You can include API keys, project and folder paths, saved searches, and synonyms. Backups exclude search history, original files, indexes, and model files. Keep the password safe. It can’t be recovered.
+
+## System requirements and runtimes
+
+| System | Version and processor | Runtimes |
+| --- | --- | --- |
+| macOS | macOS 15.0 Sequoia or later, Apple silicon (arm64) only | The interface uses the built-in WebKit framework. No additional runtime is required. |
+| Windows | Windows 11, x64 (Intel or AMD) | The interface requires the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/#download-section), usually preinstalled on Windows 11. Local OCR and embeddings also require the [Microsoft Visual C++ v14 Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). |
 
 ## Open-source acknowledgments
 
