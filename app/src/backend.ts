@@ -114,7 +114,7 @@ export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, limit?: string | null, partial: boolean, offline: boolean
 }
 export type Counts = [number, number, number][]
-type Update = { event: 'current', data: [number, string][] } | { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
+type Update = { event: 'upgrade', data: [number, number] } | { event: 'spaceneeded', data: number } | { event: 'current', data: [number, string][] } | { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]

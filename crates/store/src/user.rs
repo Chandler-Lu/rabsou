@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 主进程专用的个人检索库。索引重建与命令行都不打开它。
 pub mod evidence;
+mod upgrade;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,7 @@ use std::{
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
+pub use upgrade::prepare_release;
 
 #[derive(Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -92,18 +94,13 @@ fn record(row: &rusqlite::Row<'_>) -> rusqlite::Result<Record> {
 impl User {
     pub fn open(dir: &Path) -> Result<Self> {
         std::fs::create_dir_all(dir)?;
+        prepare_release(dir)?;
         let path = dir.join("user.db");
         let writable = || -> Result<Self> {
             let db = Connection::open(&path)?;
             let version: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-            ensure!(version <= 2, "检索库版本较新");
             db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA secure_delete=ON;")?;
-            if version == 0 {
-                db.execute_batch(include_str!("user.sql"))?;
-            }
-            if version < 2 {
-                db.execute_batch(include_str!("user_v2.sql"))?;
-            }
+            super::migration::upgrade_user(&db, version)?;
             Ok(Self(db))
         };
         writable().or_else(|_| {

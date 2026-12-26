@@ -187,6 +187,8 @@ export const searchText = {
 }
 
 export const folderText = {
+  upgrading: 'Upgrading the index without rereading your files',
+  upgradeSpace: (size: string) => `Free another ${size} to upgrade. You can keep using the existing index.`,
   create: 'New project', projectName: 'Project name', nameExample: 'e.g. Annual reports', nameTaken: 'A project with this name already exists. Choose another name.',
   manage: 'Switch or manage projects', manageProjects: 'Manage projects', switchFailed: 'Couldn’t switch projects. Try again.',
   projects: 'Projects', editProject: 'Edit project', deleteProject: 'Delete project', confirmDelete: 'Delete project',

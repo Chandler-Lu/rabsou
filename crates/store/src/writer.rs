@@ -4,7 +4,7 @@ use super::Input;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{fs, path::Path};
-use text::{MAX_TEXT_BYTES, NORM_VERSION};
+use text::MAX_TEXT_BYTES;
 
 fn prepare_dir(dir: &Path) -> Result<()> {
     let mut builder = fs::DirBuilder::new();
@@ -61,35 +61,7 @@ impl Writer {
         lock.try_lock()
             .map_err(|_| anyhow::anyhow!("已有索引进程在写入"))?;
         let mut db = connect(&dir.join("main.db"), false)?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let empty: bool = tx.query_row(
-            "SELECT NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table')",
-            [],
-            |r| r.get(0),
-        )?;
-        let schema = if empty {
-            1
-        } else {
-            let schema = super::schema_version(&tx)?;
-            let norm: String =
-                tx.query_row("SELECT value FROM meta WHERE key='norm_version'", [], |r| {
-                    r.get(0)
-                })?;
-            ensure!(norm == NORM_VERSION.to_string(), "原文库规范版本不一致");
-            schema
-        };
-        // 新库与升级使用同一组建表和迁移语句。
-        tx.execute_batch(include_str!("schema.sql"))?;
-        if empty {
-            tx.execute(
-                "INSERT INTO meta VALUES ('schema_version','1'),('commit_seq','0'),('norm_version',?1)",
-                [NORM_VERSION.to_string()],
-            )?;
-        }
-        if schema == 1 {
-            tx.execute_batch(include_str!("migrate_v2.sql"))?;
-        }
-        tx.commit()?;
+        super::migration::upgrade(&mut db, super::migration::MAIN)?;
         Ok(Self { db, _lock: lock })
     }
 
@@ -240,7 +212,7 @@ mod tests {
         db.execute_batch(include_str!("schema.sql"))?;
         db.execute(
             "INSERT INTO meta VALUES ('schema_version','1'),('commit_seq','19'),('norm_version',?1)",
-            [NORM_VERSION.to_string()],
+            [text::NORM_VERSION.to_string()],
         )?;
         db.execute_batch(
             "INSERT INTO volumes VALUES (1,'test','internal','测试',NULL,1);

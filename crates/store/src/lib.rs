@@ -3,6 +3,7 @@
 pub mod archives;
 pub mod catalog;
 pub mod egress;
+mod migration;
 pub mod ocr;
 pub mod projects;
 pub mod user;
@@ -103,6 +104,13 @@ impl Reader {
     }
 
     /// 重建只枚举断点之后的编号，跳过已提交正文及其压缩帧。
+    pub fn text_count(&self) -> Result<usize> {
+        let count: i64 = self
+            .0
+            .query_row("SELECT count(*) FROM texts", [], |r| r.get(0))?;
+        Ok(usize::try_from(count)?)
+    }
+
     pub fn text_ids_after(&self, after: i64) -> Result<Vec<i64>> {
         let mut stmt = self
             .0

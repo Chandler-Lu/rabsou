@@ -142,6 +142,8 @@ enum Update {
     Warning(&'static str),
     Current(Vec<(i64, String)>),
     Progress(Vec<(i64, usize, usize)>),
+    Upgrade(usize, usize),
+    SpaceNeeded(u64),
     Paused(bool),
     Failed(&'static str),
 }
@@ -264,6 +266,22 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                         if control(&state, indexer::Control::Recognized(result.ok())).is_err() {
                             break;
                         }
+                    }
+                    indexer::MonitorEvent::Upgrade(done, total) => {
+                        if total == 0 {
+                            let _ = publish(&app, &data, None);
+                        }
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::Upgrade(done, total));
+                        }
+                    }
+                    indexer::MonitorEvent::SpaceNeeded(bytes) => {
+                        state.controller.lock().unwrap().take();
+                        state.listening.store(false, Ordering::Release);
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::SpaceNeeded(bytes));
+                        }
+                        return;
                     }
                     indexer::MonitorEvent::Snapshot(report, scan) => {
                         *state.unknown.lock().unwrap() = report.unknown;

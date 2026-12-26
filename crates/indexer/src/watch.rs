@@ -35,6 +35,8 @@ pub enum MonitorEvent {
     Current(Vec<(i64, String)>),
     // 根目录编号、已处理文件数、待处理总数。
     Progress(Vec<(i64, usize, usize)>),
+    Upgrade(usize, usize),
+    SpaceNeeded(u64),
     Snapshot(Report, ScanStatus),
     Paused(bool),
 }
@@ -257,7 +259,34 @@ pub(crate) enum Mode {
 
 pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     let watch = !matches!(mode, Mode::Once);
-    let mut writer = if data.join("main.db").try_exists()? {
+    let projects = matches!(mode, Mode::Projects(_));
+    let mut writer = if projects && data.join("main.db").try_exists()? {
+        let mut writer = store::Writer::open(data)?;
+        writer.reset_interrupted()?;
+        let mut upgrading = false;
+        let result = search::synchronize_progress(data, |done, total| {
+            upgrading = true;
+            ipc::send(
+                &mut io::stdout().lock(),
+                &MonitorEvent::Upgrade(done, total),
+            )?;
+            Ok(())
+        });
+        if let Err(err) = &result
+            && let Some(needed) = err.downcast_ref::<search::SpaceNeeded>()
+        {
+            ipc::send(
+                &mut io::stdout().lock(),
+                &MonitorEvent::SpaceNeeded(needed.0),
+            )?;
+            return Ok(());
+        }
+        result?;
+        if upgrading {
+            ipc::send(&mut io::stdout().lock(), &MonitorEvent::Upgrade(0, 0))?;
+        }
+        writer
+    } else if data.join("main.db").try_exists()? {
         super::restore(data)?.0
     } else {
         store::Writer::create(data)?
@@ -267,7 +296,6 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     let (tx, rx) = mpsc::sync_channel(1);
     let (command_tx, commands) = mpsc::channel();
     let gate = Arc::new(Gate::default());
-    let projects = matches!(mode, Mode::Projects(_));
     if let Mode::Projects(plan) = mode {
         scanner.defer_new = true;
         scanner.plan = plan;

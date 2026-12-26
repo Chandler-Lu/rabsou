@@ -118,6 +118,7 @@ async function context(event: MouseEvent, id: number) {
 }
 const privacy = ref<InstanceType<typeof PrivacyDialog>>()
 const counts = ref<Counts>([])
+const upgrading = ref<[number, number]>()
 const paused = ref(false)
 const indexing = computed(() => {
   let done = 0
@@ -244,10 +245,19 @@ async function monitor() {
   stopped.value = false
   function fail(message: string) {
     stopped.value = true
+    upgrading.value = undefined
     notice.value = message
   }
   try {
     await backend.monitor(message => {
+      if (message.event === 'upgrade') {
+        upgrading.value = message.data[1] ? message.data : undefined
+        return
+      }
+      if (message.event === 'spaceneeded') {
+        upgrading.value = undefined
+        return fail(f.upgradeSpace(sizeLabel(message.data)))
+      }
       if (message.event === 'vectors') {
         vectorProgress.value[message.data.root] = message.data
         return
@@ -428,6 +438,11 @@ onUnmounted(() => {
       @rebuilding="rebuilding = status.projectId" @closed="input?.focus()" />
     <FilterDialog v-if="status && (active || temporary)" ref="filterDialog" :generation="status.generation" :within="within" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
+    <aside v-if="upgrading" role="status">
+      {{ f.upgrading }}
+      <progress :max="upgrading[1]" :value="upgrading[0]" :aria-label="f.upgrading" />
+      {{ upgrading[0] }} / {{ upgrading[1] }}
+    </aside>
     <aside v-if="notice" role="alert">{{ feedback(notice) }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
     <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
     <aside v-if="waiting.length && !indexing.running" class="deep-prompt" role="status">

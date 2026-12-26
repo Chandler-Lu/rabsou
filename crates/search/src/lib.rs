@@ -116,6 +116,15 @@ pub struct Engine {
 
 /// 原文和序号在同一个 SQLite 读事务中取得，避免提交超过实际已处理的位置。
 pub fn synchronize(dir: &Path) -> Result<usize> {
+    synchronize_progress(dir, |_, _| Ok(()))
+}
+
+pub use index::SpaceNeeded;
+
+pub fn synchronize_progress(
+    dir: &Path,
+    mut progress: impl FnMut(usize, usize) -> Result<()>,
+) -> Result<usize> {
     let db = Reader::open(dir)?;
     index::synchronize(dir, db.sequence()?, |since, after| {
         let changes = match since {
@@ -126,10 +135,18 @@ pub fn synchronize(dir: &Path) -> Result<usize> {
                 .map(|id| (id, false))
                 .collect(),
         };
-        Ok(changes.into_iter().map(move |(id, deleted)| {
-            let content = if deleted { None } else { Some(db.body(id)?) };
-            Ok((id, content))
-        }))
+        let total = if since.is_none() { db.text_count()? } else { 0 };
+        let offset = total.saturating_sub(changes.len());
+        Ok(changes
+            .into_iter()
+            .enumerate()
+            .map(move |(i, (id, deleted))| {
+                if total > 0 && (i.is_multiple_of(1000) || i + 1 == total - offset) {
+                    progress(offset + i, total)?;
+                }
+                let content = if deleted { None } else { Some(db.body(id)?) };
+                Ok((id, content))
+            }))
     })
 }
 

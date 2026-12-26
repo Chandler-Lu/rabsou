@@ -184,6 +184,8 @@ export const searchText = {
 }
 
 export const folderText = {
+  upgrading: 'ファイルを再読み込みせずにインデックスを更新しています',
+  upgradeSpace: (size: string) => `更新にはあと ${size} の空き容量が必要です。以前のインデックスを引き続き使用できます。`,
   create: '新規プロジェクト', projectName: 'プロジェクト名', nameExample: '例 年次報告書', nameTaken: 'このプロジェクト名はすでに使われています。別の名前を入力してください。',
   manage: 'プロジェクトの切り替えと管理', manageProjects: 'プロジェクトを管理', switchFailed: 'プロジェクトを切り替えられませんでした。再試行してください。',
   projects: 'プロジェクト', editProject: 'プロジェクトを編集', deleteProject: 'プロジェクトを削除', confirmDelete: '削除する',

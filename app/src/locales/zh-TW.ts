@@ -204,6 +204,8 @@ export const searchText = {
 }
 
 export const folderText = {
+  upgrading: '正在升級索引，不會重新讀取你的檔案',
+  upgradeSpace: (size: string) => `升級索引還需騰出 ${size}，可繼續使用舊索引。`,
   create: '新增專案',
   projectName: '專案名稱',
   nameExample: '如 年度報告',

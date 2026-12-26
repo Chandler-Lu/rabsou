@@ -142,9 +142,22 @@ fn footprint(path: &Path) -> Result<u64> {
     Ok(bytes)
 }
 
+#[derive(Debug)]
+pub struct SpaceNeeded(pub u64);
+
+impl std::fmt::Display for SpaceNeeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "重建索引还需要 {} 字节", self.0)
+    }
+}
+
+impl std::error::Error for SpaceNeeded {}
+
 fn can_merge(size: u64, free: u64) -> Result<bool> {
     let minimum = size.saturating_add(size.div_ceil(2));
-    ensure!(free >= minimum, "重建索引还需要 {} 字节", minimum - free);
+    if free < minimum {
+        return Err(SpaceNeeded(minimum - free).into());
+    }
     Ok(free >= size.saturating_mul(3))
 }
 

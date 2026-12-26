@@ -293,6 +293,7 @@ fn progress_and_retry() {
             | MonitorEvent::VectorError => panic!("未启用向量化"),
             MonitorEvent::Recognize(_) => panic!("未启用外部识别"),
             MonitorEvent::Current(_) => panic!("未请求当前文件"),
+            MonitorEvent::Upgrade(..) | MonitorEvent::SpaceNeeded(_) => panic!("新库无需升级"),
             MonitorEvent::Progress(v) => events.push(v[0]),
             MonitorEvent::Paused(_) => panic!("未请求暂停"),
             MonitorEvent::Snapshot(report, _) => {
