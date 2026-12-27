@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
-import { computed, ref, shallowRef } from 'vue'
+import { computed, nextTick, ref, shallowRef } from 'vue'
 import { backend, sizeLabel, type HealthItem, type HealthReport } from './backend'
 import { folderText as f, healthText as t } from './messages'
 
@@ -27,7 +27,13 @@ async function check() {
     if (stopped) message.value = 'stopped'
     else report.value = result
   } catch { message.value = stopped ? 'stopped' : 'failed' }
-  finally { busy.value = undefined }
+  finally {
+    busy.value = undefined
+    await nextTick()
+    if (dialog.value?.open && document.activeElement === document.body) {
+      dialog.value.querySelector<HTMLElement>('input:enabled, button:enabled')?.focus()
+    }
+  }
 }
 
 function stop() {
@@ -38,6 +44,7 @@ function stop() {
 function show() {
   dialog.value?.showModal()
   void check()
+  void nextTick(() => dialog.value?.querySelector<HTMLElement>('input:enabled, button:enabled')?.focus())
 }
 
 function close() {

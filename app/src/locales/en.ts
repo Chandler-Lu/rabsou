@@ -620,3 +620,21 @@ export const guideText = {
   createFailed: "Could not create the project. Check its name or folder permissions.",
   progress: (done: number, total: number) => `${done} / ${total} indexed. More results will appear.`,
 }
+
+export const keyboardText = {
+  title: "Keyboard shortcuts",
+  regions: "Cycle regions, hold Shift to go back",
+  focus: "Focus search",
+  navigate: "Move by result or page",
+  bounds: "First or last result",
+  more: "More actions",
+  select: "Select text from the current match",
+  move: "Move evidence",
+  pdf: "Original pages are images. Switch to text view to read them.",
+  first: "First results available",
+  located: "in",
+  modified: "modified",
+  hit: "Match {i} of {n}",
+  item: "Item {i} of {n}",
+  back: "Return to the previous search",
+}

@@ -1,8 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { backend, type Evidence } from './backend'
-import { evidenceText as t, answerText, folderText } from './messages'
+import { keyboardText as keys, evidenceText as t, answerText, folderText } from './messages'
 import { feedback } from './locales/feedback'
 import { sourceLabel } from './preview'
 import { evidenceOutput, grouped, timestamp } from './evidence'
@@ -92,7 +92,12 @@ function clearAll() {
     }
   })
 }
-function move(from: Evidence | undefined, to: Evidence) {
+function step(row: Evidence, by: number) {
+  const items = groups.value.flat()
+  const next = items[items.findIndex(item => item.id === row.id) + by]
+  if (next) move(row, next, true)
+}
+function move(from: Evidence | undefined, to: Evidence, keyboard = false) {
   if (!from || from.id === to.id) return
   const groupsCopy = grouped(rows.value)
   const files = groupsCopy.map(group => group[0].fileId)
@@ -108,6 +113,12 @@ function move(from: Evidence | undefined, to: Evidence) {
   void perform(async () => {
     await backend.evidenceUpdate(version, from.id, undefined, groupsCopy.flat().map(r => r.id))
     await reload()
+    const items = groups.value.flat()
+    const index = items.findIndex(item => item.id === from.id)
+    if (index < 0) return
+    notice.value = keys.item.replace('{i}', String(index + 1)).replace('{n}', String(items.length))
+    await nextTick()
+    if (keyboard) dialog.value?.querySelectorAll<HTMLButtonElement>('.handle')[index]?.focus()
   })
 }
 async function jump(row: Evidence) {
@@ -145,7 +156,9 @@ defineExpose({ show })
           <article v-for="(row, index) in group" :key="row.id" class="stack"
             @dragover.prevent @drop.prevent="move(dragging, row)" @dragend="dragging = undefined">
             <div class="line">
-              <span class="handle" draggable="true" :title="t.drag" @dragstart="dragging = row; $event.dataTransfer?.setData('text/plain', String(row.id))">⠿</span>
+              <button class="handle" draggable="true" :title="t.drag + ' · Alt + ↑ ↓'" :aria-label="keys.move + ' · Alt + ↑ ↓'"
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                @keydown.alt.up.prevent="step(row, -1)" @keydown.alt.down.prevent="step(row, 1)" @dragstart="dragging = row; $event.dataTransfer?.setData('text/plain', String(row.id))">⠿</button>
               <small>{{ sourceLabel(row.location) }} · {{ t.created }} {{ timestamp(row.created) }}</small>
               <small v-if="row.stale" class="caution">{{ t.stale }}</small>
             </div>

@@ -21,7 +21,7 @@ import { toolsText } from './messages'
 const formatDialog = ref<InstanceType<typeof FormatDialog>>()
 const synonyms = ref<InstanceType<typeof SynonymDialog>>()
 defineProps<{ projects: Project[], activeId: number | null }>()
-const emit = defineEmits<{ guide: [], warning: [message: string], privacy: [tab: 'chat'], dictionary: [], imported: [], saved: [] }>()
+const emit = defineEmits<{ guide: [], shortcuts: [], warning: [message: string], privacy: [tab: 'chat'], dictionary: [], imported: [], saved: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
@@ -134,7 +134,7 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
     <div class="scroll">
       <div class="stack">
         <label class="line language">{{ t.language }}
-          <select id="language" v-model="draft.language" :disabled="saving">
+          <select id="language" autofocus v-model="draft.language" :disabled="saving">
             <option value="system">{{ t.system }} · {{ languageNames[systemLocale] }}</option>
             <option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option>
           </select>
@@ -176,7 +176,7 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
         <label class="line">{{ t.distance }}
           <input type="number" min="1" max="100" v-model.number="draft.search.nearDefault" />
         </label>
-        <button @click="synonyms?.show()">{{ toolsText.edit }}</button>
+        <button class="open-synonyms" @click="synonyms?.show()">{{ toolsText.edit }}</button>
       </div>
       <div class="stack divider">
         <label for="hotkey">{{ t.shortcut }}</label>
@@ -219,7 +219,7 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
           <button class="link export" @click="backup?.show(true)">{{ t.export }}</button>
         </div>
       </div>
-      <AboutSection v-if="shown" :disabled="draft.disableUpdateChecks" @guide="dialog?.close(); emit('guide')" />
+      <AboutSection v-if="shown" @shortcuts="emit('shortcuts')" :disabled="draft.disableUpdateChecks" @guide="dialog?.close(); emit('guide')" />
     </div>
     <p v-if="success" role="status">{{ success() }}</p>
     <p v-if="message" role="alert">{{ feedback(message) }}</p>

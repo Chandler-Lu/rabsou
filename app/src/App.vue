@@ -23,7 +23,9 @@ import SnippetText from './SnippetText.vue'
 import CatalogDialog from './CatalogDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import EvidenceDialog from './EvidenceDialog.vue'
-import { evidenceText, healthText } from './messages'
+import { useRegions } from './navigation'
+import ShortcutsDialog from './ShortcutsDialog.vue'
+import { evidenceText, healthText, keyboardText as keys } from './messages'
 import AnswerDialog from './AnswerDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
@@ -34,6 +36,7 @@ import TextPreview from './TextPreview.vue'
 import './style.css'
 import './settings.css'
 import './preview.css'
+import './accessibility.css'
 
 const search = useSearch()
 const {
@@ -109,14 +112,31 @@ const settings = ref<InstanceType<typeof SettingsDialog>>()
 const answers = ref<InstanceType<typeof AnswerDialog>>()
 const fileMenu = ref<HTMLButtonElement>()
 const menuFile = ref(0)
-async function context(event: MouseEvent, id: number) {
+const shortcuts = ref<InstanceType<typeof ShortcutsDialog>>()
+const scrollTop = ref(0)
+let returnTo: HTMLElement | undefined
+function closeMenu() {
+  menuFile.value = 0
+  if (returnTo?.isConnected) returnTo.focus()
+  else focusResult()
+}
+function showSummary() {
+  const id = menuFile.value
+  closeMenu()
+  void answers.value?.showFiles([id])
+}
+async function context(event: MouseEvent | undefined, id: number) {
   if (temporary.value || pending.value) return
+  returnTo = document.activeElement as HTMLElement
   menuFile.value = id
   await nextTick()
   const menu = fileMenu.value
   if (!menu) return
-  menu.style.left = Math.max(0, Math.min(event.clientX, innerWidth - menu.offsetWidth - 8)) + 'px'
-  menu.style.top = Math.max(0, Math.min(event.clientY, innerHeight - menu.offsetHeight - 8)) + 'px'
+  const bounds = viewport.value?.querySelector('.current')?.getBoundingClientRect()
+  const x = event?.clientX || (bounds?.left ?? 0) + 30
+  const y = event?.clientY || (bounds?.top ?? 0) + 30
+  menu.style.left = Math.max(0, Math.min(x, innerWidth - menu.offsetWidth - 8)) + 'px'
+  menu.style.top = Math.max(0, Math.min(y, innerHeight - menu.offsetHeight - 8)) + 'px'
   menu.focus()
 }
 const privacy = ref<InstanceType<typeof PrivacyDialog>>()
@@ -259,6 +279,10 @@ async function deep(allow: boolean) {
 const shortcut = ref('⌘ F')
 const date = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }))
 
+function restoreProjectFocus() {
+  if (document.activeElement === document.body) input.value?.focus()
+}
+
 function applyFilters(next: Filters) {
   filters.value = next
   input.value?.focus()
@@ -345,8 +369,70 @@ async function open(index: number) {
   }
 }
 
+// 搜索进度保留在界面上，读屏只接收阶段变化。
+const announcement = ref('')
+let speechTimer: ReturnType<typeof setTimeout> | undefined
+const messages: string[] = []
+function announce(text: string) {
+  messages.push(text)
+  if (speechTimer) return
+  function next() {
+    const message = messages.shift()
+    if (!message) { speechTimer = undefined; return }
+    announcement.value = message
+    speechTimer = setTimeout(next, 350)
+  }
+  next()
+}
+watch(issued, id => {
+  clearTimeout(speechTimer)
+  speechTimer = undefined
+  messages.length = 0
+  announcement.value = ''
+  if (id != null) announce(t.searching)
+}, { flush: 'sync' })
+watch(() => hits.value.length > 0, any => { if (any && issued.value != null) announce(keys.first) }, { flush: 'sync' })
+watch(() => pending.value || approximating.value, running => {
+  if (!running && issued.value != null) announce(t.found(hits.value.length))
+})
+onUnmounted(() => clearTimeout(speechTimer))
+
+function focusResult() {
+  const box = viewport.value
+  if (!box) return
+  reveal()
+  // 虚拟滚动需要下一帧才挂载跳转后的行。
+  const before = document.activeElement
+  function focus(attempt: number) {
+    if (box !== viewport.value || (document.activeElement !== before && document.activeElement !== document.body)) return
+    const row = box?.querySelector<HTMLElement>('.current')
+    if (row) row.focus({ preventScroll: true })
+    else if (attempt < 5) requestAnimationFrame(() => focus(attempt + 1))
+  }
+  void nextTick(() => focus(0))
+}
+const cycle = useRegions(focusResult)
+
 function keyboard(event: KeyboardEvent) {
   if (event.isComposing || composing.value || document.querySelector('dialog[open]')) return
+  if (event.key === 'F6') {
+    event.preventDefault()
+    cycle(event.shiftKey)
+    return
+  }
+  const target = event.target as HTMLElement
+  if (event.key === '?' && !target.closest?.('input, textarea, select, [contenteditable]')) {
+    event.preventDefault()
+    shortcuts.value?.show()
+    return
+  }
+  const hit = hits.value[selected.value]
+  if (hit && !temporary.value && !pending.value && (event.key === 'ContextMenu'
+    || (event.key === 'F10' && event.shiftKey) || (event.metaKey && event.key === '.'))) {
+    event.preventDefault()
+    void context(undefined, hit.fileId)
+    return
+  }
   if (handleShortcut(event)) { event.preventDefault(); return }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
     event.preventDefault()
@@ -361,21 +447,33 @@ function keyboard(event: KeyboardEvent) {
     void nextTick(() => preview.value?.jump(event.shiftKey ? -1 : 1))
     return
   }
-  if (event.target !== input.value && !(event.target as Element)?.closest('.result')) return
+  const inList = !!target.closest?.('.result')
+  if (target !== input.value && !inList) return
   if (event.key === 'Escape') {
     query.value = ''
     input.value?.focus()
   }
   if (event.key === 'Enter' && (!pending.value || hits.value.length > 0)) {
     event.preventDefault()
-    if (!active.value && !temporary.value) projects.value?.show('new')
+    if (picking.value && hit) togglePick(hit.fileId)
+    else if (!active.value && !temporary.value) projects.value?.show('new')
     else void open(selected.value)
   }
-  if (hits.value.length && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
+  if (!hit || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return
+  const page = Math.max(1, Math.floor((viewport.value?.clientHeight ?? 0) / rowHeight))
+  const index = selected.value
+  const next: Record<string, number> = {
+    ArrowDown: index + 1, ArrowUp: index - 1, PageDown: index + page, PageUp: index - page,
+  }
+  if (inList) { next.Home = 0; next.End = hits.value.length - 1 }
+  if (Object.hasOwn(next, event.key)) {
     event.preventDefault()
     if (previewShown.value) remember()
-    selected.value = Math.max(0, Math.min(hits.value.length - 1, selected.value + (event.key === 'ArrowDown' ? 1 : -1)))
-    input.value?.focus()
+    if (picking.value && picked.value.length === 2) {
+      const indexes = picked.value.map(id => hits.value.findIndex(item => item.fileId === id))
+      selected.value = next[event.key] < index ? Math.min(...indexes) : Math.max(...indexes)
+    } else selected.value = Math.max(0, Math.min(hits.value.length - 1, next[event.key]))
+    if (inList) focusResult()
   }
 }
 
@@ -405,6 +503,7 @@ onUnmounted(() => {
     </div>
   </Teleport>
   <main>
+    <span class="sr-only" aria-live="polite" aria-atomic="true">{{ announcement }}</span>
     <div v-if="dragging" class="drop-target">{{ u.drop }}</div>
     <aside v-if="temporary" class="temp-bar">
       <b>{{ u.tempTitle }}</b><span>{{ temporary.status.roots[0].label }}</span>
@@ -477,7 +576,7 @@ onUnmounted(() => {
       </div>
     </header>
     <ProjectDialog v-if="status" ref="projects" :status="status" :blocked="paused || indexing.running"
-      @rebuilding="rebuilding = status.projectId" @closed="input?.focus()" />
+      @rebuilding="rebuilding = status.projectId" @closed="restoreProjectFocus" />
     <FilterDialog v-if="status && (active || temporary)" ref="filterDialog" :generation="status.generation" :within="within" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
     <aside v-if="checkSuggested" role="status">{{ healthText.suggest }}
@@ -503,7 +602,7 @@ onUnmounted(() => {
     </aside>
     <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
     <section v-if="hits.length" class="results" :aria-label="t.results">
-      <div class="summary" role="status">
+      <div class="summary">
         {{ t.found(knownTotal ?? (ranked ? matched : hits.length)) }} <span v-if="pending">{{ progress }}</span>
         <span v-else-if="elapsed != null">{{ t.elapsed(elapsed) }}</span>
         <span v-if="problem" role="alert">{{ feedback(problem) }}</span>
@@ -521,7 +620,7 @@ onUnmounted(() => {
             <option value="mtime">{{ t.mtime }}</option>
             <option value="type">{{ t.type }}</option>
           </select>
-          <button :disabled="pending || approximating || sorting || composing" :aria-label="order.desc ? t.ascend : t.descend"
+          <button :disabled="pending || approximating || sorting || composing" :aria-label="order.desc ? t.desc + ' · ' + t.ascend : t.asc + ' · ' + t.descend"
             @click="changeOrder(order.sort, !order.desc)">
             <svg viewBox="0 0 16 16" aria-hidden="true" :class="{ ascending: !order.desc }">
               <path d="M3 3h10M3 8h7M3 13h4"/>
@@ -536,20 +635,25 @@ onUnmounted(() => {
       <FacetPanel v-if="expanded" :progress="ranked && knownTotal == null ? t.counting + ' ' + tally : undefined" :data="facets" :filters="filters" @apply="applyFilters" />
       <div ref="workspace" class="workspace" :class="{ split: previewShown && issued }"
         :style="{ '--results': share + 'fr', '--preview': (100 - share) + 'fr', '--divider': dividerWidth + 'px' }">
-        <div ref="viewport" class="scroll" :style="{ '--row-height': rowHeight + 'px' }">
+        <div class="result-list">
+        <div ref="viewport" class="scroll" role="listbox" :aria-label="t.results" :aria-multiselectable="picking"
+          @scroll.passive="scrollTop = viewport?.scrollTop ?? 0" :style="{ '--row-height': rowHeight + 'px' }">
           <div aria-hidden="true" :style="{ height: windowRows.before + 'px' }"></div>
-          <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result"
+          <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result" role="option"
+            :aria-posinset="windowRows.start + i + 1" :aria-setsize="pending || approximating ? (knownTotal ?? -1) : hits.length"
+            :aria-selected="picking ? picked.includes(hit.fileId) : selected === windowRows.start + i"
             :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
             :class="{ current: selected === windowRows.start + i, approximate: hit.approx }" :aria-current="selected === windowRows.start + i"
             @contextmenu.prevent="context($event, hit.fileId)"
             :disabled="picking && picked.length === 2 && !picked.includes(hit.fileId)"
-            :aria-pressed="picking ? picked.includes(hit.fileId) : undefined"
+            :data-picking="picking || undefined"
             @click="selected = windowRows.start + i; if (picking) togglePick(hit.fileId); else if (previewShown) remember()" @dblclick="!picking && open(windowRows.start + i)"
             @focus="selected = windowRows.start + i">
+            <span class="sr-only">{{ [hit.name, hit.count ? t.matches(hit.count) : t.nameHit, keys.located + ' ' + (hit.container?.name ?? hit.dir), keys.modified + ' ' + date.format(hit.mtime), hit.approx ? (hit.pinyin ? u.pinyin : u.typo) : '', hit.recognizing ? f.recognizingText : '', hit.offline ? t.offline : ''].filter(Boolean).join(', ') }}</span>
             <span v-if="hit.approx && windowRows.start + i === exactCount" class="partition">{{ u.divider.replace('{n}', String(hits.length - exactCount)) }}</span>
             <span v-if="picking" class="pick-mark" aria-hidden="true">{{ picked.includes(hit.fileId) ? '✓' : '' }}</span>
             <svg v-else class="file-icon" :class="formatFamily(hit.ext)" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
-            <div class="details">
+            <div class="details" aria-hidden="true">
               <div class="filename">
                 <strong :title="hit.name"><SnippetText v-if="!hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /><template v-else>{{ hit.name }}</template></strong>
                 <span v-if="hit.recognizing" class="kind">{{ f.recognizingText }}</span>
@@ -563,14 +667,19 @@ onUnmounted(() => {
                 <span class="compact-meta">{{ sizeLabel(hit.size) }} · {{ date.format(hit.mtime) }}</span>
               </div>
             </div>
-            <div class="details meta"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
-            <div class="details rank" :title="t.scoreHint">
+            <div class="details meta" aria-hidden="true"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
+            <div class="details rank" aria-hidden="true" :title="t.scoreHint">
               <strong v-if="(!pending || (windowRows.start + i < ranked && order.sort === 'score' && order.desc)) && !(hit.approx && approximating)">{{ percent(hit.score, hit.approx ? approxBest : bestScore) }}%</strong>
               <strong v-else>{{ t.verifying }}</strong>
               <span>{{ hit.offline ? t.offline : hit.count ? t.matches(hit.count) : hit.ext.toUpperCase() }}</span>
             </div>
           </button>
           <div aria-hidden="true" :style="{ height: windowRows.after + 'px' }"></div>
+        </div>
+        <button v-if="hits[selected] && !temporary && !pending" class="result-more"
+          :style="{ top: Math.max(4, selected * rowHeight - scrollTop + 9) + 'px' }"
+          :aria-label="keys.more + ' · ' + hits[selected].name" @focus="reveal"
+          @click="context(undefined, hits[selected].fileId)">•••</button>
         </div>
         <button class="why" v-if="!temporary && currentSpec && !windowRows.after" @click="tools?.show('diagnose')">{{ u.why }}</button>
         <template v-if="previewShown && issued && hits[selected]">
@@ -586,7 +695,7 @@ onUnmounted(() => {
       </div>
       </div>
     </section>
-    <section v-else class="empty" role="status">
+    <section v-else class="empty" :role="problem ? 'alert' : undefined">
       <template v-if="status && indexing.running && !status.indexed && !status.failed.length">
         <progress v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="f.indexing" />
         <progress v-else :aria-label="f.indexing" />
@@ -674,13 +783,14 @@ onUnmounted(() => {
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />
   <AnswerDialog v-if="status" ref="answers" :status="status" :query-id="issued" :pending="pending" :matched="hits.length > 0"
     @settings="privacy?.show('chat')" />
-  <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc="menuFile = 0"
-    @click="answers?.showFiles([menuFile]); menuFile = 0">{{ answerText.summarize }}</button>
+  <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc.stop.prevent="closeMenu"
+    @click="showSummary">{{ answerText.summarize }}</button>
   <EvidenceDialog v-if="!temporary && status && active" ref="evidenceDialog" :generation="status.generation" :project-name="active.name" />
   <GuideOverlay v-if="guide.step && !temporary" :guide="guide" :count="hits[selected]?.count"
     :empty="!!status && !status.indexed && !indexing.running && !status.failed.length" :failed="stopped || (!!status && !status.indexed && !!status.failed.length && !indexing.running)"
     :no-results="!!query.trim() && elapsed != null && !pending && !hits.length"
     :indexing="indexing.running" :done="indexing.done" :total="indexing.total"
     @search="tryWord" @jump="preview?.jump(1)" @open="open(selected)" />
-  <SettingsDialog ref="settings" @guide="guide.send('restart')" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
+  <ShortcutsDialog ref="shortcuts" />
+  <SettingsDialog ref="settings" @shortcuts="shortcuts?.show()" @guide="guide.send('restart')" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

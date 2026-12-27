@@ -667,3 +667,21 @@ export const guideText = {
   createFailed: "無法建立專案，請檢查名稱或資料夾權限。",
   progress: (done: number, total: number) => `已完成 ${done} / ${total}，結果還會增加。`,
 }
+
+export const keyboardText = {
+  title: "快速鍵一覽",
+  regions: "切換區域，按住 Shift 反向切換",
+  focus: "移至搜尋框",
+  navigate: "逐筆或翻頁瀏覽結果",
+  bounds: "第一筆或最後一筆結果",
+  more: "更多操作",
+  select: "從目前符合處選取內文",
+  move: "調整證據順序",
+  pdf: "原頁為圖片，可切換到文字檢視",
+  first: "已顯示首批結果",
+  located: "位於",
+  modified: "修改於",
+  hit: "第 {i} 處，共 {n} 處",
+  item: "第 {i} 筆，共 {n} 筆",
+  back: "返回上一層搜尋",
+}

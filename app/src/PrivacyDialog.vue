@@ -181,6 +181,9 @@ async function show(initial: keyof typeof t.tabs = 'ocr') {
     opened.value = true
     await nextTick()
     sheet.value?.showModal()
+    busy.value = false
+    await nextTick()
+    sheet.value?.querySelector<HTMLButtonElement>('.heading button')?.focus()
   } catch { emit('warning', t.error) }
   finally { busy.value = false }
 }

@@ -5,20 +5,20 @@
   --paper: light-dark(#fff, #192226);
   --active: light-dark(#eaf6f2, #1c3d3c);
   --soft: light-dark(#dcefe9, #26524e);
-  --edge: light-dark(#a5bcb6, #546b6c);
+  --edge: light-dark(#72867f, #849e9d);
   --warning: light-dark(#90450e, #ffc488);
   --warning-bg: light-dark(#fff5df, #423323);
-  --accent: light-dark(#11675c, #208274);
+  --accent: light-dark(#11675c, #1d796d);
   --accent-hover: light-dark(#09584e, #167368);
   --contrast: #fff;
   --green: light-dark(#11675c, #7ddbc9);
   --muted: light-dark(#536c6a, #a8bebc);
   --line: light-dark(#dce7e4, #344449);
   --mist: light-dark(#f4f8f7, #202e32);
-  --placeholder: light-dark(#728481, #95aba9);
+  --placeholder: light-dark(#536c6a, #a8bebc);
   --snippet: light-dark(#344f50, #d2dfdd);
   --focus: light-dark(#3464aa, #8eb8fa);
-  --field-edge: light-dark(#c9d4d4, #485e64);
+  --field-edge: light-dark(#72867f, #849e9d);
   --focus-halo: #11675c14;
   --status-dot: light-dark(#2f8974, #7ddbc9);
 }
@@ -43,8 +43,8 @@
   --active: light-dark(color-mix(in srgb, var(--tint) 12%, white), color-mix(in srgb, var(--tint) 22%, var(--paper)));
   --soft: light-dark(color-mix(in srgb, var(--tint) 18%, white), color-mix(in srgb, var(--tint) 32%, var(--paper)));
   --line: color-mix(in srgb, var(--tint) 15%, light-dark(#f2f2f4, #333841));
-  --edge: color-mix(in srgb, var(--tint) 28%, light-dark(#bfc4cd, #565d68));
-  --field-edge: color-mix(in srgb, var(--tint) 20%, light-dark(#e1e3e8, #414750));
+  --edge: color-mix(in srgb, var(--tint) 28%, light-dark(#616671, #9da6b5));
+  --field-edge: color-mix(in srgb, var(--tint) 20%, light-dark(#626974, #a1a6b2));
   --green: light-dark(color-mix(in srgb, var(--accent) 86%, black), color-mix(in srgb, var(--tint) 40%, white));
   --accent-hover: color-mix(in srgb, var(--accent) 86%, black);
   --placeholder: var(--muted);

@@ -617,3 +617,21 @@ export const guideText = {
   createFailed: "作成できません。名前とアクセス権を確認してください。",
   progress: (done: number, total: number) => `${done} / ${total} 件が完了。結果はさらに追加されます。`,
 }
+
+export const keyboardText = {
+  title: "キーボードショートカット",
+  regions: "領域を切り替え、Shift で逆方向に移動",
+  focus: "検索欄に移動",
+  navigate: "項目またはページ単位で移動",
+  bounds: "最初または最後の結果",
+  more: "その他の操作",
+  select: "現在の一致箇所から本文を選択",
+  move: "証拠の順序を変更",
+  pdf: "原本は画像です。テキスト表示に切り替えられます。",
+  first: "最初の結果を表示しました",
+  located: "場所",
+  modified: "更新日",
+  hit: "全 {n} 箇所の {i} 番目",
+  item: "全 {n} 件の {i} 番目",
+  back: "前の検索に戻る",
+}

@@ -44,7 +44,6 @@ async function load(start: number) {
 function show(unindexed: boolean) {
   failed.value = unindexed
   dialog.value?.showModal()
-  dialog.value?.querySelector('h2')?.focus()
   void load(0)
 }
 
@@ -80,7 +79,7 @@ defineExpose({ show })
 <template>
   <dialog ref="dialog" class="catalog" aria-labelledby="catalog-label">
     <div class="heading">
-      <h2 id="catalog-label" tabindex="-1">{{ failed ? t.unindexed : t.list }} · {{ total }}</h2>
+      <h2 id="catalog-label">{{ failed ? t.unindexed : t.list }} · {{ total }}</h2>
       <button v-if="failed && total" class="retry-all" :disabled="busy || paused || waiting != null"
         :title="t.retryHint + ' ' + t.deepHint" @click="retry('all')">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
@@ -96,7 +95,7 @@ defineExpose({ show })
       <article v-for="item in items" :key="item.id">
         <div>
           <strong :title="item.name">{{ item.name }}</strong>
-          <button :title="path(item)" :aria-label="previewText.reveal + ' ' + item.name"
+          <button :title="path(item)" :aria-label="previewText.reveal + ' ' + path(item)"
             :disabled="item.offline" @click="reveal(item)">{{ path(item) }}</button>
           <span v-if="item.offline">{{ t.offlineLabel }} </span>
           <span v-if="item.failure">{{ failureText[item.limit ?? item.failure] ?? t.parseFailed }}</span>

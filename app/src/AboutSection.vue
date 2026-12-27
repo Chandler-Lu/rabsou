@@ -4,9 +4,9 @@ import { computed, nextTick, ref } from 'vue'
 import { version } from '../package.json'
 import companions from './settings-companions.png'
 import { backend, type ReleaseCheck } from './backend'
-import { aboutText as t, displayName, guideText } from './messages'
+import { aboutText as t, displayName, guideText, keyboardText } from './messages'
 
-const emit = defineEmits<{ guide: [] }>()
+const emit = defineEmits<{ guide: [], shortcuts: [] }>()
 const props = defineProps<{ disabled: boolean }>()
 const author = 'https://www.yeslu.cn/'
 const project = 'https://github.com/Chandler-Lu/rabsou'
@@ -55,6 +55,7 @@ async function check() {
           {{ checking ? t.checking : t.check }}
         </button>
       </div>
+      <button type="button" class="link show-shortcuts" @click="emit('shortcuts')">{{ keyboardText.title }}</button>
       <button type="button" class="link restart-guide" @click="emit('guide')">{{ guideText.restart }}</button>
       <div>{{ t.author }} <a :href="author" @click.prevent="openPage(author)">Chandler-Lu</a></div>
       <div>{{ t.project }} <a :href="project" @click.prevent="openPage(project)">{{ t.source }}</a></div>

@@ -4,7 +4,7 @@ import { feedback } from './locales/feedback'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { backend, type Hit, type Preview, type PreviewRequest } from './backend'
 import { selectedRange } from './evidence'
-import { answerText, evidenceText, previewText as t } from './messages'
+import { keyboardText as keys, answerText, evidenceText, previewText as t } from './messages'
 import { fullPath, locationLabel } from './preview'
 import PreviewPage from './PreviewPage.vue'
 import PdfView from './PdfView.vue'
@@ -100,6 +100,8 @@ async function jump(delta: number) {
     picture.value = undefined
     original.value = false
   }
+  const selection = document.getSelection()
+  if (reader.value?.contains(selection?.anchorNode ?? null)) selection?.removeAllRanges()
   const from = current.value
   current.value = (current.value + delta + count) % count
   const here = pages.value.some(page => {
@@ -115,9 +117,41 @@ async function jump(delta: number) {
   if (current.value !== from && !error.value && location.value) emit('moved')
 }
 
+function extend(event: KeyboardEvent) {
+  const box = reader.value
+  if (!box || event.target !== box || !event.shiftKey || !event.key.startsWith('Arrow')) return
+  const selection = document.getSelection()
+  const anchor = box.querySelector('mark.focus') ?? box.querySelector('.reading-text')
+  if (!selection || !anchor) return
+  event.preventDefault()
+  if (!box.contains(selection.anchorNode) || selection.isCollapsed && selection.anchorNode === box) {
+    selection.collapse(anchor.firstChild ?? anchor, 0)
+  }
+  const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight'
+  const backwards = event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+  const original = selection.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined
+  selection.modify('extend', backwards ? 'backward' : 'forward', horizontal ? 'character' : 'line')
+  if (!box.contains(selection.focusNode) && original) {
+    selection.removeAllRanges()
+    selection.addRange(original)
+  }
+}
+
 async function saveExcerpt() {
   const selection = document.getSelection()
-  const range = selection?.rangeCount && reader.value && selectedRange(reader.value, selection.getRangeAt(0), props.hit.fileId)
+  const box = reader.value
+  if (!box) return
+  let range
+  if (selection?.rangeCount && !selection.isCollapsed && box.contains(selection.anchorNode)) {
+    range = selectedRange(box, selection.getRangeAt(0), props.hit.fileId)
+  } else {
+    const paragraph = box.querySelector('mark.focus')?.closest('.reading-text')
+    if (paragraph) {
+      const text = document.createRange()
+      text.selectNodeContents(paragraph)
+      range = selectedRange(box, text, props.hit.fileId)
+    }
+  }
   if (!range) { emit('notice', evidenceText.select); return }
   try {
     await backend.evidenceAdd(props.generation, [range], 'preview')
@@ -151,6 +185,7 @@ defineExpose({ jump })
 
 <template>
   <section data-guide="preview" class="preview" :aria-label="t.title">
+    <div class="sr-only" aria-live="polite" aria-atomic="true">{{ original && previewExt === 'pdf' ? keys.pdf : hit.count ? keys.hit.replace('{i}', String(current + 1)).replace('{n}', String(hit.count)) : '' }}</div>
     <div class="preview-head">
       <strong :title="path || hit.name">{{ hit.name }}</strong>
       <button v-if="canSummarize && !original" class="add-evidence" :title="evidenceText.add" :aria-label="evidenceText.add" @mousedown.prevent @click="saveExcerpt">
@@ -182,7 +217,7 @@ defineExpose({ jump })
         <button :title="t.previous + ' (Shift+F3)'" :aria-label="t.previous" @click="jump(-1)">
           <svg viewBox="0 0 20 20"><path d="m5 12 5-5 5 5"/></svg>
         </button>
-        <span aria-live="polite" :aria-label="t.match">{{ current + 1 }} / {{ hit.count }}</span>
+        <span aria-hidden="true">{{ current + 1 }} / {{ hit.count }}</span>
         <button data-guide="next" :title="t.next + ' (F3)'" :aria-label="t.next" @click="jump(1)">
           <svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg>
         </button>
@@ -192,7 +227,7 @@ defineExpose({ jump })
     <div v-if="error" class="preview-error" role="alert">{{ feedback(error) }} <button @click="read(retry)">{{ t.retry }}</button></div>
     <PdfView v-if="original" :file-id="hit.fileId" :query-id="queryId" :current="current"
       :target="picture ?? location?.page" :embedded="picture != null" :loading="loading" />
-    <div v-show="!original" ref="reader" class="reader" tabindex="0" :aria-busy="loading" @scroll.passive="scroll">
+    <div v-show="!original" ref="reader" class="reader" tabindex="0" role="region" :aria-label="t.title + ' · ' + keys.select" @keydown="extend" :aria-busy="loading" @scroll.passive="scroll">
       <p v-if="!pages.length && !error">{{ loading ? t.loading : t.noText }}</p>
       <button v-if="first?.offset" class="more" :disabled="loading" @click="more('before')">{{ t.before }}</button>
       <PreviewPage v-for="page in pages" :key="page.offset" :page="page" :current="current" :ext="previewExt" :offline="hit.offline" @picture="showPicture" />

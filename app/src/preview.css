@@ -18,7 +18,7 @@
 }
 @container (max-width: 425px) {
   .result { grid-template-columns: minmax(0,1fr) max-content; gap: 7px; padding-inline: 13px 8px; }
-  .result[aria-pressed] { grid-template-columns: 21px minmax(0,1fr) max-content; }
+  .result[data-picking] { grid-template-columns: 21px minmax(0,1fr) max-content; }
   .file-icon { display: none; }
   .details strong { font-size: 14px; }
   .rank span { font-size: 11px; }

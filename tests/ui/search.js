@@ -199,7 +199,7 @@ window.checkColumns = async () => {
   const check = (facets, preview) => {
     if (left.checked !== facets || !!el('.facets') !== facets ||
         right.checked !== preview || !!el('.preview') !== preview) throw Error('分栏状态不一致')
-    const list = el('.workspace > .scroll').getBoundingClientRect()
+    const list = el('.workspace .result-list > .scroll').getBoundingClientRect()
     if (facets && el('.facets').getBoundingClientRect().right > list.left + 1) throw Error('分布栏遮挡列表')
     if (preview && el('.preview').getBoundingClientRect().right > innerWidth + 1) throw Error('预览栏超出窗口')
   }
@@ -374,7 +374,7 @@ function mockPreview(id) {
 
 function checkPreviewWidth() {
   const width = selector => document.querySelector(selector).getBoundingClientRect().width
-  const results = width('.workspace > .scroll')
+  const results = width('.workspace .result-list > .scroll')
   const preview = width('.workspace > .preview')
   const available = width('.workspace') - width('.splitter')
   if (Math.abs(results - available * .6) > 1 || Math.abs(preview - available * .4) > 1 ||
@@ -2132,7 +2132,7 @@ window.checkSettingsEntries = async () => {
     }
     if (main.textContent.includes('复核会把回答')) throw Error('复核说明仍然显示')
     const links = [...main.querySelectorAll('.links button')].map(item => item.textContent.replace('›', '').trim())
-    if (links.join() !== '接口设置,本地模型,格式,MCP设置') throw Error('设置入口顺序错误')
+    if (links.join() !== '接口设置,本地模型,格式,索引体检,MCP设置') throw Error('设置入口顺序错误')
     await click('.open-api')
     if (el('#privacy-heading').textContent !== '接口设置' || !el('#chat-protocol')) throw Error('接口设置未打开对话模型')
     await click('.privacy .actions button')
@@ -2881,8 +2881,8 @@ window.checkCompare = async (save = false) => {
     await pause(300)
     await click('.summary .pick')
     await click('.result[data-index="1"]')
-    const mark = el('.result[aria-pressed=true] .pick-mark').getBoundingClientRect()
-    if (mark.right >= el('.result[aria-pressed=true] .details').getBoundingClientRect().left) throw Error('对比勾选框遮挡文件信息')
+    const mark = el('.result[data-picking][aria-selected=true] .pick-mark').getBoundingClientRect()
+    if (mark.right >= el('.result[data-picking][aria-selected=true] .details').getBoundingClientRect().left) throw Error('对比勾选框遮挡文件信息')
     if (el('.summary .compare')) throw Error('应选两份文件')
     await click('.result[data-index="0"]')
     if (!el('.result[data-index="2"]').disabled || el('.summary .extract, .table-dialog')) throw Error('双文件对比的选择范围错误')

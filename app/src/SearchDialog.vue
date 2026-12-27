@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
-import { ref, shallowRef, watch } from 'vue'
+import { nextTick, ref, shallowRef, watch } from 'vue'
 import { backend, type Diagnosis, type SearchSpec } from './backend'
 import { modelText, diagnosticText as d, formatsText, failureText, filterText, folderText, toolsText as t } from './messages'
 import { feedback } from './locales/feedback'
@@ -23,7 +23,10 @@ function show(next: typeof mode.value) {
   mode.value = next
   issue.value = progress.value = undefined
   saved.value = error.value = body.value = ''
-  dialog.value?.showModal()
+  void nextTick(() => {
+    dialog.value?.showModal()
+    dialog.value?.querySelector<HTMLButtonElement>('button:enabled')?.focus()
+  })
 }
 function close() {
   if (busy.value && mode.value === 'export') void backend.cancelExport().catch(e => { error.value = String(e) })

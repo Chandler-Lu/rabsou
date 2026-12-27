@@ -74,7 +74,7 @@ async function select(id: number) {
       </button>
     </div>
     <button role="menuitem" tabindex="-1" @click="close(); emit('temporary')">{{ toolsText.temp }}</button>
-    <button class="manage" role="menuitem" tabindex="-1" @click="close(); emit('manage')">
+    <button class="manage" role="menuitem" tabindex="-1" @click="close(true); emit('manage')">
       {{ t.manageProjects }}
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
     </button>

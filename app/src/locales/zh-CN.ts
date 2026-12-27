@@ -667,3 +667,21 @@ export const guideText = {
   createFailed: "无法创建项目，请检查名称或文件夹权限。",
   progress: (done: number, total: number) => `已完成 ${done} / ${total}，结果还会增加。`,
 }
+
+export const keyboardText = {
+  title: "快捷键一览",
+  regions: "切换区域，按住 Shift 反向切换",
+  focus: "聚焦搜索框",
+  navigate: "逐条或翻页浏览结果",
+  bounds: "首条或末条结果",
+  more: "更多操作",
+  select: "从当前命中处选择正文",
+  move: "调整证据顺序",
+  pdf: "原页为图片，可切换到文本视图",
+  first: "已显示首批结果",
+  located: "位于",
+  modified: "修改于",
+  hit: "第 {i} 处，共 {n} 处",
+  item: "第 {i} 条，共 {n} 条",
+  back: "返回上一层搜索",
+}
