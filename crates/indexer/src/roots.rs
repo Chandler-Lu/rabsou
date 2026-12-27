@@ -21,7 +21,7 @@ pub(super) fn location(data: &Path, path: &Path) -> Result<store::projects::Loca
     let path = path.canonicalize()?;
     let super::volumes::Volume { uid, mount, kind } = super::volumes::identify(&path)?;
     ensure!(
-        !path.starts_with(data.canonicalize()?),
+        !path.starts_with(data.canonicalize()?) || crate::guide::managed(data, &path),
         "不能索引应用数据目录"
     );
     let relative = relative_path(&mount, &path)?;

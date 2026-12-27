@@ -1,0 +1,7 @@
+# 示例文件的摘要用于核对原始副本，保留生成器的字节序列。
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.md text eol=lf
+*.txt text eol=lf

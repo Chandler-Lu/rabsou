@@ -1,0 +1,54 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F 4 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type0 /BaseFont /STSong-Light /Encoding /UniGB-UCS2-H /DescendantFonts [5 0 R] /ToUnicode 7 0 R >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /CIDFontType0 /BaseFont /STSong-Light /CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 4 >> /DW 1000 >>
+endobj
+6 0 obj
+<< /Length 850 >>
+stream
+BT /F 24 Tf 0.06 0.29 0.26 rg 54 752 Td <683754c1590d683862a5544a> Tj ET
+BT /F 11 Tf 0.06 0.29 0.26 rg 54 715 Td <5154641c793a4f8b8d446599002000b7002075356c60675065998bd59a8c002000b70020865a67846570636e> Tj ET
+BT /F 16 Tf 0.06 0.29 0.26 rg 54 632 Td <9ad86e297ec4753589e36db289c25bdf7ed3679c> Tj ET
+BT /F 13 Tf 0.06 0.29 0.26 rg 54 592 Td <97527af9002000510030003100204e0e002000510030003200204e244efd753589e36db27684591689c28bb05f5557474e3a65e08272900f660e3002> Tj ET
+BT /F 13 Tf 0.06 0.29 0.26 rg 54 563 Td <767d6866002000420030003100207684767b8bb053618bb05f554e3a6d459ec48272ff0c4e0e590d68388bb05f554e0081f43002> Tj ET
+BT /F 16 Tf 0.06 0.29 0.26 rg 54 486 Td <9ad86e298bd59a8c76848bb05f555b8c65746027> Tj ET
+BT /F 13 Tf 0.06 0.29 0.26 rg 54 446 Td <4e094efd683754c1574753ef8ffd6eaf5230767b8bb05361ff0c590d683865e5671f4e3a4e036708534165e53002> Tj ET
+endstream
+endobj
+7 0 obj
+<< /Length 334 >>
+stream
+/CIDInit /ProcSet findresource begin 12 dict begin begincmap
+/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def
+/CMapName /Sample def /CMapType 2 def
+1 begincodespacerange <0000> <FFFF> endcodespacerange
+1 beginbfrange <0000> <FFFF> <0000> endbfrange
+endcmap CMapName currentdict /CMap defineresource pop end end
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000240 00000 n 
+0000000379 00000 n 
+0000000537 00000 n 
+0000001438 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+1823
+%%EOF

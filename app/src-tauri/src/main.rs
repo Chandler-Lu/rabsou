@@ -510,6 +510,19 @@ fn rescan(state: State<'_, Desktop>, root_id: i64) -> Result<(), &'static str> {
 }
 
 #[tauri::command]
+async fn guide_samples(app: tauri::AppHandle, name: String) -> Result<i64, &'static str> {
+    let data = data_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let id = indexer::guide::install(&data, &name)
+            .map_err(|_| "无法创建示例资料，请检查目录权限和磁盘空间")?;
+        publish(&app, &data, None)?;
+        Ok(id)
+    })
+    .await
+    .map_err(|_| "创建示例项目失败")?
+}
+
+#[tauri::command]
 async fn change_project(app: tauri::AppHandle, edit: ProjectEdit) -> Result<(), String> {
     use store::projects::{Change, change};
     let data = data_dir(&app)?;
@@ -528,10 +541,12 @@ async fn change_project(app: tauri::AppHandle, edit: ProjectEdit) -> Result<(), 
             } => indexer::migration::resolve(&data, project, path, replacement.as_deref())
                 .map_err(|_| "无法更新路径，请检查文件夹和访问权限")?,
             ProjectEdit::Detach { project, root } => {
-                change(&data, Change::Detach { project, root }).map_err(|_| "无法移除文件夹")?
+                change(&data, Change::Detach { project, root }).map_err(|_| "无法移除文件夹")?;
+                indexer::guide::release(&data).map_err(|_| "示例文件清理未完成")?;
             }
             ProjectEdit::Delete { id } => {
                 change(&data, Change::Delete(id)).map_err(|_| "无法删除项目")?;
+                let cleaned = indexer::guide::release(&data);
                 if store::user::User::open(&data)
                     .and_then(|mut db| db.remove_project(id))
                     .is_err()
@@ -539,6 +554,7 @@ async fn change_project(app: tauri::AppHandle, edit: ProjectEdit) -> Result<(), 
                     let _ = publish(&app, &data, None);
                     return Err("项目已删除，搜索历史清理失败".to_string());
                 }
+                cleaned.map_err(|_| "项目已删除，示例文件清理未完成")?;
             }
         }
         // 文件夹数量可能不变（只改名或切换项目），此时监听进程不会主动发送更新。
@@ -961,6 +977,7 @@ fn main() -> std::process::ExitCode {
             background::http::http_token_reset,
             background::set_settings,
             choose_folders,
+            guide_samples,
             change_project,
             index_status,
             indexed_types,

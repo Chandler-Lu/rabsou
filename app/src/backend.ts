@@ -4,6 +4,7 @@ import type { Appearance } from './appearance'
 import { folderText, searchText as t, type Language, type Locale } from './messages'
 
 export type Folder = {
+  sample?: boolean
   archives?: boolean
   embedded?: boolean
   images?: number, scans?: number
@@ -385,6 +386,7 @@ export const backend = {
   wake: () => core().invoke<number | null>('wake_ready'),
   ready: () => core().invoke<number>('input_ready'),
   choose: (prompt = folderText.add) => core().invoke<string[]>('choose_folders', { prompt }),
+  guideSamples: (name: string) => core().invoke<number>('guide_samples', { name }),
   changeProject: (edit: ProjectEdit) => core().invoke<void>('change_project', { edit }),
   exclude: (id: number, excludes: string[], archives: boolean, embedded: boolean) => core().invoke<void>('update_root', { id, excludes, archives, embedded }),
   monitor(receive: Channel<Update>['onmessage']) {

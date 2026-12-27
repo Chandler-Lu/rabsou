@@ -13,6 +13,7 @@ mod recognize;
 mod scan;
 pub use scan::{Report, exclusion, temporary_files, temporary_with_formats};
 pub type Pages = Vec<Vec<text::OcrLine>>;
+pub mod guide;
 pub mod health;
 pub mod migration;
 mod roots;

@@ -38,6 +38,7 @@ pub struct Status {
 
 #[derive(Clone, Serialize)]
 pub struct Folder {
+    pub sample: bool,
     pub archives: bool,
     pub embedded: bool,
     pub images: usize,
@@ -174,6 +175,7 @@ impl Session {
                 .to_owned();
             let (images, scans) = deferred.get(&root.id).copied().unwrap_or_default();
             roots.push(Folder {
+                sample: indexer::guide::managed(data, &path),
                 archives: root.archives,
                 embedded: root.embedded,
                 images,
