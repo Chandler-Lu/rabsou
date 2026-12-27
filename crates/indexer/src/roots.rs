@@ -132,6 +132,10 @@ pub(crate) fn online(root: &Root) -> bool {
 }
 
 /// 重新从当前卷和目录解析路径，拒绝目录穿越、符号链接和掉盘后的同名路径。
+pub fn document_unchanged(path: &Path, hash: [u8; 32]) -> bool {
+    crate::scan::fingerprint(path).ok() == Some(hash)
+}
+
 pub fn document_path(data: &Path, job: &store::egress::Document) -> Result<PathBuf> {
     let root = list_roots(data)?
         .into_iter()

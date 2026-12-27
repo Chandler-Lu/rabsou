@@ -63,16 +63,24 @@ pub fn recognize(
     dir: &std::path::Path,
     prompts: &Confirmations,
     job: &store::egress::Document,
+    pixels: Option<ocr::RgbImage>,
 ) -> egress::Result<indexer::Pages> {
     let path = indexer::document_path(dir, job).map_err(|_| "识别文件已变更或离线")?;
     egress::recognition::recognize(dir, prompts, job, &path, |png_limit| {
         // 手动确认期间可能关闭文件夹的内嵌图片搜索。
-        if job.embedded && indexer::document_path(dir, job).ok().as_ref() != Some(&path) {
+        if job.embedded
+            && (indexer::document_path(dir, job).ok().as_ref() != Some(&path)
+                || !indexer::document_unchanged(&path, job.hash))
+        {
             return Err("文档图片识别已停用或文件已变更");
+        }
+        if job.embedded {
+            let (png, width, height) = ocr::rgb_png(pixels.ok_or("缺少文档图片")?, png_limit)?;
+            return Ok(egress::recognition::Picture { png, width, height });
         }
         let image = indexer::PageRenderer::default()
             .render(&indexer::PageRequest {
-                picture: job.page.filter(|_| job.embedded),
+                picture: None,
                 target: None,
                 path: path.clone(),
                 hash: Some(job.hash),

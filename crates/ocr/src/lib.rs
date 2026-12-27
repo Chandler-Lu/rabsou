@@ -49,7 +49,14 @@ fn runtime() -> bool {
     })
 }
 
+pub use image::RgbImage;
 pub struct Recognizer(OAROCR);
+
+pub fn decode_webp(webp: &[u8]) -> models::Result<RgbImage> {
+    image::load_from_memory_with_format(webp, image::ImageFormat::WebP)
+        .map(|image| image.into_rgb8())
+        .map_err(|_| "无法读取识别图像")
+}
 
 impl Recognizer {
     pub fn open(data: &Path, model: Model) -> models::Result<Self> {
@@ -65,9 +72,10 @@ impl Recognizer {
 
     /// 输入只来自解析子进程渲染的有界页面。
     pub fn page(&self, webp: &[u8]) -> models::Result<Vec<OcrLine>> {
-        let image = image::load_from_memory_with_format(webp, image::ImageFormat::WebP)
-            .map_err(|_| "无法读取识别图像")?
-            .into_rgb8();
+        self.rgb(decode_webp(webp)?)
+    }
+
+    pub fn rgb(&self, image: RgbImage) -> models::Result<Vec<OcrLine>> {
         let (width, height) = (image.width() as f32, image.height() as f32);
         let result = self
             .0
@@ -211,10 +219,14 @@ fn merge_preserves_page_order_notes_and_ocr_boxes() {
 
 /// 将渲染后的白底 WebP 转成 PNG，按接口给出的字节上限等比缩放。
 pub fn page_png(webp: &[u8], max_bytes: Option<usize>) -> models::Result<(Vec<u8>, u32, u32)> {
+    rgb_png(decode_webp(webp)?, max_bytes)
+}
+
+pub fn rgb_png(
+    mut image: RgbImage,
+    max_bytes: Option<usize>,
+) -> models::Result<(Vec<u8>, u32, u32)> {
     use image::{ImageFormat, imageops::FilterType};
-    let mut image = image::load_from_memory_with_format(webp, ImageFormat::WebP)
-        .map_err(|_| "无法读取识别图像")?
-        .into_rgb8();
     loop {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image

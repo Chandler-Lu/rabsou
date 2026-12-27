@@ -31,6 +31,7 @@ enum Data<'a> {
 struct Images<'a> {
     list: Vec<Picture>,
     skipped: usize,
+    sources: Option<Vec<PictureBytes>>,
     wanted: Option<u32>,
     found: Option<Arc<[u8]>>,
     anchors: &'a [Option<(u32, u32)>],
@@ -51,14 +52,25 @@ impl Images<'_> {
             return;
         }
         let ordinal = self.list.len() as u32;
-        let pixels = |emu: i64| (emu.max(0) / 9525).min(u32::MAX as i64) as u32;
+        let pixels = |emu: i64| {
+            if emu <= 0 {
+                0
+            } else {
+                (emu / 9525).clamp(1, u32::MAX as i64) as u32
+            }
+        };
         self.list.push(Picture {
             ordinal,
             anchor,
             width: pixels(dimensions.0),
             height: pixels(dimensions.1),
         });
-        if self.wanted == Some(ordinal) {
+        if let Some(sources) = &mut self.sources {
+            sources.push(match source {
+                Data::Lazy(blob) => blob,
+                Data::Legacy(bytes) => bytes.into(),
+            });
+        } else if self.wanted == Some(ordinal) {
             self.found = match source {
                 Data::Lazy(blob) => blob.bytes(),
                 Data::Legacy(data) => Some(data.into()),
@@ -198,6 +210,7 @@ pub(super) fn collect(
     let mut images = Images {
         list: Vec::new(),
         skipped: 0,
+        sources: None,
         wanted: None,
         found: None,
         anchors,
@@ -205,6 +218,47 @@ pub(super) fn collect(
     images.visit(file);
     *list = images.list;
     *skipped = images.skipped;
+}
+
+/// 只保留顺序访问所需的共享句柄，每次至多展开一张图片。
+pub struct Pictures {
+    sources: Vec<PictureBytes>,
+    list: Vec<Picture>,
+}
+
+impl Pictures {
+    pub fn open(file: std::fs::File, ext: &str) -> Result<Self, Failure> {
+        let document = office::open(file, ext)?;
+        let mut images = Images {
+            list: Vec::new(),
+            skipped: 0,
+            sources: Some(Vec::new()),
+            wanted: None,
+            found: None,
+            anchors: &[],
+        };
+        images.visit(&document);
+        Ok(Self {
+            sources: images.sources.unwrap(),
+            list: images.list,
+        })
+    }
+
+    pub fn dimensions(&self, ordinal: u32) -> (u32, u32) {
+        self.list
+            .get(ordinal as usize)
+            .map_or((0, 0), |p| (p.width, p.height))
+    }
+
+    pub fn get(&self, ordinal: u32) -> Result<Arc<[u8]>, Failure> {
+        if ordinal >= 200 {
+            return Err(Failure::Limit);
+        }
+        self.sources
+            .get(ordinal as usize)
+            .and_then(PictureBytes::bytes)
+            .ok_or(Failure::Empty)
+    }
 }
 
 pub fn picture_bytes(file: std::fs::File, ext: &str, ordinal: u32) -> Result<Arc<[u8]>, Failure> {
@@ -215,6 +269,7 @@ pub fn picture_bytes(file: std::fs::File, ext: &str, ordinal: u32) -> Result<Arc
     let mut images = Images {
         list: Vec::new(),
         skipped: 0,
+        sources: None,
         wanted: Some(ordinal),
         found: None,
         anchors: &[],

@@ -291,7 +291,7 @@ fn progress_and_retry() {
             | MonitorEvent::VectorsCleared(_, _)
             | MonitorEvent::VectorProgress(_)
             | MonitorEvent::VectorError => panic!("未启用向量化"),
-            MonitorEvent::Recognize(_) => panic!("未启用外部识别"),
+            MonitorEvent::Recognize(..) => panic!("未启用外部识别"),
             MonitorEvent::Current(_) => panic!("未请求当前文件"),
             MonitorEvent::Repaired(_) => panic!("未请求修复"),
             MonitorEvent::Upgrade(..) | MonitorEvent::SpaceNeeded(_) => panic!("新库无需升级"),
@@ -605,7 +605,7 @@ fn external() {
     let mut control = monitor.take_sender().unwrap();
     loop {
         match monitor.next_event().unwrap() {
-            MonitorEvent::Recognize(_) => panic!("初次扫描不应外发"),
+            MonitorEvent::Recognize(..) => panic!("初次扫描不应外发"),
             MonitorEvent::Snapshot(report, _) => {
                 assert!(!report.needs_model && report.ocr_pages == 0);
                 assert_eq!(open(&data).status.roots[0].images, 1);
@@ -622,7 +622,7 @@ fn external() {
         }
         loop {
             match monitor.next_event().unwrap() {
-                MonitorEvent::Recognize(job) => {
+                MonitorEvent::Recognize(job, _) => {
                     requests += 1;
                     assert_eq!(requests, 1);
                     assert!(indexer::document_path(&data, &job).is_ok());
@@ -654,7 +654,7 @@ fn external() {
         .unwrap();
     loop {
         match monitor.next_event().unwrap() {
-            MonitorEvent::Recognize(_) => control.send(Control::Recognized(None)).unwrap(),
+            MonitorEvent::Recognize(..) => control.send(Control::Recognized(None)).unwrap(),
             MonitorEvent::Snapshot(report, _) => {
                 assert_eq!(report.ocr_reused, 0);
                 assert_eq!(report.indexed, 0);

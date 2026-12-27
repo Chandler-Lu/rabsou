@@ -31,7 +31,10 @@ pub enum MonitorEvent {
     VectorProgress(semantic::build::Progress),
     VectorError,
     VectorsCleared(String, bool),
-    Recognize(store::egress::Document),
+    Recognize(
+        store::egress::Document,
+        #[serde(skip)] Option<ocr::RgbImage>,
+    ),
     Current(Vec<(i64, String)>),
     // 根目录编号、已处理文件数、待处理总数。
     Progress(Vec<(i64, usize, usize)>),
@@ -123,9 +126,26 @@ impl Gate {
 
     // 索引串行等待本次答复，控制线程仍可接收暂停或设置变更。
     pub fn recognize(&self, doc: store::egress::Document) -> Option<Vec<Vec<text::OcrLine>>> {
+        self.recognize_with(doc, None)
+    }
+
+    pub fn recognize_with(
+        &self,
+        doc: store::egress::Document,
+        image: Option<&ocr::RgbImage>,
+    ) -> Option<Vec<Vec<text::OcrLine>>> {
+        if doc.embedded != image.is_some() {
+            return None;
+        }
         let (tx, rx) = mpsc::channel();
         *self.reply.lock().ok()? = Some(tx);
-        ipc::send(&mut io::stdout().lock(), &MonitorEvent::Recognize(doc)).ok()?;
+        {
+            let mut out = io::stdout().lock();
+            ipc::send(&mut out, &MonitorEvent::Recognize(doc, None)).ok()?;
+            if let Some(image) = image {
+                crate::pictures::write_rgb(&mut out, image).ok()?;
+            }
+        }
         rx.recv().ok()?
     }
     pub fn wait(&self) {
@@ -209,7 +229,15 @@ impl Monitor {
     }
 
     pub fn next_event(&mut self) -> io::Result<MonitorEvent> {
-        ipc::receive(self.0.0.stdout.as_mut().unwrap())
+        let input = self.0.0.stdout.as_mut().unwrap();
+        let mut event = ipc::receive(input)?;
+        if let MonitorEvent::Recognize(ref job, ref mut image) = event
+            && job.embedded
+        {
+            *image =
+                Some(crate::pictures::read_rgb(input)?.map_err(|_| io::ErrorKind::InvalidData)?);
+        }
+        Ok(event)
     }
 }
 

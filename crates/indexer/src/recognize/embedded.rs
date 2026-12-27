@@ -27,20 +27,23 @@ impl Local<'_> {
         let mut flags = 0;
         let mut insertions = Vec::new();
         let mut external = job.external;
+        let mut reader = crate::PictureReader::new(
+            PageRequest {
+                path: job.path.to_owned(),
+                hash: Some(job.hash),
+                page: 0,
+                scale: 1.,
+                picture: None,
+                target: self.formats.target(job.path).map(str::to_owned),
+            },
+            doc.pictures.len(),
+        );
         for pic in &doc.pictures {
             job.gate.wait();
             if !writer.embedded_enabled(job.root)? {
                 return Ok(ControlFlow::Break(()));
             }
-            let request = PageRequest {
-                path: job.path.to_owned(),
-                hash: Some(job.hash),
-                page: 0,
-                scale: 1.,
-                picture: Some(pic.ordinal),
-                target: self.formats.target(job.path).map(str::to_owned),
-            };
-            let hash = match self.renderer.inspect(&request) {
+            let hash = match reader.inspect(pic.ordinal) {
                 Ok(Some(hash)) => hash,
                 Ok(None) => {
                     doc.skipped_pictures += 1;
@@ -58,11 +61,22 @@ impl Local<'_> {
             if rows.is_some() {
                 report.ocr_reused += 1;
             } else {
+                let pixels = if external.is_some() || self.ready {
+                    match reader.pixels() {
+                        Ok(image) => Some(image),
+                        Err(_) => {
+                            doc.document.partial = true;
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
                 if let Some(ref mut task) = external {
                     task.page = Some(pic.ordinal);
                     rows = job
                         .gate
-                        .recognize(task.clone())
+                        .recognize_with(task.clone(), pixels.as_ref())
                         .filter(|p| p.len() == 1)
                         .and_then(|mut p| p.pop());
                     if rows.is_none() {
@@ -79,7 +93,10 @@ impl Local<'_> {
                     continue;
                 }
                 if rows.is_none() {
-                    rows = self.recognize(&request).ok();
+                    let recognizer = self.recognizer.get_or_insert_with(|| {
+                        local_models::recognizer(self.data, &self.engine).map_err(|_| Failure::Io)
+                    });
+                    rows = recognizer.as_ref().ok().and_then(|r| r.rgb(pixels?).ok());
                 }
                 let Some(lines) = &rows else {
                     doc.document.partial = true;

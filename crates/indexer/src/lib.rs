@@ -18,7 +18,8 @@ pub mod migration;
 mod roots;
 mod volumes;
 pub use roots::{
-    add_root, document_path, list_roots, remove_root, save_project, update_excludes, update_root,
+    add_root, document_path, document_unchanged, list_roots, remove_root, save_project,
+    update_excludes, update_root,
 };
 pub mod export;
 pub mod facets;
@@ -30,6 +31,8 @@ pub use folder::{
     FileFilter, FileRecord, FolderScope, build_folder, files, find_file, search_files, sort_hits,
 };
 pub use table::{FileRow, FileTable};
+mod pictures;
+pub use pictures::PictureReader;
 mod pool;
 mod samples;
 use extract::PdfParser;
@@ -218,6 +221,7 @@ enum ParseRequest {
     WithOptions(PathBuf, Option<String>, bool),
     Render(PageRequest, bool),
     Inspect(PageRequest),
+    Pictures(PageRequest, u32, u32),
     Archive(archive::Job),
     Member(member::Request),
 }
@@ -247,11 +251,6 @@ fn picture(request: &PageRequest) -> Result<std::sync::Arc<[u8]>, Failure> {
         &ext.to_ascii_lowercase(),
         request.picture.ok_or(Failure::Empty)?,
     )
-}
-
-fn inspect(request: &PageRequest) -> Result<Option<[u8; 32]>, Failure> {
-    let data = picture(request)?;
-    Ok(extract::useful_picture(&data)?.then(|| blake3::hash(&data).into()))
 }
 
 fn render(
@@ -305,7 +304,14 @@ fn parser() -> io::Result<()> {
         };
         let (path, target, collect_pictures) = match ipc::receive(&mut input)? {
             ParseRequest::Inspect(request) => {
-                ipc::send(&mut output, &inspect(&request))?;
+                let result = picture(&request).and_then(|bytes| {
+                    Ok(extract::useful_picture(&bytes)?.then(|| *blake3::hash(&bytes).as_bytes()))
+                });
+                ipc::send(&mut output, &result)?;
+                continue;
+            }
+            ParseRequest::Pictures(request, start, end) => {
+                pictures::respond(&request, start, end, &mut input, &mut output)?;
                 continue;
             }
             ParseRequest::Member(job) => {

@@ -257,9 +257,13 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                             ));
                         }
                     }
-                    indexer::MonitorEvent::Recognize(job) => {
-                        let result =
-                            privacy::recognize(&data, &app.state::<egress::Confirmations>(), &job);
+                    indexer::MonitorEvent::Recognize(job, pixels) => {
+                        let result = privacy::recognize(
+                            &data,
+                            &app.state::<egress::Confirmations>(),
+                            &job,
+                            pixels,
+                        );
                         if let Err(message) = &result
                             && *message != "已禁止外发"
                             && let Some(channel) = state.updates.lock().unwrap().as_ref()

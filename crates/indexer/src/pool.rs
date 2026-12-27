@@ -160,6 +160,24 @@ impl Pool {
         request: Option<&I>,
         stop: &AtomicBool,
     ) -> Result<O, Failure> {
+        self.supervise(child, stop, |input, output| {
+            if let Some(request) = request {
+                ipc::send(input, &request)?;
+            }
+            ipc::receive(output)
+        })
+    }
+
+    pub(super) fn supervise<O: Send>(
+        &self,
+        child: &mut Process,
+        stop: &AtomicBool,
+        exchange: impl FnOnce(
+            &mut std::process::ChildStdin,
+            &mut std::process::ChildStdout,
+        ) -> io::Result<Result<O, Failure>>
+        + Send,
+    ) -> Result<O, Failure> {
         let mut input = child.0.stdin.take().unwrap();
         let mut output = child.0.stdout.take().unwrap();
         let start = Instant::now();
@@ -167,9 +185,7 @@ impl Pool {
         let (tx, rx) = mpsc::sync_channel(1);
         let result = thread::scope(|scope| {
             scope.spawn(|| {
-                let reply = request
-                    .map_or(Ok(()), |r| ipc::send(&mut input, &r))
-                    .and_then(|_| ipc::receive(&mut output));
+                let reply = exchange(&mut input, &mut output);
                 let _ = tx.send(reply);
             });
             loop {
@@ -223,7 +239,7 @@ impl PageRenderer {
         self.request(&(request, kind == Kind::Image || request.picture.is_some()))
     }
 
-    pub(super) fn inspect(&mut self, request: &PageRequest) -> Result<Option<[u8; 32]>, Failure> {
+    pub fn inspect(&mut self, request: &PageRequest) -> Result<Option<[u8; 32]>, Failure> {
         self.request(request)
     }
 

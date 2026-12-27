@@ -155,7 +155,7 @@ fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'st
     let mut control = monitor.take_sender().unwrap();
     loop {
         match monitor.next_event().unwrap() {
-            MonitorEvent::Recognize(_) => panic!("首轮扫描不应请求外部识别"),
+            MonitorEvent::Recognize(..) => panic!("首轮扫描不应请求外部识别"),
             MonitorEvent::Snapshot(report, _) => {
                 assert_eq!(report.ocr_pages, 0);
                 assert!(!report.needs_model);
@@ -173,7 +173,7 @@ fn external(data: &std::path::Path, folder: &std::path::Path) -> Result<(), &'st
     let mut jobs = vec![];
     loop {
         match monitor.next_event().unwrap() {
-            MonitorEvent::Recognize(job) => {
+            MonitorEvent::Recognize(job, _) => {
                 let path = indexer::document_path(data, &job).unwrap();
                 if let Some(page) = job.page {
                     assert_eq!(job.engine, "baidu-basic");

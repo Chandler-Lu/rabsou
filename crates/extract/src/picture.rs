@@ -43,6 +43,10 @@ pub fn render_image(file: impl Read + Seek, page: u32) -> Result<RenderedPage, F
     if page != 0 {
         return Err(Failure::Empty);
     }
+    encode(decode(file)?.into_rgba8())
+}
+
+fn decode(file: impl Read + Seek) -> Result<DynamicImage, Failure> {
     let mut input = ImageReader::new(BufReader::new(file))
         .with_guessed_format()
         .map_err(|_| Failure::Io)?;
@@ -61,10 +65,20 @@ pub fn render_image(file: impl Read + Seek, page: u32) -> Result<RenderedPage, F
     }
     input.limits(decode_limits());
     let image = input.decode().map_err(decode_error)?;
-    encode(fit(image, MAX_SIDE).into_rgba8())
+    Ok(fit(image, MAX_SIDE))
 }
 
-pub(super) fn encode(mut rgba: image::RgbaImage) -> Result<RenderedPage, Failure> {
+pub fn picture_rgb(data: &[u8]) -> Result<image::RgbImage, Failure> {
+    let image = decode(std::io::Cursor::new(data))?;
+    if !image.color().has_alpha() {
+        return Ok(image.into_rgb8());
+    }
+    let mut rgba = image.into_rgba8();
+    flatten(&mut rgba);
+    Ok(DynamicImage::ImageRgba8(rgba).into_rgb8())
+}
+
+fn flatten(rgba: &mut image::RgbaImage) {
     for pixel in rgba.pixels_mut() {
         let alpha = pixel[3] as u16;
         if alpha != 255 {
@@ -74,6 +88,10 @@ pub(super) fn encode(mut rgba: image::RgbaImage) -> Result<RenderedPage, Failure
             pixel[3] = 255;
         }
     }
+}
+
+pub(super) fn encode(mut rgba: image::RgbaImage) -> Result<RenderedPage, Failure> {
+    flatten(&mut rgba);
     let mut webp = Vec::new();
     WebPEncoder::new(&mut webp)
         .encode(rgba.as_raw(), rgba.width(), rgba.height(), ColorType::Rgba8)

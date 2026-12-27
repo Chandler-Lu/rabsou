@@ -3,13 +3,13 @@
 pub mod archive;
 mod embedded;
 pub mod heif;
-pub use embedded::{Picture, picture_bytes, useful_picture};
+pub use embedded::{Picture, Pictures, picture_bytes, useful_picture};
 mod layout;
 mod pdf;
 mod picture;
 mod source;
 pub use layout::recognized;
-pub use picture::render_image;
+pub use picture::{picture_rgb, render_image};
 pub use source::Source;
 
 pub use pdf::{GlyphBox, PdfParser, RenderedPage};
