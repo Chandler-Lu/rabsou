@@ -216,6 +216,7 @@ defineExpose({ show })
             <button v-for="root in status.roots" :key="root.id" class="project-entry" :disabled="busy" @click="go('folder', root)">
               <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
               <span><strong>{{ root.label }}</strong><small v-if="root.offline">{{ t.offlineLabel }}</small>
+                <small v-else-if="root.unreadable" :title="t.unreadableHint">{{ t.unreadable(root.unreadable) }}</small>
                 <small v-if="root.kind && root.kind !== 'internal'">{{ t[root.kind] }}</small>
                 <small v-if="root.shared">{{ t.shared }}</small><span>{{ root.path }}</span><span v-if="root.images || root.scans" class="pending-docs">{{ t.deepCount(root.images || 0, root.scans || 0) }}</span></span>
               <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>

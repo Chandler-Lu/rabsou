@@ -28,6 +28,65 @@ fn open(data: &Path) -> Session {
     Session::open(data, 1, 0).unwrap()
 }
 
+#[cfg(target_os = "macos")]
+fn restricted_subfolder() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let root = temp.path().join("disk");
+    let locked = root.join("docs");
+    let sibling = root.join("docs-copy");
+    fs::create_dir_all(locked.join("nested")).unwrap();
+    fs::create_dir_all(&sibling).unwrap();
+    fs::write(locked.join("nested/a.txt"), "保留资料").unwrap();
+    fs::write(sibling.join("b.txt"), "旧资料").unwrap();
+    let id = indexer::add_root(&data, &root).unwrap();
+    assert_eq!(indexer::index(&data).unwrap().indexed, 2);
+
+    // 两个相似目录各删一个文件。受限目录的删除须等恢复读取后再确认。
+    fs::remove_file(locked.join("nested/a.txt")).unwrap();
+    fs::remove_file(sibling.join("b.txt")).unwrap();
+    fs::write(sibling.join("c.txt"), "新资料").unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    assert!(fs::read_dir(&locked).is_err());
+    let health = indexer::health::inspect(&data, &Default::default()).unwrap();
+    assert_eq!(health.changes, [1, 0, 1, 1]);
+    let (files, limited, unreadable) =
+        indexer::temporary_with_formats(&root, &data, &Default::default()).unwrap();
+    assert_eq!((files.len(), limited, unreadable), (1, 0, 1));
+    let (report, scan) = indexer::Monitor::start(&data)
+        .unwrap()
+        .next_snapshot()
+        .unwrap();
+    assert_eq!((report.indexed, report.removed, report.offline), (2, 1, 0));
+    assert_eq!(scan.unreadable.get(&id), Some(&1));
+    let mut session = open(&data);
+    session.apply_scan(&scan);
+    assert_eq!(session.status.offline, 0);
+    assert_eq!(session.status.roots[0].unreadable, 1);
+    let hits = query(&session, 1, &[]);
+    assert_eq!(hits.len(), 2);
+    assert_eq!(
+        hits.iter()
+            .filter(|&&id| session.file(id).is_some())
+            .count(),
+        1
+    );
+    drop(session);
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    let (report, scan) = indexer::Monitor::start(&data)
+        .unwrap()
+        .next_snapshot()
+        .unwrap();
+    assert_eq!((report.indexed, report.removed, report.offline), (1, 1, 0));
+    assert!(scan.unreadable.is_empty());
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o000)).unwrap();
+    let report = indexer::index(&data).unwrap();
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!((report.indexed, report.removed, report.offline), (1, 0, 1));
+    println!("受限子目录=1 根目录在线 可读文件更新=1 旧正文保留=1 恢复后移除=1 根目录离线保护通过");
+}
+
 fn guide_early_search() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("data");
@@ -435,9 +494,11 @@ fn verify() {
     current.apply_scan(&indexer::ScanStatus {
         scanned: vec![original],
         offline: vec![original],
+        unreadable: [(original, 3)].into(),
     });
     assert!(current.status.indexing);
     assert_eq!(current.status.offline, 0);
+    assert!(current.status.roots.iter().all(|r| r.unreadable == 0));
     let new = current.status.project_id.unwrap();
     assert_ne!(old, new);
     assert_eq!(current.status.roots.len(), 2);
@@ -519,6 +580,8 @@ fn main() -> ExitCode {
     format_rules();
     format_counts();
     image_alias();
+    #[cfg(target_os = "macos")]
+    restricted_subfolder();
     guide_early_search();
     first_run();
     smart_expansion();

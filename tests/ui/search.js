@@ -278,6 +278,23 @@ window.checkOrdering = async () => {
 }
 
 // 在刚载入的页面上用模拟目录选择器和项目快照验证界面命令，不调用系统文件管理器。
+window.checkRestrictedFolders = async () => {
+  const el = selector => document.querySelector(selector)
+  const folders = roots.map((root, i) => ({ ...root, unreadable: i }))
+  updateStatus({ ...statusFixture, roots: folders, generation: 2 })
+  await nextFrame()
+  const trigger = el('footer .unreadable-count')
+  if (trigger?.innerText !== '跳过 3 项' || el('aside[role=status]')) throw Error('子目录受限时应保留项目在线状态')
+  trigger.click()
+  await nextFrame()
+  const labels = [...document.querySelectorAll('.project-entry small')].map(node => node.innerText)
+  if (labels.join() !== '跳过 1 项,跳过 2 项' || el('.rebuild').disabled) throw Error('文件夹跳过统计错误')
+  el('.project-actions .primary').click()
+  updateStatus({ ...statusFixture, generation: 3 })
+  await nextFrame()
+  if (el('footer .unreadable-count')) throw Error('恢复访问后仍提示跳过')
+}
+
 window.checkProjects = async () => {
   const core = window.__TAURI__.core
   const invoke = core.invoke

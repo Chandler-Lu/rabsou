@@ -253,6 +253,7 @@ const promptHidden = ref(props.hideDeepPrompt)
 const manualPrompt = ref(false)
 watch([() => status.value?.projectId, () => status.value?.generation, temporary], () => { manualPrompt.value = false })
 const dismissed = ref(new Set<string>())
+const unreadable = computed(() => status.value?.roots.reduce((sum, root) => sum + (root.unreadable ?? 0), 0) ?? 0)
 const pendingFolders = computed(() => temporary.value ? [] : (status.value?.roots ?? []).filter(root => !root.offline && (root.images || root.scans)))
 const waiting = computed(() => promptHidden.value && !manualPrompt.value ? [] :
   pendingFolders.value.filter(root => !dismissed.value.has([root.id, root.images, root.scans].join('/'))))
@@ -517,6 +518,7 @@ onUnmounted(() => {
       <span>{{ parsing?.processed ?? 0 }} / {{ temporary.files }}</span>
       <span v-if="parsing?.failed">{{ f.failedCount(parsing.failed) }}</span>
       <span v-if="parsing?.unrecognized">{{ u.skipped.replace('{n}', String(parsing.unrecognized)) }}</span>
+      <span v-if="unreadable">{{ f.unreadable(unreadable) }}</span>
       <span v-if="temporary.skipped || parsing?.limited">{{ u.limit }}</span>
       <button :disabled="reading" @click="exit()">{{ u.exit }}</button>
       <button :disabled="reading" @click="exit(true)">{{ u.convert }}</button>
@@ -756,6 +758,8 @@ onUnmounted(() => {
       <button :disabled="!status?.indexed" @click="catalog?.show(false)">{{ f.indexed(status?.indexed ?? 0) }}</button>
       <button v-if="active && status?.indexed" @click="duplicates?.show()">{{ duplicatesText.title }}</button>
       <button class="failed-count" :disabled="!status?.failed.length" @click="catalog?.show(true)">{{ f.failedCount(status?.failed.length ?? 0) }}</button>
+      <button v-if="unreadable" class="unreadable-count" :title="f.unreadableHint"
+        @click="projects?.show('list')">{{ f.unreadable(unreadable) }}</button>
       <button v-if="status?.partial && pendingFolders.length && !waiting.length" @click="showPending"
         :title="f.deep">{{ f.partial(status.partial) }}</button>
       <span v-else-if="status?.partial">{{ f.partial(status.partial) }}</span>

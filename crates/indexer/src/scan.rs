@@ -60,6 +60,7 @@ pub(crate) struct Scanner {
     waiting: BTreeMap<Key, (Option<FileMeta>, Instant)>,
     pub roots: Vec<Root>,
     pub offline: BTreeSet<i64>,
+    pub unreadable: BTreeMap<i64, usize>,
     boundaries: BTreeMap<i64, BTreeSet<PathBuf>>,
     started: bool,
     formats: Formats,
@@ -201,7 +202,7 @@ pub(crate) fn changes(
             "已停止体检"
         );
         let mut seen = Vec::new();
-        if inventory(
+        let Ok(gaps) = inventory(
             &root,
             &bounds[&root.id],
             data,
@@ -209,16 +210,15 @@ pub(crate) fn changes(
             Some(stop),
             |_, _| {},
             |_, meta| seen.push(meta),
-        )
-        .is_err()
-        {
+        ) else {
             ensure!(
                 !stop.load(std::sync::atomic::Ordering::Relaxed),
                 "已停止体检"
             );
             counts[3] += 1;
             continue;
-        }
+        };
+        counts[3] += gaps.paths.len() as u64;
         for meta in seen {
             match old.remove(&(root.id, meta.relative)) {
                 None => counts[0] += 1,
@@ -229,9 +229,25 @@ pub(crate) fn changes(
         counts[2] += old
             .range((root.id, String::new())..)
             .take_while(|((id, _), _)| *id == root.id)
+            .filter(|((_, relative), _)| !gaps.covers(relative))
             .count() as u64;
     }
     Ok(counts)
+}
+
+/// 本轮无法核对的相对路径。按路径分量匹配，保护目录本身及其后代。
+#[derive(Default)]
+struct Gaps {
+    paths: BTreeSet<PathBuf>,
+}
+
+impl Gaps {
+    fn covers(&self, relative: &str) -> bool {
+        !self.paths.is_empty()
+            && Path::new(relative)
+                .ancestors()
+                .any(|p| self.paths.contains(p))
+    }
 }
 
 fn inventory(
@@ -242,7 +258,7 @@ fn inventory(
     stop: Option<&std::sync::atomic::AtomicBool>,
     mut unknown: impl FnMut(&Path, String),
     mut visit: impl FnMut(Kind, FileMeta),
-) -> Result<()> {
+) -> Result<Gaps> {
     ensure!(online(root), "目录暂时不可读");
     let base = root.path().unwrap();
     let patterns = root
@@ -251,32 +267,52 @@ fn inventory(
         .flat_map(|pattern| std::iter::once(pattern.as_str()).chain(pattern.strip_suffix("/**")))
         .map(|s| Pattern::new(&s.nfc().collect::<String>()))
         .collect::<Result<Vec<_>, _>>()?;
+    let mut gaps = Gaps::default();
+    // 本机子目录可能受权限保护或在扫描中变化。根目录和外接卷仍按整轮失败处理。
+    let mut skip = |path: &Path, error: anyhow::Error| -> Result<()> {
+        if path == base || root.kind != store::catalog::VolumeKind::Internal {
+            return Err(error);
+        }
+        gaps.paths.insert(path.strip_prefix(&base)?.to_owned());
+        Ok(())
+    };
     let mut stack = vec![base.clone()];
     while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(dir)? {
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) => {
+                skip(&dir, error.into())?;
+                continue;
+            }
+        };
+        for entry in entries {
             ensure!(
                 !stop.is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed)),
                 "已停止体检"
             );
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            if kind.is_symlink() {
-                continue;
-            }
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    // 系统没有返回条目名，整个所在目录都不能据此判定删除。
+                    skip(&dir, error.into())?;
+                    break;
+                }
+            };
             let path = entry.path();
             let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if excluded(name, &relative_path(&base, &path)?, &patterns) || path == data {
+            if path == data || excluded(name, &relative_path(&base, &path)?, &patterns) {
                 continue;
             }
-            #[cfg(target_os = "macos")]
-            {
-                use std::os::macos::fs::MetadataExt;
-                if entry.metadata()?.st_flags() & libc::UF_HIDDEN != 0 {
+            let kind = match entry_type(&entry) {
+                Ok(Some(kind)) => kind,
+                Ok(None) => continue,
+                Err(error) => {
+                    skip(&path, error.into())?;
                     continue;
                 }
-            }
+            };
             if kind.is_dir() {
                 if matches!(
                     path.to_str(),
@@ -295,36 +331,58 @@ fn inventory(
                 {
                     continue;
                 }
-                if cfg!(target_os = "macos") && Kind::for_path(&path) == Some(Kind::Iwork) {
-                    if formats.for_path(&path) == Some(Kind::Iwork) {
-                        visit(Kind::Iwork, metadata(root, &path)?)
-                    }
-                } else {
+                if !cfg!(target_os = "macos") || Kind::for_path(&path) != Some(Kind::Iwork) {
                     stack.push(path);
+                    continue;
                 }
-            } else if kind.is_file() {
-                if let Some(parser) = formats.for_path(&path) {
-                    visit(parser, metadata(root, &path)?);
-                } else if let Some(ext) = formats.unknown(&path) {
-                    unknown(&path, ext);
+            } else if !kind.is_file() {
+                continue;
+            }
+            if let Some(parser) = formats.for_path(&path) {
+                if kind.is_dir() && parser != Kind::Iwork {
+                    continue;
                 }
+                match metadata(root, &path) {
+                    Ok(meta) => visit(parser, meta),
+                    Err(error) => skip(&path, error)?,
+                }
+            } else if kind.is_file()
+                && let Some(ext) = formats.unknown(&path)
+            {
+                unknown(&path, ext);
             }
         }
     }
     ensure!(online(root), "目录已离线");
-    Ok(())
+    Ok(gaps)
+}
+
+fn entry_type(entry: &fs::DirEntry) -> std::io::Result<Option<fs::FileType>> {
+    let kind = entry.file_type()?;
+    if kind.is_symlink() {
+        return Ok(None);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::macos::fs::MetadataExt;
+        if entry.metadata()?.st_flags() & libc::UF_HIDDEN != 0 {
+            return Ok(None);
+        }
+    }
+    Ok(Some(kind))
 }
 
 /// 临时会话只保留最新两万条，编号按解析顺序递增，便于命中后按编号查找。
 pub fn temporary_files(path: &Path, data: &Path) -> Result<(Vec<crate::FileRecord>, usize)> {
-    temporary_with_formats(path, data, &Formats::load(data)?)
+    let (files, skipped, _) = temporary_with_formats(path, data, &Formats::load(data)?)?;
+    Ok((files, skipped))
 }
 
 pub fn temporary_with_formats(
     path: &Path,
     data: &Path,
     formats: &Formats,
-) -> Result<(Vec<crate::FileRecord>, usize)> {
+) -> Result<(Vec<crate::FileRecord>, usize, usize)> {
     let location = crate::roots::location(data, path)?;
     let root = Root {
         archives: false,
@@ -340,7 +398,7 @@ pub fn temporary_with_formats(
     };
     let mut recent = BTreeMap::new();
     let mut skipped = 0;
-    inventory(
+    let gaps = inventory(
         &root,
         &BTreeSet::new(),
         &data.canonicalize()?,
@@ -399,7 +457,7 @@ pub fn temporary_with_formats(
             }
         })
         .collect();
-    Ok((files, skipped))
+    Ok((files, skipped, gaps.paths.len()))
 }
 
 pub(super) fn fingerprint(path: &Path) -> Result<Hash> {
@@ -561,6 +619,7 @@ impl Scanner {
         let mut stats_changed = false;
         self.unknown.retain(|id, _| boundaries.contains_key(id));
         let mut offline = BTreeSet::new();
+        let mut protected = BTreeMap::new();
         let mut archives = Vec::new();
         let mut reclassified = Vec::new();
         let ocr_disabled = db.ocr_disabled()?;
@@ -575,7 +634,7 @@ impl Scanner {
             _ => ocr_disabled.contains(&id),
         };
         let mut old = db.scan_files()?;
-        // 整个目录读完才判定删除。跨轮次复用清单的容量，不保留上次的文件信息。
+        // 仅在本轮已核对的范围内判定删除。跨轮次复用清单的容量。
         let mut files = std::mem::take(&mut self.inventory);
         let mut changes = Vec::new();
         let mut removed = Vec::new();
@@ -619,7 +678,7 @@ impl Scanner {
             }
             files.clear();
             let mut stats = formats::Statistics::new();
-            let Ok(()) = inventory(
+            let Ok(gaps) = inventory(
                 root,
                 &boundaries[&root.id],
                 data,
@@ -633,6 +692,9 @@ impl Scanner {
                 offline.insert(root.id);
                 continue;
             };
+            if !gaps.paths.is_empty() {
+                protected.insert(root.id, gaps);
+            }
             if external {
                 checked.insert(root.id);
             }
@@ -798,7 +860,11 @@ impl Scanner {
                 needs_model |= row.pending_ocr && !local.ready;
                 continue;
             }
-            if offline.contains(&key.0) {
+            if offline.contains(&key.0)
+                || protected
+                    .get(&key.0)
+                    .is_some_and(|gaps| gaps.covers(&key.1))
+            {
                 continue;
             }
             if self.ready(
@@ -812,6 +878,11 @@ impl Scanner {
                 pending.insert(key);
             }
         }
+        // 路径仅用于本轮删除判定，跨轮次和进程只传递每个根目录的数量。
+        let mut unreadable: BTreeMap<_, _> = protected
+            .into_iter()
+            .map(|(id, gaps)| (id, gaps.paths.len()))
+            .collect();
         self.waiting.retain(|key, _| pending.contains(key));
         for id in &offline {
             stats_changed |= self.unknown.remove(id).is_some();
@@ -821,6 +892,7 @@ impl Scanner {
             && !changed_formats
             && !changed_roots
             && self.offline == offline
+            && self.unreadable == unreadable
             && jobs.is_empty()
             && archives.is_empty()
             && changes.is_empty()
@@ -1179,6 +1251,7 @@ impl Scanner {
             }
         }
         report.offline = offline.len();
+        unreadable.retain(|root, _| !offline.contains(root));
         self.unknown.retain(|root, _| !offline.contains(root));
         report.unknown = formats::summarize(&self.unknown);
         let mut applied = self.applied.clone();
@@ -1223,6 +1296,7 @@ impl Scanner {
         self.boundaries = boundaries;
         self.roots = roots;
         self.offline = offline;
+        self.unreadable = unreadable;
         self.started = true;
         Ok(Some(report))
     }

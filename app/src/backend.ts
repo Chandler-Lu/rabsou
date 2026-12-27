@@ -5,6 +5,7 @@ import { folderText, searchText as t, type Language, type Locale } from './messa
 
 export type Folder = {
   sample?: boolean
+  unreadable?: number
   archives?: boolean
   embedded?: boolean
   images?: number, scans?: number

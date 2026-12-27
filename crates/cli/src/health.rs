@@ -54,7 +54,7 @@ pub fn run(
         }
         let [added, changed, missing, offline] = report.changes;
         println!(
-            "新增={added} 修改={changed} 消失={missing} 跳过目录={offline} 整理需要={}字节",
+            "新增={added} 修改={changed} 消失={missing} 跳过项={offline} 整理需要={}字节",
             report.vacuum_space
         );
         if !report.broken.is_empty() {

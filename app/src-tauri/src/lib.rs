@@ -47,6 +47,7 @@ pub struct Folder {
     pub label: String,
     pub path: String,
     pub offline: bool,
+    pub unreadable: usize,
     pub shared: bool,
     pub kind: store::catalog::VolumeKind,
     pub excludes: Vec<String>,
@@ -189,6 +190,7 @@ impl Session {
                     .iter()
                     .any(|p| Some(p.id) != projects.active && p.roots.contains(&root.id)),
                 offline: root.mount.is_none(),
+                unreadable: 0,
                 excludes: root.excludes,
             });
         }
@@ -253,6 +255,7 @@ impl Session {
             .any(|r| !scan.scanned.contains(&r.id));
         for root in &mut self.status.roots {
             root.offline |= scan.offline.contains(&root.id);
+            root.unreadable = scan.unreadable.get(&root.id).copied().unwrap_or_default();
         }
         self.status.offline = self.status.roots.iter().filter(|r| r.offline).count();
     }

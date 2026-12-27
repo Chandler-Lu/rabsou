@@ -36,7 +36,7 @@ impl Temporary {
         finished: impl FnOnce() + Send + 'static,
     ) -> Result<Self, &'static str> {
         let formats = indexer::Formats::load(data).map_err(|_| "无法读取格式设置")?;
-        let (files, skipped) = indexer::temporary_with_formats(path, data, &formats)
+        let (files, skipped, unreadable) = indexer::temporary_with_formats(path, data, &formats)
             .map_err(|_| "无法读取临时文件夹")?;
         let paths: Vec<_> = files
             .iter()
@@ -61,6 +61,7 @@ impl Temporary {
             path: path.to_string_lossy().into_owned(),
             kind: store::catalog::VolumeKind::Internal,
             offline: false,
+            unreadable,
             shared: false,
             excludes: vec![],
         };

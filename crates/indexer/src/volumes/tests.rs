@@ -118,6 +118,42 @@ fn disconnect_remap_and_refresh_preserve_text_and_file_ids() -> Result<()> {
 
 #[test]
 #[cfg(target_os = "macos")]
+fn internal_volume_root_skips_protected_folders_and_reports_recovery() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir()?;
+    let disk = Volume {
+        uid: "internal".into(),
+        mount: temp.path().canonicalize()?.join("disk"),
+        kind: VolumeKind::Internal,
+    };
+    mount(std::slice::from_ref(&disk));
+    let locked = disk.mount.join("protected");
+    let data = disk.mount.join("cache");
+    fs::create_dir_all(&locked)?;
+    fs::write(disk.mount.join("a.txt"), "普通资料")?;
+    let mut writer = Writer::create(&data)?;
+    fs::write(data.join("b.txt"), "缓存目录须排除")?;
+    let root = crate::add_root(&data, &disk.mount)?;
+    writer.transaction(|batch| batch.put(Input::plain("普通资料")))?;
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+    let mut scanner = Scanner::default();
+    let mut run = |scanner: &mut Scanner| {
+        scanner.scan(&data, &mut writer, false, &[], &Gate::default(), |_| Ok(()))
+    };
+    let report = run(&mut scanner)?.unwrap();
+    assert!(scanner.roots[0].relative.is_empty());
+    assert_eq!((report.offline, report.indexed), (0, 1));
+    assert_eq!(scanner.unreadable.get(&root), Some(&1));
+    assert!(run(&mut scanner)?.is_none());
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700))?;
+    assert_eq!(run(&mut scanner)?.unwrap().parsed, 0);
+    assert!(scanner.unreadable.is_empty());
+    SIMULATED.set(None);
+    Ok(())
+}
+
+#[test]
+#[cfg(target_os = "macos")]
 fn system_mount_table_is_readable() {
     assert!(system::mounted().is_ok())
 }

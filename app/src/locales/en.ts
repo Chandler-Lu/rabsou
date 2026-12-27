@@ -233,6 +233,8 @@ export const folderText = {
   rulesHint: 'Enter file names or relative paths. Use * within one level and ** across levels.',
   remove: 'Remove folder', confirm: 'Remove', save: 'Save', unindexed: 'Files not indexed', parseFailed: 'Processing failed', close: 'Close',
   offline: (n: number) => 'Can’t access ' + count(n, 'folder') + '. You can still search the last saved index.',
+  unreadable: (n: number) => 'Skipped ' + count(n, 'item'),
+  unreadableHint: 'Some files or subfolders are unreadable. RabSou keeps their existing index entries and updates them when access returns.',
   indexed: (n: number) => 'Indexed ' + n, failedCount: (n: number) => 'Not indexed ' + n,
   partial: (n: number) => 'Partial ' + n, number: (id: number) => 'ID ' + id,
 }
@@ -588,7 +590,7 @@ export const healthText = {
   added: 'Added',
   modified: 'Modified',
   removed: 'Missing',
-  offline: 'Folders skipped',
+  offline: 'Items skipped',
   space: 'Temporary space needed',
   clean: 'Check complete. No issues found.',
   readonly: 'Read-only check. Reports omit names, paths and file contents.',

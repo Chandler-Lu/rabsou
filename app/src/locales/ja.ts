@@ -230,6 +230,8 @@ export const folderText = {
   rulesHint: 'ファイル名または相対パスを入力してください。* は 1 階層、** は複数の階層に一致します。',
   remove: 'フォルダーを取り除く', confirm: '取り除く', save: '保存', unindexed: 'インデックス未登録のファイル', parseFailed: '解析失敗', close: '閉じる',
   offline: (n: number) => n + ' 件のフォルダーにアクセスできません。前回保存した内容は引き続き検索できます。',
+  unreadable: (n: number) => n + ' 件をスキップ',
+  unreadableHint: '一部のファイルやサブフォルダーを読み取れません。既存のインデックスは保持され、アクセスが回復すると自動で更新されます。',
   indexed: (n: number) => '登録済み ' + n, failedCount: (n: number) => '未登録 ' + n,
   partial: (n: number) => '一部登録 ' + n, number: (id: number) => '番号 ' + id,
 }
@@ -585,7 +587,7 @@ export const healthText = {
   added: '追加',
   modified: '変更',
   removed: '消失',
-  offline: 'スキップしたフォルダー',
+  offline: 'スキップした項目',
   space: '必要な一時領域',
   clean: '確認が完了しました。問題はありません。',
   readonly: '読み取り専用の診断です。ファイル名、パス、本文は出力しません。',

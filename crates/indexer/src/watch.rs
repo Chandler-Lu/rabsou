@@ -186,6 +186,8 @@ impl Gate {
 pub struct ScanStatus {
     pub scanned: Vec<i64>,
     pub offline: Vec<i64>,
+    #[serde(default)]
+    pub unreadable: std::collections::BTreeMap<i64, usize>,
 }
 
 impl Monitor {
@@ -500,6 +502,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
                 let status = ScanStatus {
                     scanned: scanner.roots.iter().map(|r| r.id).collect(),
                     offline: scanner.offline.iter().copied().collect(),
+                    unreadable: scanner.unreadable.clone(),
                 };
                 ipc::send(
                     &mut io::stdout().lock(),
