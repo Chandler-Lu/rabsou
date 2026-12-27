@@ -83,9 +83,19 @@ impl Default for Answers {
     }
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq)]
+struct Guide {
+    step: u8,
+    finished: bool,
+}
+
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Settings {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    guide: Option<Guide>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    last_version: String,
     formats: indexer::Formats,
     pub search: crate::history::Preferences,
     pub answers: Answers,
@@ -111,6 +121,7 @@ pub(super) struct Settings {
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Patch {
+    guide: Option<Guide>,
     formats: Option<indexer::Formats>,
     search: Option<crate::history::Preferences>,
     answers: Option<Answers>,
@@ -200,6 +211,21 @@ fn read(dir: &Path) -> Settings {
 }
 
 impl Settings {
+    pub(super) fn portable(mut self) -> Self {
+        self.guide = None;
+        self.last_version.clear();
+        self
+    }
+
+    fn startup(&mut self, has_projects: bool) {
+        self.last_version = env!("CARGO_PKG_VERSION").to_owned();
+        if self.guide.is_none_or(|s| !(1..=4).contains(&s.step)) {
+            self.guide = Some(Guide {
+                step: 1,
+                finished: has_projects,
+            });
+        }
+    }
     pub(super) fn locale(&self) -> Language {
         match self.language {
             Language::System => self.system_language,
@@ -212,6 +238,7 @@ impl Settings {
             shortcut(&self.shortcut)?;
         }
         Ok(Patch {
+            guide: None,
             formats: Some(self.formats.clone()),
             search: Some(self.search),
             answers: Some(self.answers),
@@ -239,6 +266,8 @@ impl Settings {
 
     fn patched(&self, patch: Patch) -> Self {
         Self {
+            guide: patch.guide.or(self.guide),
+            last_version: self.last_version.clone(),
             formats: patch.formats.unwrap_or_else(|| self.formats.clone()),
             search: patch.search.unwrap_or(self.search),
             answers: patch.answers.unwrap_or(self.answers),
@@ -463,6 +492,15 @@ pub(super) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     let mut state = Background::default();
     if let Ok(dir) = super::data_dir(&handle) {
         state.settings = read(&dir);
+        let old = state.settings.clone();
+        let has_projects = dir.join("main.db").is_file()
+            && store::Reader::open(&dir)
+                .and_then(|db| db.projects())
+                .is_ok_and(|p| !p.items.is_empty());
+        state.settings.startup(has_projects);
+        if old != state.settings && save(&dir, &state.settings).is_err() {
+            state.settings.warning = Some(SAVE);
+        }
         http::restore(&dir, &mut state);
         let _ = store::user::User::open(&dir);
     }
@@ -680,6 +718,9 @@ fn apply_settings(app: AppHandle, mut patch: Patch) -> Result<Settings, &'static
         return Err("未找到 MCP 程序，请重新安装完整的兔搜。");
     }
     let settings = state.settings.patched(patch);
+    if settings.guide.is_some_and(|g| !(1..=4).contains(&g.step)) {
+        return Err("引导步骤无效");
+    }
     if !(1..=100).contains(&settings.search.near_default) {
         return Err("NEAR 距离须为 1 到 100 的整数");
     }
@@ -1046,10 +1087,35 @@ mod tests {
     }
 
     #[test]
+    fn guide_is_local_and_upgrades_remain_quiet() {
+        let mut old = Settings::default();
+        old.startup(true);
+        assert!(old.guide.unwrap().finished);
+        let mut new = Settings::default();
+        new.startup(false);
+        assert!(!new.guide.unwrap().finished);
+        let incoming = new.clone().portable();
+        let json = serde_json::to_value(&incoming).unwrap();
+        assert!(json.get("guide").is_none() && json.get("lastVersion").is_none());
+        let edited = old.patched(incoming.import_patch(true).unwrap());
+        assert_eq!(edited.guide, old.guide);
+        new.guide = Some(Guide {
+            step: 3,
+            finished: false,
+        });
+        let mut resumed: Settings =
+            serde_json::from_value(serde_json::to_value(&new).unwrap()).unwrap();
+        resumed.startup(true);
+        assert_eq!(resumed.guide, new.guide);
+    }
+
+    #[test]
     fn settings_round_trip_and_recover_defaults() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()), Settings::default());
         let settings = Settings {
+            guide: None,
+            last_version: String::new(),
             formats: Default::default(),
             search: Default::default(),
             answers: Answers { verify: false },

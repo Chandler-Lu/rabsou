@@ -41,6 +41,7 @@ pub enum MonitorEvent {
     Upgrade(usize, usize),
     SpaceNeeded(u64),
     Repaired(bool),
+    GuideIndex,
     PicturesReady(bool, usize, usize),
     Recognition(usize, usize, Option<u64>, bool),
     Snapshot(Report, ScanStatus),

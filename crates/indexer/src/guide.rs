@@ -32,6 +32,13 @@ fn identical(path: &Path, bytes: &[u8]) -> bool {
         && fs::read(path).is_ok_and(|data| data == bytes)
 }
 
+pub(crate) fn active(data: &Path) -> bool {
+    fs::read(data.join("settings.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .is_some_and(|settings| settings["guide"]["finished"] == false)
+}
+
 pub fn managed(data: &Path, path: &Path) -> bool {
     path.file_name().is_some_and(|n| n == "samples")
         && data.canonicalize().is_ok_and(|d| d.join("samples") == path)

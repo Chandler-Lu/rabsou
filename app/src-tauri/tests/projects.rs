@@ -28,6 +28,51 @@ fn open(data: &Path) -> Session {
     Session::open(data, 1, 0).unwrap()
 }
 
+fn guide_early_search() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    let root = temp.path().join("samples");
+    fs::create_dir(&root).unwrap();
+    let folder = indexer::add_root(&data, &root).unwrap();
+    let file = store::catalog::FileMeta {
+        root: folder,
+        relative: "资料.txt".into(),
+        size: 0,
+        mtime: 0,
+        ctime: 0,
+    };
+    fs::write(root.join(&file.relative), "初次使用").unwrap();
+    let mut writer = store::Writer::open(&data).unwrap();
+    writer.transaction(|batch| batch.stage_name(&file)).unwrap();
+    drop(writer);
+    let session = open(&data);
+    let named = query(&session, 1, &[]);
+    assert_eq!(named.len(), 1);
+    drop(session);
+    fs::write(
+        data.join("settings.json"),
+        r#"{"guide":{"step":2,"finished":false}}"#,
+    )
+    .unwrap();
+    for i in 0..25 {
+        fs::write(root.join(format!("note{i}.txt")), format!("资料第{i}份")).unwrap();
+    }
+    let mut monitor = indexer::Monitor::start(&data).unwrap();
+    let mut snapshots = 0;
+    loop {
+        match monitor.next_event().unwrap() {
+            indexer::MonitorEvent::GuideIndex => snapshots += 1,
+            indexer::MonitorEvent::Snapshot(..) => break,
+            _ => {}
+        }
+    }
+    assert!(snapshots >= 2);
+    let matches = query(&open(&data), 1, &[]);
+    assert_eq!(matches.len(), 26);
+    assert!(matches.contains(&named[0]));
+    println!("引导首轮文件名命中=1 中间快照={snapshots} 最终命中=26");
+}
+
 fn first_run() {
     let temp = tempfile::tempdir().unwrap();
     let data = temp.path().join("empty");
@@ -293,7 +338,9 @@ fn progress_and_retry() {
             | MonitorEvent::VectorError => panic!("未启用向量化"),
             MonitorEvent::Recognize(..) => panic!("未启用外部识别"),
             MonitorEvent::Current(_) => panic!("未请求当前文件"),
-            MonitorEvent::Recognition(..) | MonitorEvent::PicturesReady(..) => {
+            MonitorEvent::GuideIndex
+            | MonitorEvent::Recognition(..)
+            | MonitorEvent::PicturesReady(..) => {
                 panic!("未启用图片识别")
             }
             MonitorEvent::Repaired(_) => panic!("未请求修复"),
@@ -472,6 +519,7 @@ fn main() -> ExitCode {
     format_rules();
     format_counts();
     image_alias();
+    guide_early_search();
     first_run();
     smart_expansion();
     maintenance();

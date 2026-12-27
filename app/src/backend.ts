@@ -37,7 +37,10 @@ export type HistoryRecord = {
   id: number, spec: SearchSpec, projectId: number, name: string | null,
   lastUsed: number, useCount: number, lastTotal: number | null
 }
+export type GuideState = { step: 1 | 2 | 3 | 4, finished: boolean }
 export type Settings = Appearance & {
+  guide?: GuideState
+  lastVersion?: string
   answers: { verify: boolean }
   search: typeof searchPreferences
   language: Language

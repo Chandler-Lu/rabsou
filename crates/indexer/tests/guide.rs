@@ -43,7 +43,19 @@ fn main() -> ExitCode {
     }
     assert_eq!(names.len(), 6);
     assert!(bytes <= 1_000_000);
+    fs::write(
+        data.join("settings.json"),
+        r#"{"guide":{"step":2,"finished":false}}"#,
+    )
+    .unwrap();
     let mut monitor = indexer::Monitor::start(data).unwrap();
+    loop {
+        match monitor.next_event().unwrap() {
+            indexer::MonitorEvent::GuideIndex => break,
+            indexer::MonitorEvent::Snapshot(..) => panic!("缺少文件名快照"),
+            _ => {}
+        }
+    }
     let (report, _) = monitor.next_snapshot().unwrap();
     assert_eq!(report.ocr_pages, 0);
     assert_eq!(report.indexed, if pdfium { 6 } else { 5 });

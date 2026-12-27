@@ -260,7 +260,7 @@ pub(super) async fn export_settings(
                 .then(|| store::user::User::open(&dir)?.library())
                 .transpose()
                 .map_err(|_| READ)?,
-            desktop: background::get_settings(app.state()),
+            desktop: background::get_settings(app.state()).portable(),
             ocr: Preferences {
                 model: local_models::ocr_model(&local_models::selected_ocr(&dir)?)
                     .unwrap_or_default(),

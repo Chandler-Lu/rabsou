@@ -3,7 +3,7 @@ import { createPinia } from 'pinia'
 import { createApp, watch, watchEffect } from 'vue'
 import App from './App.vue'
 import { appearance, applyAppearance, readAppearance, savedAppearance } from './appearance'
-import { backend, searchPreferences } from './backend'
+import { backend, searchPreferences, type GuideState } from './backend'
 import { displayName, locale, preference, resolveLanguage, settingsText, systemLocale } from './messages'
 
 // 文本输入框在鼠标点击时也可能匹配 :focus-visible。设置页只给键盘导航显示焦点环。
@@ -22,9 +22,11 @@ async function start() {
   window.addEventListener('languagechange', readSystemLanguage)
   let warning = ''
   let hideDeepPrompt = false
+  let initialGuide: GuideState | undefined
   if (window.__TAURI__) {
     try {
       const settings = await backend.settings()
+      initialGuide = settings.guide
       Object.assign(searchPreferences, settings.search)
       preference.value = settings.language ?? 'system'
       savedAppearance.value = readAppearance(settings)
@@ -40,6 +42,6 @@ async function start() {
     document.documentElement.lang = locale.value
     document.title = displayName.value
   })
-  createApp(App, { warning, hideDeepPrompt }).use(createPinia()).mount('#app')
+  createApp(App, { warning, hideDeepPrompt, initialGuide }).use(createPinia()).mount('#app')
 }
 void start()

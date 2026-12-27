@@ -281,6 +281,9 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                             let _ = sender.send(indexer::Control::Recognized(result.ok()));
                         });
                     }
+                    indexer::MonitorEvent::GuideIndex => {
+                        let _ = publish(&app, &data, None);
+                    }
                     indexer::MonitorEvent::PicturesReady(needs_model, ..) => {
                         if needs_model && let Some(channel) = state.updates.lock().unwrap().as_ref()
                         {

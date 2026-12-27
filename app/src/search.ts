@@ -8,6 +8,7 @@ import { locale, naturalText, searchText as t } from './messages'
 
 export function useSearch() {
   const adhoc = ref<number>()
+  const guiding = ref(false)
   const within = shallowRef<SearchSpec[]>([])
   const layerCounts = shallowRef<number[]>([])
   const status = shallowRef<Status>()
@@ -229,7 +230,7 @@ export function useSearch() {
 
   function remember() {
     interacted = true
-    if (adhoc.value || !searchPreferences.history || recorded || !currentSpec.value || !status.value || pending.value) return
+    if (guiding.value || adhoc.value || !searchPreferences.history || recorded || !currentSpec.value || !status.value || pending.value) return
     recorded = true
     clearTimeout(historyTimer)
     void backend.historyRecord(currentSpec.value, exactCount.value, status.value.generation).catch(() => {})
@@ -348,7 +349,7 @@ export function useSearch() {
             approximating.value = [spec, ...spec.within].some(layer => !layer.regex && layer.approximate)
             currentSpec.value = spec
             if (interacted) remember()
-            else if (!adhoc.value && searchPreferences.history) historyTimer = setTimeout(remember, 3000)
+            else if (!guiding.value && !adhoc.value && searchPreferences.history) historyTimer = setTimeout(remember, 3000)
             if (probe) void expandCurrent(queryId)
           }
         })
@@ -404,7 +405,7 @@ export function useSearch() {
   watch([query, options, status, composing, filters, within, adhoc, () => searchPreferences.approximate, () => searchPreferences.synonyms, () => searchPreferences.nearDefault], schedule, { flush: 'sync' })
   onScopeDispose(() => { turn++; cancel() })
   return {
-    adhoc, within, layerCounts, restore, narrow, back, schedule,
+    adhoc, guiding, within, layerCounts, restore, narrow, back, schedule,
     interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
     approxBest, approximating, exactCount, facets, limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, ranked, matched, knownTotal, verified, candidates, snippets, loadVisible,

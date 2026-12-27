@@ -204,12 +204,14 @@ impl Session {
                     || file.path.ancestors().find_map(|p| locations.get(p)) == Some(&file.root))
         })
         .map_err(|_| "无法读取文件清单")?;
+        let pending_names = db.pending_names().map_err(|_| "无法读取待解析文件")?;
         let recognizing = db.recognizing().map_err(|_| "无法读取图片识别进度")?;
         let engine = Engine::from_snapshot(data, db).map_err(|_| "索引版本不一致")?;
         let mut failed = Vec::new();
         for file in files.iter() {
             match (file.text_id, file.failure) {
                 (Some(_), None) => {}
+                (None, None) if pending_names.contains(&file.id) => {}
                 (None, None)
                     if file.record().member.is_some()
                         || formats.for_path(&file.record().path)

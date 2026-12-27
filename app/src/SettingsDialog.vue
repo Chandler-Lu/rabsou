@@ -21,7 +21,7 @@ import { toolsText } from './messages'
 const formatDialog = ref<InstanceType<typeof FormatDialog>>()
 const synonyms = ref<InstanceType<typeof SynonymDialog>>()
 defineProps<{ projects: Project[], activeId: number | null }>()
-const emit = defineEmits<{ warning: [message: string], privacy: [tab: 'chat'], dictionary: [], imported: [], saved: [] }>()
+const emit = defineEmits<{ guide: [], warning: [message: string], privacy: [tab: 'chat'], dictionary: [], imported: [], saved: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
@@ -219,7 +219,7 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
           <button class="link export" @click="backup?.show(true)">{{ t.export }}</button>
         </div>
       </div>
-      <AboutSection v-if="shown" :disabled="draft.disableUpdateChecks" />
+      <AboutSection v-if="shown" :disabled="draft.disableUpdateChecks" @guide="dialog?.close(); emit('guide')" />
     </div>
     <p v-if="success" role="status">{{ success() }}</p>
     <p v-if="message" role="alert">{{ feedback(message) }}</p>

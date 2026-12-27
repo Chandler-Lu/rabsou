@@ -857,6 +857,22 @@ impl Scanner {
             }
             Ok(())
         };
+        let guide = self.defer_new && !changes.is_empty() && crate::guide::active(data);
+        let publish_names = || {
+            ipc::send(
+                &mut std::io::stdout().lock(),
+                &crate::MonitorEvent::GuideIndex,
+            )
+        };
+        if guide {
+            writer.transaction(|batch| {
+                for (_, item) in &changes {
+                    batch.stage_name(&item.meta)?;
+                }
+                Ok(())
+            })?;
+            publish_names()?;
+        }
         let mut groups = BTreeMap::<ParseKey, Vec<Pending>>::new();
         let mut errors = Vec::new();
         for (kind, item) in changes {
@@ -951,21 +967,39 @@ impl Scanner {
                     advance(item.meta.root)?;
                 }
             }
-            parse_groups(
-                &fresh,
-                batch,
-                &mut report,
-                &mut advance,
-                &mut scans,
-                ParseOptions {
-                    background: self.defer_new,
-                    whole: self.plan.whole,
-                    formats: &formats,
-                    gate,
-                },
-            )?;
             Ok(())
         })?;
+        // 引导期间分批发布正文，批次逐步放大，避免长目录频繁重开快照。
+        let mut start = 0;
+        let mut size = if guide { 16 } else { fresh.len() };
+        while start < fresh.len() {
+            let end = (start + size).min(fresh.len());
+            let previous = scans.len();
+            writer.transaction(|batch| {
+                parse_groups(
+                    &fresh[start..end],
+                    batch,
+                    &mut report,
+                    &mut advance,
+                    &mut scans,
+                    ParseOptions {
+                        background: self.defer_new,
+                        whole: self.plan.whole,
+                        formats: &formats,
+                        gate,
+                    },
+                )
+            })?;
+            for (index, ..) in &mut scans[previous..] {
+                *index += start;
+            }
+            start = end;
+            if guide && end < fresh.len() {
+                search::synchronize(data)?;
+                publish_names()?;
+                size = size.saturating_mul(4).min(4096);
+            }
+        }
         for (root, meta, enabled, retry, unchanged) in archives {
             gate.wait();
             let _current = gate.processing(&meta);

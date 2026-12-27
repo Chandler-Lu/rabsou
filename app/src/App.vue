@@ -15,6 +15,9 @@ import { useWorkspace } from './workspace'
 import { searchPreferences } from './backend'
 import { duplicatesText, toolsText as u } from './messages'
 import { useSearch } from './search'
+import GuideOverlay from './GuideOverlay.vue'
+import { useGuide } from './guide'
+import type { GuideState } from './backend'
 import { useResultWindow } from './resultWindow'
 import SnippetText from './SnippetText.vue'
 import CatalogDialog from './CatalogDialog.vue'
@@ -194,10 +197,30 @@ function focusSearch() {
   }
 }
 const stopped = ref(false)
-const props = defineProps<{ warning?: string, hideDeepPrompt?: boolean }>()
+const props = defineProps<{ warning?: string, hideDeepPrompt?: boolean, initialGuide?: GuideState }>()
 const notice = ref(props.warning ?? '')
 const { library, tools, expanded, temporary, parsing, reading, dragging, enter, exit, replay, publish,
   changeOption, layerLabel, refine, pop, toggleFacets, output, handleShortcut } = useWorkspace(search, input, projects, notice)
+function clearForGuide() {
+  query.value = ''
+  within.value = []
+  filters.value = emptyFilters()
+  Object.assign(options, { regex: false, nameOnly: false, caseSensitive: false, word: false })
+  previewShown.value = true
+}
+const guide = useGuide(props.initialGuide, status, input, notice, clearForGuide)
+watch(() => guide.step, step => { search.guiding.value = !!step }, { flush: 'sync' })
+watch(() => hits.value.length, count => {
+  if (guide.step === 2 && count && query.value.trim()) {
+    previewShown.value = true
+    guide.send('results')
+  }
+})
+function tryWord(word: string) {
+  clearForGuide()
+  query.value = word
+  input.value?.focus()
+}
 const vectorProgress = ref<Record<number, VectorProgress>>({})
 const building = computed(() => temporary.value ? undefined : status.value?.roots.map(r => vectorProgress.value[r.id])
   .find(item => item && !item.stopped && item.done < item.total))
@@ -316,6 +339,7 @@ async function open(index: number) {
   notice.value = ''
   try {
     if (await backend.open(hit.fileId, status.value.generation)) notice.value = pt.copyOpened
+    guide.send('opened')
   } catch (error) {
     notice.value = typeof error === 'string' ? error : t.openFailed
   }
@@ -396,7 +420,7 @@ onUnmounted(() => {
       <img :src="themeIcon(appearance.themeColor)" width="34" height="34" :alt="displayName" />
       <div class="searchbox">
         <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        <input ref="input" v-model="query" :placeholder="prompt" :aria-label="prompt"
+        <input data-guide="search" ref="input" v-model="query" :placeholder="prompt" :aria-label="prompt"
           spellcheck="false" autocomplete="off" @compositionstart="composing = true" @compositionend="composing = false"
           @click="library?.show()" @blur="library?.close()" @change="composing = false" />
         <button v-if="query" class="clear" :aria-label="t.clear" @click="query = ''; input?.focus()">×</button>
@@ -557,7 +581,7 @@ onUnmounted(() => {
           <TextPreview :class="{ approximate: hits[selected].approx }" ref="preview" :key="issued + '-' + hits[selected].fileId"
             :query-id="issued" :generation="status!.generation" :hit="hits[selected]"
             :can-summarize="!temporary && !pending" @summarize="answers?.showFiles([hits[selected].fileId])"
-            @open="open(selected)" @notice="notice = $event" />
+            @moved="guide.send('moved')" @open="open(selected)" @notice="notice = $event" />
         </template>
       </div>
       </div>
@@ -653,5 +677,10 @@ onUnmounted(() => {
   <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc="menuFile = 0"
     @click="answers?.showFiles([menuFile]); menuFile = 0">{{ answerText.summarize }}</button>
   <EvidenceDialog v-if="!temporary && status && active" ref="evidenceDialog" :generation="status.generation" :project-name="active.name" />
-  <SettingsDialog ref="settings" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
+  <GuideOverlay v-if="guide.step && !temporary" :guide="guide" :count="hits[selected]?.count"
+    :empty="!!status && !status.indexed && !indexing.running && !status.failed.length" :failed="stopped || (!!status && !status.indexed && !!status.failed.length && !indexing.running)"
+    :no-results="!!query.trim() && elapsed != null && !pending && !hits.length"
+    :indexing="indexing.running" :done="indexing.done" :total="indexing.total"
+    @search="tryWord" @jump="preview?.jump(1)" @open="open(selected)" />
+  <SettingsDialog ref="settings" @guide="guide.send('restart')" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

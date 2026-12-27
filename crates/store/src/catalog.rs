@@ -357,6 +357,16 @@ impl Reader {
         Ok(files)
     }
 
+    pub fn pending_names(&self) -> Result<std::collections::HashSet<i64>> {
+        Ok(self
+            .0
+            .prepare(
+                "SELECT id FROM files WHERE status IN ('pending','parsing') AND text_id IS NULL",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn visit_files(&self, visit: impl FnMut(StoredFile) -> Result<()>) -> Result<()> {
         self.visit_file_rows("", visit)
     }
@@ -462,6 +472,29 @@ impl Batch<'_> {
             ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             [value],
         )?;
+        Ok(())
+    }
+
+    /// 初次引导先登记新文件名，已有文件继续保留可检索的上一版。
+    pub fn stage_name(&self, meta: &FileMeta) -> Result<()> {
+        let name = meta.relative.rsplit('/').next().unwrap_or_default();
+        let ext = name
+            .rsplit_once('.')
+            .map_or(String::new(), |(_, s)| s.to_ascii_lowercase());
+        self.db
+            .prepare_cached(
+                "INSERT INTO files(root_id,rel_path,name,ext,size,mtime,ctime,status)
+            VALUES(?1,?2,?3,?4,?5,?6,?7,'pending') ON CONFLICT(root_id,rel_path) DO NOTHING",
+            )?
+            .execute(params![
+                meta.root,
+                meta.relative,
+                name,
+                ext,
+                meta.size,
+                meta.mtime,
+                meta.ctime
+            ])?;
         Ok(())
     }
 

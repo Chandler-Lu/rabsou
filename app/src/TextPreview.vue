@@ -10,7 +10,7 @@ import PreviewPage from './PreviewPage.vue'
 import PdfView from './PdfView.vue'
 
 const props = defineProps<{ canSummarize?: boolean, hit: Hit, queryId: number, generation: number }>()
-const emit = defineEmits<{ summarize: [], open: [], notice: [text: string] }>()
+const emit = defineEmits<{ moved: [], summarize: [], open: [], notice: [text: string] }>()
 const reader = ref<HTMLElement>()
 const pages = shallowRef<Preview[]>([])
 const current = ref(0)
@@ -93,13 +93,14 @@ function scroll() {
   else if (box.scrollHeight - box.scrollTop - box.clientHeight < 36 && last.value?.more) more('after')
 }
 
-function jump(delta: number) {
+async function jump(delta: number) {
   const count = props.hit.count
   if (!count) return
   if (picture.value != null) {
     picture.value = undefined
     original.value = false
   }
+  const from = current.value
   current.value = (current.value + delta + count) % count
   const here = pages.value.some(page => {
     const mark = page.marks[page.ordinals.indexOf(current.value)]
@@ -109,8 +110,9 @@ function jump(delta: number) {
     requestId++
     loading.value = false
     error.value = ''
-    void nextTick(center)
-  } else void read({ hitIndex: current.value })
+    await nextTick(center)
+  } else await read({ hitIndex: current.value })
+  if (current.value !== from && !error.value && location.value) emit('moved')
 }
 
 async function saveExcerpt() {
@@ -148,7 +150,7 @@ defineExpose({ jump })
 </script>
 
 <template>
-  <section class="preview" :aria-label="t.title">
+  <section data-guide="preview" class="preview" :aria-label="t.title">
     <div class="preview-head">
       <strong :title="path || hit.name">{{ hit.name }}</strong>
       <button v-if="canSummarize && !original" class="add-evidence" :title="evidenceText.add" :aria-label="evidenceText.add" @mousedown.prevent @click="saveExcerpt">
@@ -157,7 +159,7 @@ defineExpose({ jump })
       <button v-if="canSummarize" class="summarize" :title="answerText.summarize" :aria-label="answerText.summarize" @click="emit('summarize')">
         <svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h4" /></svg>
       </button>
-      <button :title="t.open" :aria-label="t.open" :disabled="hit.offline" @click="emit('open')">
+      <button data-guide="open" :title="t.open" :aria-label="t.open" :disabled="hit.offline" @click="emit('open')">
         <svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14M11 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-6"/></svg>
       </button>
       <button :title="t.reveal" :aria-label="t.reveal" :disabled="hit.offline" @click="reveal">
@@ -181,7 +183,7 @@ defineExpose({ jump })
           <svg viewBox="0 0 20 20"><path d="m5 12 5-5 5 5"/></svg>
         </button>
         <span aria-live="polite" :aria-label="t.match">{{ current + 1 }} / {{ hit.count }}</span>
-        <button :title="t.next + ' (F3)'" :aria-label="t.next" @click="jump(1)">
+        <button data-guide="next" :title="t.next + ' (F3)'" :aria-label="t.next" @click="jump(1)">
           <svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg>
         </button>
       </div>
