@@ -383,7 +383,13 @@ pub fn replace_damaged(dir: &Path, kind: Library, confirm_main: bool) -> Result<
         .keep();
     let mut names = vec![name];
     if kind == Library::Main {
-        names.extend(["vectors.db", "index", "index-next"]);
+        names.extend([
+            "vectors.db",
+            "index",
+            "index-next",
+            "index-alt",
+            "index.current",
+        ]);
     }
     let mut moved = Vec::new();
     let result = (|| -> Result<()> {

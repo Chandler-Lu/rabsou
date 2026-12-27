@@ -2,11 +2,38 @@
 //! 同一批段文件和重建断点由 Tantivy 一次提交。切换前旧索引仍可读。
 use super::*;
 use serde::{Deserialize, Serialize};
+use std::{io::Write, path::PathBuf};
 use tantivy::merge_policy::NoMergePolicy;
 
 const FORMAT: u32 = 2;
 const CHECKPOINT: usize = 20_000;
 const MARKER: &str = ".rabsou-rebuild";
+const CURRENT: &str = "index.current";
+const PRIMARY: &str = "index";
+const ALTERNATE: &str = "index-alt";
+
+// 未切换过的库沿用原目录。只接受两个固定名称，磁盘内容不能指定任意路径。
+fn active_path(dir: &Path) -> Result<PathBuf> {
+    let pointer = dir.join(CURRENT);
+    if !pointer.try_exists()? {
+        return Ok(dir.join(PRIMARY));
+    }
+    ensure!(pointer.symlink_metadata()?.is_file(), "索引目录标记异常");
+    let name = fs::read_to_string(pointer)?;
+    ensure!(
+        matches!(name.as_str(), PRIMARY | ALTERNATE),
+        "索引目录标记异常"
+    );
+    Ok(dir.join(name))
+}
+
+fn other_name(active: &Path) -> &'static str {
+    if active.ends_with(PRIMARY) {
+        ALTERNATE
+    } else {
+        PRIMARY
+    }
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 struct Payload {
@@ -37,8 +64,10 @@ fn open(path: &Path) -> Result<(Index, Payload)> {
 }
 
 pub(super) fn readable(dir: &Path, seq: i64) -> Result<(Index, bool)> {
-    let active = dir.join("index");
-    let path = if active.try_exists()? {
+    let active = active_path(dir)?;
+    // Windows 上打开暂存段会阻塞 index-next 改名。上次切换中断时，
+    // 由写入进程先复用完整断点，发布后桌面端再打开第一份快照。
+    let path = if cfg!(windows) || active.try_exists()? {
         active
     } else {
         dir.join("index-next")
@@ -182,9 +211,47 @@ fn stage(path: &Path, seq: i64) -> Result<(Index, Option<i64>)> {
     }
     fs::create_dir_all(path)?;
     // 标记随目录创建，不覆盖同名文件。
-    use std::io::Write;
     fs::File::create_new(path.join(MARKER))?.write_all(b"RabSou")?;
     Ok((Index::create_in_dir(path, schema(false))?, Some(0)))
+}
+
+// 读者可能仍在使用旧段。先整体移出，再由临时目录回收，移动失败时完整保留。
+fn retire(dir: &Path, path: &Path) -> Result<()> {
+    ensure!(
+        path.symlink_metadata()?.is_dir()
+            && path.join(MARKER).symlink_metadata()?.is_file()
+            && fs::read(path.join(MARKER))? == b"RabSou",
+        "备用索引目录已有其他数据"
+    );
+    let staging = tempfile::Builder::new()
+        .prefix(".rebuild-")
+        .tempdir_in(dir)?;
+    fs::rename(path, staging.path().join("previous"))?;
+    Ok(())
+}
+
+// Windows 上只要有进程映射了旧段，就可能无法改名整个目录。
+// 在另一目录放好已校验的新索引，原子替换小文件，让已打开的搜索继续使用原快照。
+fn promote_alternate(dir: &Path, active: &Path, next: &Path) -> Result<()> {
+    let name = other_name(active);
+    let target = dir.join(name);
+    if target.try_exists()? {
+        retire(dir, &target)?;
+    }
+    // v0.7 的原目录尚无重建标记。仅为 promote 已确认的索引补上归属标记。
+    let mark = active.join(MARKER);
+    if !mark.try_exists()? {
+        fs::File::create_new(mark)?.write_all(b"RabSou")?;
+    }
+    let mut pointer = tempfile::NamedTempFile::new_in(dir)?;
+    pointer.write_all(name.as_bytes())?;
+    pointer.as_file().sync_all()?;
+    fs::rename(next, &target)?;
+    if let Err(err) = pointer.persist(dir.join(CURRENT)) {
+        let _ = fs::rename(&target, next);
+        return Err(err.into());
+    }
+    Ok(())
 }
 
 fn promote(dir: &Path, active: &Path, next: &Path) -> Result<()> {
@@ -200,7 +267,13 @@ fn promote(dir: &Path, active: &Path, next: &Path) -> Result<()> {
                     || fs::read_dir(active)?.next().is_none()),
             "无法识别已有索引目录"
         );
-        fs::rename(active, &previous)?;
+        if let Err(err) = fs::rename(active, &previous) {
+            // Windows 拒绝访问（5）或共享冲突（32）时尝试切换目录。
+            if cfg!(windows) && matches!(err.raw_os_error(), Some(5 | 32)) {
+                return promote_alternate(dir, active, next);
+            }
+            return Err(err.into());
+        }
     }
     if let Err(err) = fs::rename(next, active) {
         if previous.exists() && fs::rename(&previous, active).is_err() {
@@ -217,12 +290,19 @@ pub fn synchronize<I: IntoIterator<Item = Change>>(
     seq: i64,
     rows: impl FnOnce(Option<i64>, i64) -> Result<I>,
 ) -> Result<usize> {
-    let path = dir.join("index");
+    let path = active_path(dir)?;
     if let Ok((index, meta)) = open(&path)
         && meta.last_id.is_none()
         && meta.seq <= seq
         && index.reader().is_ok()
     {
+        if dir.join(CURRENT).try_exists()? {
+            let old = dir.join(other_name(&path));
+            if old.exists() {
+                // 已成功打开新索引，旧快照释放后可在下一次同步时回收。
+                let _ = retire(dir, &old);
+            }
+        }
         if meta.seq == seq {
             return Ok(0);
         }
@@ -233,7 +313,7 @@ pub fn synchronize<I: IntoIterator<Item = Change>>(
 
 /// 调用者持有索引写入权。仅在增量任务已空闲且预留空间充足时整理已提交段。
 pub fn merge_idle(dir: &Path) -> Result<bool> {
-    let path = dir.join("index");
+    let path = active_path(dir)?;
     let (index, payload) = open(&path)?;
     let ids = index.searchable_segment_ids()?;
     if payload.last_id.is_some()
@@ -256,7 +336,7 @@ pub fn rebuild<I: IntoIterator<Item = Change>>(
     seq: i64,
     rows: impl FnOnce(Option<i64>, i64) -> Result<I>,
 ) -> Result<usize> {
-    let path = dir.join("index");
+    let path = active_path(dir)?;
     let next = dir.join("index-next");
     let size = footprint(&path)?;
     let (index, after) = stage(&next, seq)?;
@@ -357,6 +437,82 @@ mod tests {
         })?;
         assert_eq!(Candidates::open(root, 2)?.ids(&Plan::All)?, [2]);
         assert_eq!(legacy.ids(&Plan::All)?, [1]);
+        Ok(())
+    }
+
+    #[test]
+    fn complete_checkpoint_without_active_index_can_be_promoted() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        synchronize(root, 1, |_, _| Ok([Ok((1, Some("恢复资料".into())))]))?;
+        let next = root.join("index-next");
+        fs::rename(root.join(PRIMARY), &next)?;
+        let before = Candidates::open(root, 1);
+        if cfg!(windows) {
+            assert!(before.is_err());
+        }
+        assert_eq!(
+            synchronize(root, 1, |_, _| -> Result<[Change; 0]> {
+                panic!("应直接切换已完成的索引")
+            })?,
+            0
+        );
+        assert!(!next.exists());
+        assert_eq!(Candidates::open(root, 1)?.ids(&Plan::All)?, [1]);
+        Ok(())
+    }
+
+    #[test]
+    fn alternate_promotion_preserves_readers_and_resumes_incremental_writes() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        let primary = root.join(PRIMARY);
+        let alternate = root.join(ALTERNATE);
+        let next = root.join("index-next");
+        let build =
+            |dir: &Path, id| synchronize(dir, id, |_, _| Ok([Ok((id, Some("测试正文".into())))]));
+        build(root, 1)?;
+        fs::remove_file(primary.join(MARKER))?; // 模拟没有归属标记的旧版目录。
+        let old = Candidates::open(root, 1)?;
+        let scratch = tempfile::tempdir_in(root)?;
+        build(scratch.path(), 2)?;
+        fs::rename(scratch.path().join(PRIMARY), &next)?;
+        promote_alternate(root, &primary, &next)?;
+        assert_eq!(active_path(root)?, alternate);
+        assert_eq!(old.ids(&Plan::All)?, [1]);
+        let current = Candidates::open(root, 2)?;
+        assert_eq!(current.ids(&Plan::All)?, [2]);
+        drop(old);
+        synchronize(root, 3, |since, _| {
+            assert_eq!(since, Some(2));
+            Ok([Ok((3, Some("新增资料".into())))])
+        })?;
+        assert!(!primary.exists());
+        assert_eq!(Candidates::open(root, 3)?.ids(&Plan::All)?, [2, 3]);
+        assert!(!merge_idle(root)?);
+        build(scratch.path(), 4)?;
+        fs::rename(scratch.path().join(PRIMARY), &next)?;
+        promote_alternate(root, &alternate, &next)?;
+        assert_eq!(current.ids(&Plan::All)?, [2]);
+        assert_eq!(active_path(root)?, primary);
+        assert_eq!(Candidates::open(root, 4)?.ids(&Plan::All)?, [4]);
+        Ok(())
+    }
+
+    #[test]
+    fn alternate_promotion_rejects_foreign_directories_and_invalid_pointers() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        synchronize(root, 1, |_, _| Ok([Ok((1, Some("旧文件".into())))]))?;
+        let alternate = root.join(ALTERNATE);
+        fs::create_dir(&alternate)?;
+        fs::write(alternate.join("keep"), b"keep")?;
+        assert!(promote_alternate(root, &root.join(PRIMARY), &root.join("index-next")).is_err());
+        assert_eq!(fs::read(alternate.join("keep"))?, b"keep");
+        assert_eq!(Candidates::open(root, 1)?.ids(&Plan::All)?, [1]);
+        fs::write(root.join(CURRENT), "../other")?;
+        assert!(Candidates::open(root, 1).is_err());
+        assert!(synchronize(root, 1, |_, _| Ok([])).is_err());
         Ok(())
     }
 
