@@ -46,6 +46,8 @@ io.github.chandler-lu.rabsou/
 /.rabsou-data/
 /index/
 /index-next/
+/index-alt/
+/index.current
 /.writer.lock
 /settings.json
 /local-ocr.json

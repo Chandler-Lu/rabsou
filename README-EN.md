@@ -167,6 +167,8 @@ In **Settings → MCP settings**, authorize the projects, select **Enable local 
 
 ## Upgrades and index health
 
+**If index monitoring repeatedly stops after upgrading to v0.8 on Windows**, quit RabSou from the system tray, extract the entire ZIP for v0.9 or later into a new folder, and run `RabSou/rabsou.exe`. Keep your data directory intact. RabSou resumes the index upgrade and keeps your existing projects.
+
 When upgrading from v0.7, RabSou backs up the user database and rebuilds the search index from stored text. The old index stays searchable. Allow about three times the index size in free space. Interrupted builds resume on restart.
 
 Use **Settings → Tools and help → Index health** to check the databases, index and file changes. Review the estimated impact before selecting repairs. Rebuilding the source database requires a separate confirmation and rereads online files. For a local report, run `rabsou-cli check --report <file>`. Exit code 2 indicates findings.
