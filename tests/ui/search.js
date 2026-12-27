@@ -2137,9 +2137,20 @@ window.checkSettingsEntries = async () => {
     const labels = [...tools.querySelectorAll('button')].map(button => button.textContent.trim())
     if (!tools.nextElementSibling.matches('.transfer') || labels.join() !== '索引体检,快捷键一览,重新开始引导'
       || main.querySelector('.about .show-shortcuts, .about .restart-guide')) throw Error('设置备份前的工具与帮助分组错误')
+    // 模拟 WebKit 点击时焦点留在外层弹窗，覆盖点击图标的情况。
+    const scroll = main.querySelector('.scroll')
+    scroll.scrollTop = scroll.scrollHeight
+    const offset = scroll.scrollTop
+    main.focus({ preventScroll: true })
+    if (getComputedStyle(main).outlineStyle !== 'none') throw Error('设置容器出现系统焦点框')
+    el('.show-shortcuts svg').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await nextFrame()
+    await click('.shortcuts .heading button')
+    if (document.activeElement !== el('.show-shortcuts') || scroll.scrollTop !== offset) throw Error('关闭快捷键一览后焦点或滚动位置错误')
     await click('.open-api')
     if (el('#privacy-heading').textContent !== '接口设置' || !el('#chat-protocol')) throw Error('接口设置未打开对话模型')
     await click('.privacy .actions button')
+    if (document.activeElement !== el('.open-api')) throw Error('关闭接口设置后焦点未返回入口')
     await click('.settings .proxy input')
     await click('.open-mcp')
     if (el('#mcp-heading').textContent !== 'MCP设置' || el('.mcp .switch input').checked) throw Error('MCP 初始状态错误')
@@ -2153,6 +2164,7 @@ window.checkSettingsEntries = async () => {
     if (JSON.parse(el('.mcp textarea').value).mcpServers.rabsou.command !== 'rabsou-mcp') throw Error('MCP 配置错误')
     checkInsets('.mcp')
     await click('.mcp .primary')
+    if (document.activeElement !== el('.open-mcp')) throw Error('保存 MCP 设置后焦点未返回入口')
     if (ids.join() !== '1' || writes !== 1 || !main.open || !el('.settings .proxy input').checked) throw Error('MCP 独立保存失败')
     await click('.settings .actions button')
     await click('.show-settings')

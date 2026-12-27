@@ -84,6 +84,13 @@ async function show() {
   } catch { emit('warning', t.readFailed) }
 }
 
+// macOS WebKit 点击按钮时焦点可能落在外层对话框。打开子窗口前让浏览器记住入口。
+function focusAction(event: MouseEvent) {
+  if (event.target instanceof Element) {
+    event.target.closest('button')?.focus({ preventScroll: true })
+  }
+}
+
 function showUpdate() {
   dialog.value?.querySelector<HTMLElement>('.check-update')?.focus()
   dialog.value?.querySelector('.about')?.scrollIntoView({ block: 'nearest' })
@@ -147,7 +154,7 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
         {{ aboutText.available(updates.available.value) }} ↓
       </button>
     </div>
-    <div class="scroll">
+    <div class="scroll" @click.capture="focusAction">
       <div class="stack">
         <label class="line language">{{ t.language }}
           <select id="language" autofocus v-model="draft.language" :disabled="saving">
@@ -264,6 +271,7 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
 </template>
 
 <style scoped>
+dialog.settings:focus { outline: none; }
 .transfer { flex-wrap: wrap; }
 .transfer div { display: flex; gap: 8px; }
 .transfer button { padding: 4px 10px; background: var(--mist); }

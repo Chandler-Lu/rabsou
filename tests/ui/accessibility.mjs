@@ -138,6 +138,9 @@ export async function verifyAccessibility(page) {
   })
   await dialog('.show-settings', 'settings-heading', async () => {
     await dialog('.show-shortcuts', 'shortcut-title')
+    assert(await page.locator('.show-shortcuts').evaluate(button =>
+      button.matches(':focus-visible') && getComputedStyle(button).outlineStyle === 'solid'
+    ), '键盘返回设置后应标明入口按钮的焦点')
     await dialog('.open-synonyms', 'syn-title')
     await dialog('.settings .transfer .export', 'backup-title')
     await dialog('.open-models', 'models-heading')
