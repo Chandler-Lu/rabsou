@@ -12,7 +12,7 @@ import AppearancePicker from './AppearancePicker.vue'
 import McpDialog from './McpDialog.vue'
 import { backend, searchPreferences, type LoginStatus, type Project, type Settings } from './backend'
 import SynonymDialog from './SynonymDialog.vue'
-import { updates } from './updates'
+import { automaticEnabled, updates } from './updates'
 import {
   languageNames, preference, systemLocale, folderText as f, settingsText as t, answerText, mcpText as m,
   privacyText, modelText, aboutText, formatsText, guideText, healthText, keyboardText, toolsText,
@@ -46,7 +46,7 @@ const message = ref('')
 const mcpOpen = ref(false)
 const login = ref<LoginStatus>()
 const autoStart = ref(false)
-const draft = ref<Settings>({ ...savedAppearance.value, answers: { verify: true }, search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false, autoUpdateChecks: false })
+const draft = ref<Settings>({ ...savedAppearance.value, answers: { verify: true }, search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false, autoUpdateChecks: true })
 watchEffect(() => {
   previewAppearance.value = shown.value ? readAppearance(draft.value) : undefined
 })
@@ -70,7 +70,7 @@ async function load() {
     trayStyle: value.trayStyle ?? 'color', hideDock: value.hideDock ?? false,
     systemProxy: value.systemProxy ?? false,
     disableUpdateChecks: value.disableUpdateChecks ?? false,
-    autoUpdateChecks: !value.disableUpdateChecks && !!value.autoUpdateChecks,
+    autoUpdateChecks: automaticEnabled(value),
   }
   return value.warning
 }

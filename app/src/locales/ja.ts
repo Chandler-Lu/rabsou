@@ -280,7 +280,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
-  automatic: '更新を自動で確認', automaticHint: '24 時間ごとに GitHub を確認し、新着バージョンをお知らせします。',
+  automatic: '更新を自動で確認',
   title: 'このアプリについて',
   author: '作者', project: 'オープンソース', source: 'GitHub でソースを見る', illustration: '一緒に本を読むウサギとネコ',
   check: '更新を確認', checking: '確認中…', current: '最新バージョンです。',

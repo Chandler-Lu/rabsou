@@ -5,7 +5,11 @@ import { backend, type ReleaseCheck, type Settings } from './backend'
 
 const day = 24 * 60 * 60 * 1000
 const key = 'rabsou.update'
-type Preferences = Pick<Settings, 'autoUpdateChecks' | 'disableUpdateChecks'>
+type Preferences = Partial<Pick<Settings, 'autoUpdateChecks' | 'disableUpdateChecks'>>
+
+export function automaticEnabled(settings: Preferences) {
+  return !settings.disableUpdateChecks && (settings.autoUpdateChecks ?? true)
+}
 
 export function createUpdates() {
   const available = ref('')
@@ -54,7 +58,7 @@ export function createUpdates() {
   }
 
   function configure(settings: Preferences) {
-    const active = !!settings.autoUpdateChecks && !settings.disableUpdateChecks
+    const active = automaticEnabled(settings)
     if (active === enabled) return
     enabled = active
     if (!enabled) {

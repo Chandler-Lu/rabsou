@@ -331,7 +331,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
-  automatic: '自动检查更新', automaticHint: '每 24 小时向 GitHub 查询一次，仅提示新版本。',
+  automatic: '自动检查更新',
   title: '关于',
   author: '作者', project: '开源项目', source: 'GitHub 源码', illustration: '小兔和小猫一起看书',
   check: '检查更新', checking: '正在检查…', current: '已是最新版本。',

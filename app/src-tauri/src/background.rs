@@ -89,7 +89,7 @@ struct Guide {
     finished: bool,
 }
 
-#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub(super) struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,6 +117,33 @@ pub(super) struct Settings {
     shortcut: String,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     warning: Option<&'static str>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            guide: None,
+            last_version: String::new(),
+            formats: Default::default(),
+            search: Default::default(),
+            answers: Default::default(),
+            http: Default::default(),
+            language: Default::default(),
+            theme_color: Default::default(),
+            color_mode: Default::default(),
+            system_language: Default::default(),
+            background: false,
+            silent_start: false,
+            tray_style: Default::default(),
+            hide_dock: false,
+            system_proxy: false,
+            disable_update_checks: false,
+            auto_update_checks: true,
+            hide_deep_prompt: false,
+            shortcut: String::new(),
+            warning: None,
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -221,6 +248,8 @@ impl Settings {
     }
 
     fn startup(&mut self, has_projects: bool) {
+        // 旧版曾提供全面禁用更新检查的设置，继续尊重这项选择。
+        self.auto_update_checks &= !self.disable_update_checks;
         self.last_version = env!("CARGO_PKG_VERSION").to_owned();
         if self.guide.is_none_or(|s| !(1..=4).contains(&s.step)) {
             self.guide = Some(Guide {
@@ -830,29 +859,32 @@ mod tests {
     }
 
     #[test]
-    fn automatic_update_checks_require_a_local_choice() {
+    fn automatic_update_checks_default_on_and_remember_opt_out() {
+        assert!(Settings::default().auto_update_checks);
         let old: Settings = serde_json::from_str("{}").unwrap();
-        assert!(!old.auto_update_checks);
-        let enable = || serde_json::from_str(r#"{"autoUpdateChecks":true}"#).unwrap();
-        let enabled = old.patched(enable());
-        let saved: Settings =
-            serde_json::from_slice(&serde_json::to_vec(&enabled).unwrap()).unwrap();
-        assert!(saved.auto_update_checks);
-        assert!(!saved.clone().portable().auto_update_checks);
+        assert!(old.auto_update_checks);
+        let disabled = old.patched(serde_json::from_str(r#"{"autoUpdateChecks":false}"#).unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        save(dir.path(), &disabled).unwrap();
+        let mut saved = read(dir.path());
+        saved.startup(true);
+        assert!(!saved.auto_update_checks && !saved.disable_update_checks);
+        assert!(!old.clone().portable().auto_update_checks);
         assert!(
-            !old.patched(saved.import_patch(true).unwrap())
+            old.patched(saved.import_patch(true).unwrap())
                 .auto_update_checks
         );
         assert!(
-            saved
+            !saved
                 .patched(old.import_patch(false).unwrap())
                 .auto_update_checks
         );
-        let blocked = saved.patched(Patch {
-            disable_update_checks: Some(true),
-            ..Patch::default()
-        });
-        assert!(!blocked.patched(enable()).auto_update_checks);
+        let mut blocked: Settings =
+            serde_json::from_str(r#"{"disableUpdateChecks":true}"#).unwrap();
+        blocked.startup(true);
+        assert!(!blocked.auto_update_checks);
+        let enable = serde_json::from_str(r#"{"autoUpdateChecks":true}"#).unwrap();
+        assert!(!blocked.patched(enable).auto_update_checks);
     }
 
     #[test]

@@ -43,7 +43,7 @@ window.__TAURI__ = { core: { Channel: class {}, async invoke(command, args) {
   if (command === 'input_ready') return 210
   if (command === 'set_system_language') return
   if (command === 'preview_color_mode') return
-  if (command === 'get_settings') return { language: 'zh-CN', background: false, shortcut: '', trayStyle: 'color', hideDock: false }
+  if (command === 'get_settings') return { language: 'zh-CN', autoUpdateChecks: false, background: false, shortcut: '', trayStyle: 'color', hideDock: false }
   if (command === 'get_login_status') return 'disabled'
   if (command === 'index_status') {
     sendIndex = (event, data) => args.onEvent.onmessage({ event, data })
@@ -2256,7 +2256,7 @@ window.checkUpdates = async (keep = false) => {
   }
 }
 
-// 只有保存开关后才开始计时。全部使用本机模拟的版本响应。
+// 覆盖默认开启、手动关闭和重新开启，使用本机模拟的版本响应。
 window.checkAutoUpdates = async () => {
   const core = window.__TAURI__.core
   const original = core.invoke
@@ -2264,6 +2264,8 @@ window.checkAutoUpdates = async () => {
   const click = async s => { el(s).click(); await nextFrame() }
   let settings = await original('get_settings')
   let checks = 0, opened = 0
+  // 旧版设置缺少自动检查字段时，应显示默认开启。
+  delete settings.autoUpdateChecks
   localStorage.removeItem('rabsou.update')
   core.invoke = async (cmd, args) => {
     if (cmd === 'get_settings') return settings
@@ -2278,6 +2280,11 @@ window.checkAutoUpdates = async () => {
   }
   try {
     await click('.show-settings')
+    if (!el('.auto-update input').checked) throw Error('缺少设置时自动检查应默认开启')
+    await click('.auto-update input')
+    await click('.settings .actions .primary')
+    await click('.show-settings')
+    if (el('.auto-update input').checked || checks) throw Error('未保留手动关闭状态')
     await click('.auto-update input')
     await click('.settings .actions .primary')
     if (!settings.autoUpdateChecks || checks) throw Error('开关未保存或在保存时阻塞了界面')

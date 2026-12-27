@@ -283,7 +283,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
-  automatic: 'Check automatically', automaticHint: 'Check GitHub every 24 hours. Notify only, no downloads.',
+  automatic: 'Check automatically',
   title: 'About',
   author: 'Author', project: 'Open source', source: 'Source on GitHub', illustration: 'A rabbit and a cat reading together',
   check: 'Check for updates', checking: 'Checking…', current: 'RabSou is up to date.',

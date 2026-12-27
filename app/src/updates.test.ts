@@ -23,7 +23,20 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-test('仅在本机开启后自动检查，旧版禁用设置优先', async () => {
+test('未设置时默认自动检查，手动关闭后停止', async () => {
+  const run = vi.spyOn(backend, 'checkUpdate').mockResolvedValue(newer)
+  const updates = createUpdates()
+  updates.configure({})
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(updates.available.value).toBe('v0.10')
+  updates.configure(off)
+  await vi.advanceTimersByTimeAsync(day)
+  expect(run).toHaveBeenCalledTimes(1)
+  expect(updates.available.value).toBe('')
+})
+
+test('保存的关闭偏好和旧版禁用设置优先', async () => {
   const run = vi.spyOn(backend, 'checkUpdate').mockResolvedValue(newer)
   const updates = createUpdates()
   updates.configure(off)
