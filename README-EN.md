@@ -36,7 +36,7 @@ To search your own folders, follow these steps.
 
 With **Regex** on, RabSou treats the entire query as one regular expression and checks file names and contents separately. You can also select **Whole words** or **Match case**, filter by folder, extension, date modified, or size, and sort by relevance, size, date modified, or file type.
 
-`NEAR` counts the units between the two terms. Each Chinese character counts as one unit, as does a run of letters or digits. Punctuation and whitespace are ignored. In `temperature of the test electrolyte`, the three intervening words are `of`, `the`, and `test`. If you omit `/3`, RabSou uses the distance set in **Settings → Search**, initially 10.
+`NEAR` counts the units between the two terms. Each Chinese character counts as one unit, as does a run of letters or digits. Punctuation and whitespace are ignored. In `temperature of the test electrolyte`, the three intervening words are `of`, `the`, and `test`. If you omit `/3`, RabSou uses the distance set in **Settings → Search and Q&A**, initially 10.
 
 ## Results and keyboard navigation
 
@@ -50,7 +50,7 @@ Use F6 or Shift + F6 to switch regions. In the results, use Home, End, PageUp an
 - Click **Search within results** and enter another query. Each step has its own **Regex**, **Names only**, and filter settings.
 - Open **Columns** to toggle **Breakdown** on the left and **Preview** on the right. Both are visible by default.
 - Select **Hide duplicates** at the bottom of the breakdown to keep only the most recently modified file when matching passages are very similar.
-- Enable **Fuzzy** to include English words with similar spellings and file names that match full pinyin or pinyin initials. These results follow exact matches. To use synonyms, edit, import, or export your list in **Settings → Search**, then select **Synonyms** next to the search box. Regex mode disables both options.
+- Enable **Fuzzy** to include English words with similar spellings and file names that match full pinyin or pinyin initials. These results follow exact matches. To use synonyms, edit, import, or export your list in **Settings → Search and Q&A**, then select **Synonyms** next to the search box. Regex mode disables both options.
 - Click **Export** to save the results in their current order as CSV or XLSX.
 - If a file is missing, open the diagnostic tool at the end of the list or on the empty results screen. Select or drop in the file to check exclusions, text extraction, filters, and matching step by step.
 
@@ -160,9 +160,9 @@ In **Settings → MCP settings**, authorize the projects, select **Enable local 
 - **Data sharing** has three settings — **Off**, **Ask every time**, and **Send automatically**. RabSou applies the stricter of the global and folder rules.
 - **External OCR** asks before sending by default. You can limit PDF OCR to scanned pages. Selecting DeepSeek OCR, OCR.Space, [MinerU](https://github.com/opendatalab/MinerU), or [UniParser](https://uniparser.dp.tech/) for PDF processing uploads the entire file, including pages that already have text.
 - **Office images** are processed only in folders where embedded image search is on. With an external service, **Send automatically** sends images as needed. **Ask every time** shows the source document and waits for confirmation. **Off** logs the blocked request. RabSou reuses OCR results for the same image and engine.
-- **Check automatically** is on by default. You can turn it off in **Settings → About**. While running, RabSou checks GitHub for a stable release and compares versions locally. A dot on the Settings icon signals a new version. Open Settings and select the version notice to find the release link. Downloads and installation stay manual.
+- **Check for updates automatically** is on by default. You can turn it off in **Settings**, just above the backup controls. While running, RabSou checks GitHub for a stable release and compares versions locally. A dot on the Settings icon signals a new version. Open Settings and select the version notice to find the release link. Downloads and installation stay manual.
 - **Use system proxy** is off by default. Once you enable it and save, API requests, uploads, result retrieval, model downloads, and update checks use the system proxy. Connections to the local machine are always direct.
-- **Search history** is on by default and stores the last 100 searches locally. RabSou records a search if you stay on the results for 3 seconds after it completes, inspect a result, export, save the search, or search within the results. Turn off history in **Settings → Search** or clear it in **Manage searches**. Saved searches are managed separately.
+- **Search history** is on by default and stores the last 100 searches locally. RabSou records a search if you stay on the results for 3 seconds after it completes, inspect a result, export, save the search, or search within the results. Turn off history in **Settings → Search and Q&A** or clear it in **Manage searches**. Saved searches are managed separately.
 - **Local index.** The index contains extracted text. RabSou leaves it unencrypted and stores API keys in the system credential store.
 
 ## Upgrades and index health

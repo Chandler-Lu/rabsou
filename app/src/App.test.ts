@@ -52,9 +52,15 @@ test('设置底部显示随应用打包的插图、版本、作者和开源仓�
   expect(html).toContain('开源项目')
   expect(html).toContain('href="https://github.com/Chandler-Lu/rabsou"')
   expect(html).toContain('检查更新')
-  expect(html).toContain('自动检查更新')
-  expect(html).toMatch(/<input(?=[^>]*type="checkbox")[^>]*\bchecked\b/)
-  expect(html).not.toMatch(/24\s*小时/)
+  expect(html).not.toContain('自动检查更新')
   expect(html).not.toMatch(/<button[^>]*disabled/)
   expect(await render(true)).toMatch(/<button[^>]*disabled/)
+})
+
+test('检索问答和设置备份前的开关保持顺序，自动检查默认开启', async () => {
+  const { default: SettingsDialog } = await import('./SettingsDialog.vue')
+  const html = await renderToString(createSSRApp(SettingsDialog, { projects: [], activeId: null }))
+  expect(html).toMatch(/检索问答.*记录搜索历史.*回答后复核出处.*使用系统代理.*自动检查更新.*设置备份/s)
+  expect(html).toMatch(/自动检查更新\s*<input(?=[^>]*type="checkbox")[^>]*\bchecked\b/)
+  expect(html).not.toMatch(/24\s*小时/)
 })

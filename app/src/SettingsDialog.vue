@@ -193,9 +193,10 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
         </div>
         <!-- <p>{{ mac ? t.menu : t.tray }}</p> -->
       </div>
-      <div class="stack divider">
+      <div class="stack divider search-settings">
         <strong>{{ t.searchSettings }}</strong>
         <label class="line switch">{{ t.history }}<input type="checkbox" v-model="draft.search.history" /></label>
+        <label class="line switch verify">{{ answerText.verify }}<input type="checkbox" v-model="draft.answers.verify" /></label>
         <label class="line">{{ t.distance }}
           <input type="number" min="1" max="100" v-model.number="draft.search.nearDefault" />
         </label>
@@ -208,10 +209,6 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
           <button :disabled="!draft.shortcut" @click="draft.shortcut = ''; message = ''">{{ t.clear }}</button>
         </div>
         <!-- <p>{{ t.hint }}</p> -->
-      </div>
-      <div class="stack divider">
-        <label class="line switch verify">{{ answerText.verify }}<input type="checkbox" v-model="draft.answers.verify" /></label>
-        <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" /></label>
       </div>
       <div class="links divider">
         <button type="button" class="open-api" @click="emit('privacy', 'chat')">
@@ -248,6 +245,12 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
           </button>
         </div>
       </section>
+      <div class="stack divider network-settings">
+        <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" /></label>
+        <label class="line switch auto-update">{{ t.automatic }}
+          <input v-model="draft.autoUpdateChecks" type="checkbox" :disabled="draft.disableUpdateChecks || saving" />
+        </label>
+      </div>
       <div class="line divider transfer">
         <span>{{ t.backup }}</span>
         <div>
@@ -255,8 +258,7 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
           <button class="link export" @click="backup?.show(true)">{{ t.export }}</button>
         </div>
       </div>
-      <AboutSection v-if="shown" v-model:automatic="draft.autoUpdateChecks"
-        :disabled="draft.disableUpdateChecks" :saving="saving" />
+      <AboutSection v-if="shown" :disabled="draft.disableUpdateChecks" />
     </div>
     <p v-if="success" role="status">{{ success() }}</p>
     <p v-if="message" role="alert">{{ feedback(message) }}</p>

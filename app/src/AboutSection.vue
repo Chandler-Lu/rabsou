@@ -7,8 +7,7 @@ import companions from './settings-companions.png'
 import { backend, type ReleaseCheck } from './backend'
 import { aboutText as t, displayName } from './messages'
 
-const props = defineProps<{ disabled: boolean, saving?: boolean }>()
-const automatic = defineModel<boolean>('automatic', { default: true })
+const props = defineProps<{ disabled: boolean }>()
 const author = 'https://www.yeslu.cn/'
 const project = 'https://github.com/Chandler-Lu/rabsou'
 const releases = project + '/releases'
@@ -57,9 +56,6 @@ async function check() {
           {{ checking ? t.checking : t.check }}
         </button>
       </div>
-      <label class="line switch auto-update">{{ t.automatic }}
-        <input v-model="automatic" type="checkbox" :disabled="disabled || saving" />
-      </label>
       <div>{{ t.author }} <a :href="author" @click.prevent="openPage(author)">Chandler-Lu</a></div>
       <div>{{ t.project }} <a :href="project" @click.prevent="openPage(project)">{{ t.source }}</a></div>
     </div>
@@ -85,7 +81,6 @@ async function check() {
 .about img { width: 100%; height: auto; }
 .details { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .details .line { flex-wrap: wrap; gap: 6px; }
-.auto-update { color: var(--ink); margin-block: 4px; }
 .version { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
 .version small.available { color: var(--warning); font-weight: 600; }
 .details strong { color: var(--ink); font-size: 17px; }

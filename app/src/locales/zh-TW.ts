@@ -331,7 +331,6 @@ export const mcpText = {
 }
 
 export const aboutText = {
-  automatic: '自動檢查更新',
   title: '關於',
   author: '作者', project: '開放原始碼專案', source: 'GitHub 原始碼', illustration: '小兔和小貓一起看書',
   check: '檢查更新', checking: '正在檢查…', current: '已是最新版本。',
@@ -342,11 +341,12 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  automatic: '自動檢查更新',
   utilities: '工具與說明',
   autoStart: '開機自動啟動', silentStart: '靜默啟動',
   loginUnavailable: '無法讀取系統登入項目。請檢查系統設定後重新開啟設定。',
   loginApproval: '請在系統設定的登入項目中允許兔搜自動啟動。',
-  searchSettings: '搜尋', history: '保留搜尋紀錄', clearHistory: '清除搜尋紀錄', clearConfirm: '要清除搜尋紀錄嗎？已儲存的搜尋會保留。', distance: 'NEAR 預設距離',
+  searchSettings: '搜尋與問答', history: '保留搜尋紀錄', clearHistory: '清除搜尋紀錄', clearConfirm: '要清除搜尋紀錄嗎？已儲存的搜尋會保留。', distance: 'NEAR 預設距離',
   language: '介面語言', system: '依系統設定',
   appearance: '外觀模式', modes: { system: '跟隨系統', light: '淺色', dark: '暗夜' },
   themeColor: '主題色',

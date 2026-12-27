@@ -717,10 +717,14 @@ window.checkDesktop = async () => {
     await click('.show-settings')
     if (el('.settings').textContent.includes('默认显示分布栏')) throw Error('设置里仍有分布栏开关')
     if (el('#hotkey').value || el('.settings .background input').checked || el('.proxy input').checked) throw Error('默认设置错误')
+    const verify = '.search-settings .verify input'
+    if (!el(verify).checked) throw Error('复核出处默认值错误')
+    await click(verify)
     await click('.proxy input')
     await click('.settings .actions button')
     await click('.show-settings')
-    if (el('.proxy input').checked) throw Error('取消后代理设置被覆盖')
+    if (el('.proxy input').checked || !el(verify).checked) throw Error('取消后代理或复核设置被覆盖')
+    await click(verify)
     await click('.proxy input')
     const mac = navigator.platform.includes('Mac')
     if (!!el('.settings .dock') !== mac || !el('[value="color"]').checked) throw Error('图标默认值错误')
@@ -733,7 +737,7 @@ window.checkDesktop = async () => {
     if (saved.trayStyle !== 'monochrome' || saved.hideDock !== mac) throw Error('图标设置保存失败')
     await click('.show-settings')
     if (!el('[value="monochrome"]').checked || (mac && !el('.dock input').checked)) throw Error('图标设置丢失')
-    if (!el('.proxy input').checked) throw Error('系统代理设置丢失')
+    if (!el('.proxy input').checked || el(verify).checked || saved.answers.verify !== false) throw Error('系统代理或复核设置丢失')
     await click('.proxy input')
     await record('KeyX', 'x')
     await click('.settings .primary')
@@ -2135,8 +2139,15 @@ window.checkSettingsEntries = async () => {
     if (links.join() !== '接口设置,本地模型,格式,MCP设置') throw Error('设置入口顺序错误')
     const tools = main.querySelector('.utilities')
     const labels = [...tools.querySelectorAll('button')].map(button => button.textContent.trim())
-    if (!tools.nextElementSibling.matches('.transfer') || labels.join() !== '索引体检,快捷键一览,重新开始引导'
-      || main.querySelector('.about .show-shortcuts, .about .restart-guide')) throw Error('设置备份前的工具与帮助分组错误')
+    if (labels.join() !== '索引体检,快捷键一览,重新开始引导'
+      || main.querySelector('.about .show-shortcuts, .about .restart-guide')) throw Error('工具与帮助分组错误')
+    const search = main.querySelector('.search-settings')
+    const network = tools.nextElementSibling
+    const switches = group => [...group.querySelectorAll('.switch')].map(item => item.textContent.trim()).join()
+    if (search.querySelector('strong').textContent !== '检索问答' || switches(search) !== '记录搜索历史,回答后复核出处'
+      || !search.querySelector('.switch + .verify')) throw Error('检索问答开关顺序错误')
+    if (!network.nextElementSibling.matches('.transfer') || switches(network) !== '使用系统代理,自动检查更新'
+      || main.querySelector('.about .auto-update') || !main.querySelector('.about .check-update')) throw Error('设置备份前的网络开关位置错误')
     // 模拟 WebKit 点击时焦点留在外层弹窗，覆盖点击图标的情况。
     const scroll = main.querySelector('.scroll')
     scroll.scrollTop = scroll.scrollHeight

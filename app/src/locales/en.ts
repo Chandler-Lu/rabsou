@@ -283,7 +283,6 @@ export const mcpText = {
 }
 
 export const aboutText = {
-  automatic: 'Check automatically',
   title: 'About',
   author: 'Author', project: 'Open source', source: 'Source on GitHub', illustration: 'A rabbit and a cat reading together',
   check: 'Check for updates', checking: 'Checking…', current: 'RabSou is up to date.',
@@ -294,11 +293,12 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  automatic: 'Check for updates automatically',
   utilities: 'Tools and help',
   autoStart: 'Launch at login', silentStart: 'Start silently',
   loginUnavailable: 'Couldn’t read login items. Check system settings and reopen Settings.',
   loginApproval: 'Allow RabSou under Login Items in System Settings.',
-  searchSettings: 'Search', history: 'Keep search history', clearHistory: 'Clear search history', clearConfirm: 'Clear search history? Saved searches will be kept.', distance: 'Default NEAR distance',
+  searchSettings: 'Search and Q&A', history: 'Keep search history', clearHistory: 'Clear search history', clearConfirm: 'Clear search history? Saved searches will be kept.', distance: 'Default NEAR distance',
   language: 'Language', system: 'Use system language',
   appearance: 'Appearance', modes: { system: 'System', light: 'Light', dark: 'Dark' },
   themeColor: 'Theme color',
