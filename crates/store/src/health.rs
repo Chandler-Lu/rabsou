@@ -12,6 +12,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +45,7 @@ pub struct Storage {
     pub broken: Vec<Library>,
     pub orphan: (i64, i64),
     pub cache: (i64, i64),
+    pub cache_scan: Duration,
     pub stuck: i64,
     pub free: (i64, i64),
     pub vacuum_space: i64,
@@ -53,6 +55,14 @@ fn open(path: &Path) -> Result<Connection> {
     ensure!(path.symlink_metadata()?.is_file(), "数据库路径异常");
     let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; BEGIN DEFERRED")?;
+    Ok(db)
+}
+
+fn open_cancellable(path: &Path, stop: &Arc<AtomicBool>) -> Result<Connection> {
+    ensure!(!stop.load(Ordering::Relaxed), "已停止体检");
+    let mut db = open(path)?;
+    let stop = stop.clone();
+    db.progress_handler(10_000, Some(move || stop.load(Ordering::Relaxed)))?;
     Ok(db)
 }
 
@@ -67,9 +77,8 @@ fn valid(db: &Connection, kind: Library) -> Result<bool> {
         )?)
 }
 
-fn damaged(path: &Path, kind: Library, stop: Arc<AtomicBool>) -> Result<bool> {
-    let mut db = open(path)?;
-    db.progress_handler(10_000, Some(move || stop.load(Ordering::Relaxed)))?;
+fn damaged(path: &Path, kind: Library, stop: &Arc<AtomicBool>) -> Result<bool> {
+    let db = open_cancellable(path, stop)?;
     match valid(&db, kind) {
         Ok(v) => Ok(!v),
         Err(e)
@@ -98,8 +107,18 @@ fn fragmentation(db: &Connection) -> Result<(i64, i64)> {
 
 const ORPHAN: &str = "NOT EXISTS (SELECT 1 FROM files f WHERE f.text_id=texts.id)";
 const STUCK: &str = "(status='parsing' AND ?1) OR (status='failed' AND attempts>=3)";
-const VECTORS: &str = "NOT EXISTS (SELECT 1 FROM chunks c JOIN corpus.texts t ON c.text_id=t.id
-    WHERE c.id=vectors.chunk_id AND substr(vectors.model,-length(':'||t.seq))=':'||t.seq)";
+
+// seq 位于两个大字段之后。直接按正文主键逐块读取会反复遍历溢出页。
+// 从覆盖索引一次取齐版本号，检查和清理各自在当前事务里建立快照。
+const VERSIONS: &str = "WITH versions AS MATERIALIZED (
+    SELECT id, ':' || seq AS suffix FROM corpus.texts INDEXED BY texts_seq
+)";
+const STALE_VECTOR: &str = "model IN (SELECT value FROM json_each(?1))
+    OR NOT EXISTS (
+        SELECT 1 FROM chunks c JOIN versions t ON c.text_id=t.id
+        WHERE c.id=vectors.chunk_id AND substr(vectors.model,-length(t.suffix))=t.suffix
+    )";
+const EMPTY_CHUNK: &str = "NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=chunks.id)";
 
 fn stale_ocr(db: &Connection, missing: &impl Fn(&str) -> bool) -> Result<Vec<(i64, i64)>> {
     // 内嵌图片按图片摘要复用，多份文档可以引用同一张图。
@@ -139,12 +158,18 @@ fn stale_ocr(db: &Connection, missing: &impl Fn(&str) -> bool) -> Result<Vec<(i6
     Ok(stale)
 }
 
-fn removed_keys(db: &Connection, missing: &impl Fn(&str) -> bool) -> Result<Vec<String>> {
+// 模型键包含正文序号。将失效的键一次传入，省去对每个版本单独扫描向量表。
+fn removed_keys_json(db: &Connection, missing: &impl Fn(&str) -> bool) -> Result<String> {
     let mut stmt = db.prepare("SELECT DISTINCT model FROM vectors WHERE model LIKE 'local:%'")?;
-    let keys = stmt
-        .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(keys.into_iter().filter(|k| missing(k)).collect())
+    let mut keys = Vec::new();
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let key = row.get_ref(0)?.as_str()?;
+        if missing(key) {
+            keys.push(key.to_owned());
+        }
+    }
+    Ok(serde_json::to_string(&keys)?)
 }
 
 pub fn inspect(
@@ -160,7 +185,7 @@ pub fn inspect(
         if !path.try_exists()? {
             continue;
         }
-        if damaged(&path, kind, stop.clone())? {
+        if damaged(&path, kind, stop)? {
             result.broken.push(kind);
             continue;
         }
@@ -175,9 +200,7 @@ pub fn inspect(
     if result.broken.contains(&Library::Main) || !dir.join("main.db").exists() {
         return Ok(result);
     }
-    let mut db = open(&dir.join("main.db"))?;
-    let interrupt = stop.clone();
-    db.progress_handler(10_000, Some(move || interrupt.load(Ordering::Relaxed)))?;
+    let db = open_cancellable(&dir.join("main.db"), stop)?;
     result.orphan = db.query_row(
         &format!(
             "SELECT count(*),coalesce(sum(length(body)+length(spans)),0) FROM texts WHERE {ORPHAN}"
@@ -190,10 +213,11 @@ pub fn inspect(
         [writer_idle],
         |r| r.get(0),
     )?;
+    let start = Instant::now();
     let pages = stale_ocr(&db, missing)?;
     result.cache = (pages.len() as i64, pages.iter().map(|p| p.1).sum());
     if dir.join("vectors.db").is_file() && !result.broken.contains(&Library::Vectors) {
-        let db = open(&dir.join("vectors.db"))?;
+        let db = open_cancellable(&dir.join("vectors.db"), stop)?;
         db.execute(
             "ATTACH DATABASE ?1 AS corpus",
             [dir.join("main.db")
@@ -201,19 +225,22 @@ pub fn inspect(
                 .ok_or_else(|| anyhow::anyhow!("目录编码异常"))?],
         )?;
         let (count, bytes): (i64, i64) = db.query_row(
-            &format!("SELECT count(*),coalesce(sum(length(v)),0) FROM vectors WHERE {VECTORS}"),
-            [],
+            &format!(
+                "{VERSIONS} SELECT count(*),coalesce(sum(length(v)),0)
+                      FROM vectors WHERE {STALE_VECTOR}"
+            ),
+            [removed_keys_json(&db, missing)?],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let fragments:i64=db.query_row("SELECT count(*) FROM chunks WHERE NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=chunks.id)",[],|r|r.get(0))?;
+        let fragments: i64 = db.query_row(
+            &format!("SELECT count(*) FROM chunks WHERE {EMPTY_CHUNK}"),
+            [],
+            |r| r.get(0),
+        )?;
         result.cache.0 += count + fragments;
         result.cache.1 += bytes;
-        for key in removed_keys(&db, missing)? {
-            let (count,bytes):(i64,i64)=db.query_row(&format!("SELECT count(*),coalesce(sum(length(v)),0) FROM vectors WHERE model=?1 AND NOT ({VECTORS})"),[key],|r|Ok((r.get(0)?,r.get(1)?)))?;
-            result.cache.0 += count;
-            result.cache.1 += bytes;
-        }
     }
+    result.cache_scan = start.elapsed();
     Ok(result)
 }
 
@@ -258,11 +285,11 @@ impl Writer {
                     .ok_or_else(|| anyhow::anyhow!("目录编码异常"))?],
             )?;
             let tx = db.transaction()?;
-            tx.execute(&format!("DELETE FROM vectors WHERE {VECTORS}"), [])?;
-            for key in removed_keys(&tx, missing)? {
-                tx.execute("DELETE FROM vectors WHERE model=?1", [key])?;
-            }
-            tx.execute("DELETE FROM chunks WHERE NOT EXISTS(SELECT 1 FROM vectors v WHERE v.chunk_id=chunks.id)",[])?;
+            tx.execute(
+                &format!("{VERSIONS} DELETE FROM vectors WHERE {STALE_VECTOR}"),
+                [removed_keys_json(&tx, missing)?],
+            )?;
+            tx.execute(&format!("DELETE FROM chunks WHERE {EMPTY_CHUNK}"), [])?;
             tx.commit()?;
         }
         Ok(())
@@ -353,7 +380,7 @@ pub fn replace_damaged(dir: &Path, kind: Library, confirm_main: bool) -> Result<
     let _lock = crate::writer::lock_writer(dir)?;
     let name = kind.name();
     ensure!(
-        damaged(&dir.join(name), kind, Arc::default())?,
+        damaged(&dir.join(name), kind, &Arc::default())?,
         "该库无需替换"
     );
     let stage = tempfile::Builder::new()
@@ -421,4 +448,101 @@ pub fn replace_damaged(dir: &Path, kind: Library, confirm_main: bool) -> Result<
         }
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_counts_each_invalid_vector_once_and_preserves_shared_chunks() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        crate::create(path, [crate::Input::plain("甲"), crate::Input::plain("乙")])?;
+        crate::initialize_vectors(path)?;
+        let db = Connection::open(path.join("vectors.db"))?;
+        db.execute_batch(
+            "INSERT INTO chunks VALUES
+                (1,1,0,0,3,''),(2,2,0,0,3,''),(3,99,0,0,3,''),(4,1,1,3,6,'');
+             INSERT INTO vectors VALUES
+                (1,'remote:1',zeroblob(1)), (2,'local:keep:2',zeroblob(2)),
+                (1,'remote:11',zeroblob(4)), (1,'local:gone:11',zeroblob(8)),
+                (1,'local:gone:1',zeroblob(16)), (2,'local:gone:2',zeroblob(32)),
+                (3,'remote:99',zeroblob(64));",
+        )?;
+        let missing = |key: &str| key.starts_with("local:gone:");
+        let check = || inspect(path, &Arc::default(), true, &missing);
+        // 五个失效向量及一个空分块。其中一个向量同时属于旧版本和已移除模型。
+        assert_eq!(check()?.cache, (6, 124));
+        let mut writer = Writer::open(path)?;
+        writer.clean_cache(path, &missing)?;
+        assert_eq!(check()?.cache, (0, 0));
+        let kept: (i64, i64, i64) = db.query_row(
+            "SELECT (SELECT count(*) FROM chunks),count(*),sum(length(v)) FROM vectors",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        assert_eq!(kept, (2, 2, 3));
+        Ok(())
+    }
+
+    #[test]
+    fn vector_check_can_stop_after_model_lookup_starts() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path();
+        crate::create(path, [crate::Input::plain("分块样本")])?;
+        crate::initialize_vectors(path)?;
+        let db = Connection::open(path.join("vectors.db"))?;
+        db.execute_batch(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4096)
+             INSERT INTO chunks SELECT i,1,i-1,0,3,'' FROM n;
+             INSERT INTO vectors SELECT id,'local:keep:1',zeroblob(4) FROM chunks;",
+        )?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let result = inspect(path, &stop, true, &|_| {
+            stop.store(true, Ordering::Relaxed);
+            false
+        });
+        assert!(stop.load(Ordering::Relaxed));
+        let err = result.err().expect("核对向量时应响应取消");
+        assert_eq!(
+            err.downcast_ref::<rusqlite::Error>()
+                .and_then(|e| e.sqlite_error_code()),
+            Some(rusqlite::ErrorCode::OperationInterrupted)
+        );
+        assert_eq!(
+            inspect(path, &Arc::default(), true, &|_| false)?.cache,
+            (0, 0)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn vector_checks_read_versions_from_the_covering_index() -> Result<()> {
+        // 检查查询计划，防止大正文随每个分块被反复读取。耗时随测试机变化。
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(include_str!("vectors.sql"))?;
+        db.execute_batch(
+            "ATTACH DATABASE ':memory:' AS corpus;
+             CREATE TABLE corpus.texts(id INTEGER PRIMARY KEY,body BLOB,spans BLOB,seq INTEGER);
+             CREATE INDEX corpus.texts_seq ON texts(seq);",
+        )?;
+        for action in ["SELECT count(*),sum(length(v))", "DELETE"] {
+            let mut stmt = db.prepare(&format!(
+                "EXPLAIN QUERY PLAN {VERSIONS} {action} FROM vectors WHERE {STALE_VECTOR}"
+            ))?;
+            let plan = stmt
+                .query_map(["[]"], |r| r.get::<_, String>(3))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            assert!(
+                plan.iter().any(|s| s.contains("COVERING INDEX texts_seq")),
+                "{plan:?}"
+            );
+            assert!(
+                plan.iter().any(|s| s.contains("MATERIALIZE versions")),
+                "{plan:?}"
+            );
+        }
+        Ok(())
+    }
 }

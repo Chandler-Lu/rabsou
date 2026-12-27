@@ -13,6 +13,8 @@ use std::{
 };
 use store::health::Library;
 
+const CLEANUP_BYTES_PER_SECOND: u64 = 50_000_000;
+
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Item {
@@ -228,7 +230,8 @@ pub fn inspect(data: &Path, stop: &Arc<AtomicBool>) -> Result<Report> {
         Item::Cache,
         storage.cache.0 as u64,
         storage.cache.1 as u64,
-        storage.cache.0 as u64 / 1000,
+        // 清理时会重新核对缓存。批量删除按数据量估算，沿用数据库整理的速率。
+        storage.cache_scan.as_secs() + (storage.cache.1 as u64).div_ceil(CLEANUP_BYTES_PER_SECOND),
         false,
     );
     report.add(
@@ -250,7 +253,7 @@ pub fn inspect(data: &Path, stop: &Arc<AtomicBool>) -> Result<Report> {
         Item::Vacuum,
         storage.free.0 as u64,
         storage.free.1 as u64,
-        report.vacuum_space / 50_000_000,
+        report.vacuum_space / CLEANUP_BYTES_PER_SECOND,
         false,
     );
     if damaged {
