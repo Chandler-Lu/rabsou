@@ -146,6 +146,41 @@ pub fn initialize(data: &Path) -> Result<()> {
     Ok(())
 }
 
+/// 体检只读配置和目录。用户自带模型暂时离线时仍保留相应缓存。
+pub fn missing_model(data: &Path) -> impl Fn(&str) -> bool {
+    let custom = fs::read(data.join(CONFIG))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Config>(&bytes).ok())
+        .map(|cfg| cfg.custom.iter().map(Record::id).collect::<Vec<_>>());
+    let missing = [BGE, E5]
+        .into_iter()
+        .filter(|id| {
+            builtin(data, id).is_ok_and(|model| {
+                model.assets.iter().all(|asset| {
+                    model
+                        .dir
+                        .join(asset.name)
+                        .try_exists()
+                        .is_ok_and(|exists| !exists)
+                })
+            })
+        })
+        .collect::<Vec<_>>();
+    move |key| {
+        let id = key
+            .strip_prefix("local:")
+            .unwrap_or(key)
+            .split(':')
+            .next()
+            .unwrap_or("");
+        missing.contains(&id)
+            || (id.starts_with("custom-")
+                && custom
+                    .as_ref()
+                    .is_some_and(|list| !list.iter().any(|known| known == id)))
+    }
+}
+
 pub fn selected_ocr(data: &Path) -> Result<String> {
     let _lock = lock(data)?;
     Ok(Config::load(data)?.ocr)

@@ -37,12 +37,14 @@ pub enum MonitorEvent {
     Progress(Vec<(i64, usize, usize)>),
     Upgrade(usize, usize),
     SpaceNeeded(u64),
+    Repaired(bool),
     Snapshot(Report, ScanStatus),
     Paused(bool),
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Control {
+    Repair(crate::health::Repair),
     Current,
     FormatsChanged,
     RefreshVectors,
@@ -252,13 +254,15 @@ fn clear_vectors(dir: &Path, model: &str) -> Result<()> {
 }
 
 pub(crate) enum Mode {
+    Repair,
     Once,
     Watch,
     Projects(store::egress::Plan),
 }
 
 pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
-    let watch = !matches!(mode, Mode::Once);
+    let once_repair = matches!(mode, Mode::Repair);
+    let watch = !matches!(mode, Mode::Once | Mode::Repair);
     let projects = matches!(mode, Mode::Projects(_));
     let mut writer = if projects && data.join("main.db").try_exists()? {
         let mut writer = store::Writer::open(data)?;
@@ -398,6 +402,18 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
         let previous = scanner.roots.clone();
         gate.wait();
         let jobs = commands.try_iter().collect::<Vec<_>>();
+        let mut repaired = None;
+        for job in &jobs {
+            if let Control::Repair(plan) = job {
+                drop(writer);
+                let result = crate::health::apply(&data, plan);
+                writer = store::Writer::open(&data)?;
+                repaired = Some(result.is_ok());
+                if result.is_ok() {
+                    initial = true;
+                }
+            }
+        }
         *gate.scanning.lock().unwrap() = true;
         let report = scanner.scan(&data, &mut writer, initial, &jobs, &gate, |counts| {
             if projects {
@@ -426,9 +442,12 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
                     &MonitorEvent::Snapshot(report, status),
                 )?;
                 let _ = vectors.try_send(());
-            } else {
+            } else if !once_repair {
                 ipc::send(&mut io::stdout().lock(), &report)?;
             }
+        }
+        if let Some(ok) = repaired {
+            ipc::send(&mut io::stdout().lock(), &MonitorEvent::Repaired(ok))?;
         }
         if !watch {
             return Ok(());

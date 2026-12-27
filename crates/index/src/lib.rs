@@ -5,7 +5,7 @@ mod initials;
 mod projection;
 use anyhow::{Result, ensure};
 pub use initials::initial;
-pub use projection::{SpaceNeeded, synchronize};
+pub use projection::{SpaceNeeded, rebuild, synchronize};
 use std::{collections::BTreeSet, fs, path::Path};
 use tantivy::{
     Index, IndexWriter, Searcher, TantivyDocument, Term,
@@ -96,6 +96,20 @@ impl Candidates {
     }
 
     /// 旧索引缺少长度字段，重建期间仍可回到原文库读取。
+    pub fn validate(&self, expected: usize, checksums: bool) -> Result<()> {
+        ensure!(
+            self.searcher.num_docs() == expected as u64,
+            "索引文档数不一致"
+        );
+        if checksums {
+            ensure!(
+                self.searcher.index().validate_checksum()?.is_empty(),
+                "索引段校验失败"
+            );
+        }
+        Ok(())
+    }
+
     pub fn lengths(&self) -> Result<Option<Vec<(i64, u32)>>> {
         if self.legacy {
             return Ok(None);

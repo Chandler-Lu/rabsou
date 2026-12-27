@@ -3,6 +3,7 @@
 pub mod archives;
 pub mod catalog;
 pub mod egress;
+pub mod health;
 mod migration;
 pub mod ocr;
 pub mod projects;

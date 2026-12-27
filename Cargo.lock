@@ -4473,6 +4473,7 @@ dependencies = [
  "indexer",
  "regex",
  "regex-syntax",
+ "rusqlite",
  "search",
  "serde",
  "serde_json",
@@ -5347,6 +5348,7 @@ version = "0.8.0"
 dependencies = [
  "anyhow",
  "blake3",
+ "fs4",
  "rmp-serde",
  "rusqlite",
  "serde",

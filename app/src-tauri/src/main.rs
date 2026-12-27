@@ -7,6 +7,7 @@ mod background;
 mod backup;
 mod diagnosis;
 mod evidence;
+mod health;
 mod history;
 mod login;
 mod models;
@@ -137,6 +138,7 @@ fn windows_folders() -> windows::core::Result<Vec<PathBuf>> {
 #[serde(tag = "event", content = "data", rename_all = "lowercase")]
 enum Update {
     Ready(Status),
+    Health(bool),
     Model(bool),
     Vectors(semantic::build::Progress),
     Warning(&'static str),
@@ -195,6 +197,7 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
         if data.join("main.db").is_file() {
             let _ = publish(&app, &data, None);
         }
+        app.state::<health::Health>().light_check(&app, &data);
         for _ in 0..2 {
             let plan = egress::load(&data)
                 .map(|v| v.policy.plan())
@@ -267,6 +270,7 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                             break;
                         }
                     }
+                    indexer::MonitorEvent::Repaired(ok) => app.state::<health::Health>().finish(ok),
                     indexer::MonitorEvent::Upgrade(done, total) => {
                         if total == 0 {
                             let _ = publish(&app, &data, None);
@@ -309,6 +313,7 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                     }
                 }
             }
+            app.state::<health::Health>().finish(false);
             state.controller.lock().unwrap().take();
         }
         let state = app.state::<Desktop>();
@@ -813,6 +818,7 @@ fn main() -> std::process::ExitCode {
         .manage(backup::Pending::default())
         .manage(output::Transfer::default())
         .manage(diagnosis::Reports::default())
+        .manage(health::Health::default())
         .manage(Desktop {
             temporary: Default::default(),
             paused: Default::default(),
@@ -828,6 +834,7 @@ fn main() -> std::process::ExitCode {
         })
         .setup(move |app| {
             if let Ok(dir) = data_dir(app.handle()) {
+                app.state::<health::Health>().begin(&dir);
                 tauri::async_runtime::spawn_blocking(move || local_models::initialize(&dir));
             }
             background::setup(app)?;
@@ -837,6 +844,10 @@ fn main() -> std::process::ExitCode {
         })
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
+            health::check_index,
+            health::stop_check,
+            health::repair_index,
+            health::save_check,
             adhoc::adhoc_open,
             adhoc::adhoc_close,
             output::export_results,
@@ -949,6 +960,9 @@ fn main() -> std::process::ExitCode {
             }
             if matches!(event, tauri::RunEvent::Exit) {
                 background::shutdown(app);
+                if let Ok(dir) = data_dir(app) {
+                    health::shutdown(&dir);
+                }
                 rabsou::cleanup_copies(&std::env::temp_dir());
                 app.state::<Desktop>().current.lock().unwrap().take();
             }

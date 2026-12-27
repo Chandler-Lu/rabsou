@@ -157,11 +157,88 @@ fn excluded(name: &str, relative: &str, patterns: &[Pattern]) -> bool {
         .any(|p| p.matches_with(&relative, options) || p.matches_with(&name, options))
 }
 
+type Boundaries = BTreeMap<i64, BTreeSet<PathBuf>>;
+
+fn root_boundaries(
+    roots: &[Root],
+    projects: &store::projects::Projects,
+) -> (BTreeMap<PathBuf, i64>, Boundaries) {
+    // 仅当每个包含父目录的项目都单列了该子目录时，才可跳过父目录下的这棵子树。
+    let paths: BTreeMap<_, _> = roots
+        .iter()
+        .filter_map(|r| Some((r.path()?, r.id)))
+        .collect();
+    let mut boundaries: BTreeMap<_, BTreeSet<_>> =
+        roots.iter().map(|r| (r.id, BTreeSet::new())).collect();
+    for (path, child) in &paths {
+        for parent in path.ancestors().skip(1).filter_map(|path| paths.get(path)) {
+            if projects
+                .items
+                .iter()
+                .all(|p| !p.roots.contains(parent) || p.roots.contains(child))
+            {
+                boundaries.get_mut(parent).unwrap().insert(path.clone());
+            }
+        }
+    }
+    (paths, boundaries)
+}
+
+pub(crate) fn changes(
+    data: &Path,
+    db: &store::Reader,
+    stop: &std::sync::atomic::AtomicBool,
+) -> Result<[u64; 4]> {
+    let roots = db.roots()?;
+    let (_, bounds) = root_boundaries(&roots, &db.projects()?);
+    let formats = Formats::load(data)?;
+    let mut old = db.scan_files()?;
+    let mut counts = [0; 4];
+    for root in roots {
+        ensure!(
+            !stop.load(std::sync::atomic::Ordering::Relaxed),
+            "已停止体检"
+        );
+        let mut seen = Vec::new();
+        if inventory(
+            &root,
+            &bounds[&root.id],
+            data,
+            &formats,
+            Some(stop),
+            |_, _| {},
+            |_, meta| seen.push(meta),
+        )
+        .is_err()
+        {
+            ensure!(
+                !stop.load(std::sync::atomic::Ordering::Relaxed),
+                "已停止体检"
+            );
+            counts[3] += 1;
+            continue;
+        }
+        for meta in seen {
+            match old.remove(&(root.id, meta.relative)) {
+                None => counts[0] += 1,
+                Some(row) if row.mtime != meta.mtime || row.size != meta.size => counts[1] += 1,
+                _ => {}
+            }
+        }
+        counts[2] += old
+            .range((root.id, String::new())..)
+            .take_while(|((id, _), _)| *id == root.id)
+            .count() as u64;
+    }
+    Ok(counts)
+}
+
 fn inventory(
     root: &Root,
     boundaries: &BTreeSet<PathBuf>,
     data: &Path,
     formats: &Formats,
+    stop: Option<&std::sync::atomic::AtomicBool>,
     mut unknown: impl FnMut(&Path, String),
     mut visit: impl FnMut(Kind, FileMeta),
 ) -> Result<()> {
@@ -176,6 +253,10 @@ fn inventory(
     let mut stack = vec![base.clone()];
     while let Some(dir) = stack.pop() {
         for entry in fs::read_dir(dir)? {
+            ensure!(
+                !stop.is_some_and(|s| s.load(std::sync::atomic::Ordering::Relaxed)),
+                "已停止体检"
+            );
             let entry = entry?;
             let kind = entry.file_type()?;
             if kind.is_symlink() {
@@ -263,6 +344,7 @@ pub fn temporary_with_formats(
         &BTreeSet::new(),
         &data.canonicalize()?,
         formats,
+        None,
         |_, _| {},
         |kind, meta| {
             recent.insert((meta.mtime, meta.relative), (kind, meta.size));
@@ -457,7 +539,8 @@ impl Scanner {
                     rescan.insert(*root);
                 }
                 Control::Plan(plan) => self.plan = plan.clone(),
-                Control::Current
+                Control::Repair(_)
+                | Control::Current
                 | Control::FormatsChanged
                 | Control::Pause(_)
                 | Control::Recognized(_)
@@ -467,24 +550,7 @@ impl Scanner {
             }
         }
         rescan.extend(rebuild.iter().copied());
-        // 仅当每个包含父目录的项目都单列了该子目录时，才可跳过父目录下的这棵子树。
-        let paths: BTreeMap<_, _> = roots
-            .iter()
-            .filter_map(|r| Some((r.path()?, r.id)))
-            .collect();
-        let mut boundaries: BTreeMap<_, BTreeSet<_>> =
-            roots.iter().map(|r| (r.id, BTreeSet::new())).collect();
-        for (path, child) in &paths {
-            for parent in path.ancestors().skip(1).filter_map(|path| paths.get(path)) {
-                if projects
-                    .items
-                    .iter()
-                    .all(|p| !p.roots.contains(parent) || p.roots.contains(child))
-                {
-                    boundaries.get_mut(parent).unwrap().insert(path.clone());
-                }
-            }
-        }
+        let (paths, boundaries) = root_boundaries(&roots, &projects);
         let changed_roots =
             roots != self.roots || boundaries != self.boundaries || self.projects != memberships;
         let mut stats_changed = false;
@@ -553,6 +619,7 @@ impl Scanner {
                 &boundaries[&root.id],
                 data,
                 &formats,
+                None,
                 |path, ext| {
                     formats::count_unknown(&mut stats, &projects, &paths, root.id, path, ext)
                 },

@@ -2,6 +2,9 @@
 <script setup lang="ts">
 import { feedback } from './locales/feedback'
 import FormatDialog from './FormatDialog.vue'
+import HealthDialog from './HealthDialog.vue'
+import { healthText } from './messages'
+const health = ref<InstanceType<typeof HealthDialog>>()
 import { formatsText } from './messages'
 import AboutSection from './AboutSection.vue'
 import BackupDialog from './BackupDialog.vue'
@@ -118,10 +121,11 @@ async function save() {
   } finally { saving.value = false }
 }
 
-defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => models.value?.show(), needModel: () => models.value?.need() })
+defineExpose({ show, health: () => health.value?.show(), formats: () => formatDialog.value?.show(), models: () => models.value?.show(), needModel: () => models.value?.need() })
 </script>
 
 <template>
+  <HealthDialog ref="health" />
   <FormatDialog ref="formatDialog" />
   <SynonymDialog ref="synonyms" @changed="emit('dictionary')" />
   <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading" @close="shown = false"
@@ -198,6 +202,10 @@ defineExpose({ show, formats: () => formatDialog.value?.show(), models: () => mo
         <button type="button" class="open-formats" @click="formatDialog?.show()">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h4"/></svg>
           {{ formatsText.title }}<span aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="open-health" @click="health?.show()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM2 12h5l2-4 4 8 2-4h7"/></svg>
+          {{ healthText.title }}<span aria-hidden="true">›</span>
         </button>
         <button type="button" class="open-mcp" :disabled="saving" @click="mcpOpen = true">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8m-5 9v4"/></svg>

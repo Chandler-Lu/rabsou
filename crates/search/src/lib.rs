@@ -121,6 +121,41 @@ pub fn synchronize(dir: &Path) -> Result<usize> {
 
 pub use index::SpaceNeeded;
 
+/// 校验同一快照的序号、文档数和均匀抽取的正文片段。
+pub fn check_index(dir: &Path, full: bool, stop: &std::sync::atomic::AtomicBool) -> Result<()> {
+    let db = Reader::open(dir)?;
+    let index = Candidates::open(dir, db.sequence()?)?;
+    let count = db.text_count()?;
+    index.validate(count, full)?;
+    if count == 0 {
+        return Ok(());
+    }
+    let ids = db.text_ids_after(0)?;
+    for i in 0..count.min(200) {
+        ensure!(
+            !stop.load(std::sync::atomic::Ordering::Relaxed),
+            "已停止体检"
+        );
+        let id = ids[i * count / count.min(200)];
+        let body = db.body(id)?;
+        if let Some(gram) = text::trigrams(&body).next() {
+            let plan = index::Plan::Lit(gram.iter().collect());
+            ensure!(index.ids(&plan)?.contains(&id), "抽样反查失败");
+        }
+    }
+    Ok(())
+}
+
+pub fn rebuild_index(dir: &Path) -> Result<usize> {
+    let db = Reader::open(dir)?;
+    index::rebuild(dir, db.sequence()?, |_, after| {
+        Ok(db
+            .text_ids_after(after)?
+            .into_iter()
+            .map(move |id| Ok((id, Some(db.body(id)?)))))
+    })
+}
+
 pub fn synchronize_progress(
     dir: &Path,
     mut progress: impl FnMut(usize, usize) -> Result<()>,

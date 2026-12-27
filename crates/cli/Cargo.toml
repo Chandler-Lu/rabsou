@@ -24,6 +24,7 @@ indexer.workspace = true
 store.workspace = true
 
 [dev-dependencies]
+rusqlite = "0.44"
 blake3.workspace = true
 zip = { version="9",default-features=false,features=["deflate-flate2"] }
 

@@ -38,9 +38,21 @@ pub fn initialize_vectors(dir: &Path) -> Result<()> {
 }
 
 pub struct Writer {
-    db: Connection,
+    pub(crate) db: Connection,
     // 系统在进程被杀后自动释放。保护范围覆盖 SQLite 提交和随后写入的 Tantivy 批次。
     _lock: fs::File,
+}
+
+pub(crate) fn lock_writer(dir: &Path) -> Result<fs::File> {
+    let lock = fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join(".writer.lock"))?;
+    lock.try_lock()
+        .map_err(|_| anyhow::anyhow!("已有索引进程在写入"))?;
+    Ok(lock)
 }
 
 impl Writer {
@@ -52,14 +64,7 @@ impl Writer {
 
     /// 打开已有库。允许首次建表期间被中断留下的空文件，拒绝接管无关的数据库。
     pub fn open(dir: &Path) -> Result<Self> {
-        let lock = fs::File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(dir.join(".writer.lock"))?;
-        lock.try_lock()
-            .map_err(|_| anyhow::anyhow!("已有索引进程在写入"))?;
+        let lock = lock_writer(dir)?;
         let mut db = connect(&dir.join("main.db"), false)?;
         super::migration::upgrade(&mut db, super::migration::MAIN)?;
         Ok(Self { db, _lock: lock })

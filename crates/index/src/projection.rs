@@ -228,6 +228,16 @@ pub fn synchronize<I: IntoIterator<Item = Change>>(
         }
         return write(index, seq, rows(Some(meta.seq), 0)?, None, true);
     }
+    rebuild(dir, seq, rows)
+}
+
+/// 主动修复时使用新段，不复用当前可能损坏的索引。
+pub fn rebuild<I: IntoIterator<Item = Change>>(
+    dir: &Path,
+    seq: i64,
+    rows: impl FnOnce(Option<i64>, i64) -> Result<I>,
+) -> Result<usize> {
+    let path = dir.join("index");
     let next = dir.join("index-next");
     let size = footprint(&path)?;
     let (index, after) = stage(&next, seq)?;

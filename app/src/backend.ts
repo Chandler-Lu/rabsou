@@ -114,7 +114,13 @@ export type CatalogItem = {
   id: number, name: string, relative: string, root: number, failure: string | null, limit?: string | null, partial: boolean, offline: boolean
 }
 export type Counts = [number, number, number][]
-type Update = { event: 'upgrade', data: [number, number] } | { event: 'spaceneeded', data: number } | { event: 'current', data: [number, string][] } | { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
+export type HealthItem = 'database' | 'index' | 'changes' | 'orphans' | 'cache' | 'stuck' | 'temporary' | 'vacuum'
+export type HealthReport = {
+  findings: { item: HealthItem, status: 'normal' | 'repair' | 'cleanup' | 'skipped', count: number, bytes: number, seconds: number, reread: boolean }[]
+  broken: ('main' | 'user' | 'vectors')[], backup: boolean, changes: [number, number, number, number], vacuumSpace: number
+}
+
+type Update = { event: 'health', data: boolean } | { event: 'upgrade', data: [number, number] } | { event: 'spaceneeded', data: number } | { event: 'current', data: [number, string][] } | { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]
@@ -246,6 +252,10 @@ function core() {
 }
 
 export const backend = {
+  checkIndex: () => core().invoke<HealthReport>('check_index'),
+  stopCheck: () => core().invoke<void>('stop_check'),
+  saveCheck: () => core().invoke<boolean>('save_check'),
+  repairIndex: (selected: HealthItem[], confirmMain: boolean) => core().invoke<void>('repair_index', { plan: { selected, confirmMain } }),
   adhocOpen(path: string, receive: (data: ParseProgress) => void) {
     const onEvent = new (core().Channel)<ParseProgress>()
     onEvent.onmessage = receive

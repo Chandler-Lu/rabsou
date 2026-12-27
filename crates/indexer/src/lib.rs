@@ -13,6 +13,7 @@ mod recognize;
 mod scan;
 pub use scan::{Report, exclusion, temporary_files, temporary_with_formats};
 pub type Pages = Vec<Vec<text::OcrLine>>;
+pub mod health;
 pub mod migration;
 mod roots;
 mod volumes;
@@ -94,6 +95,7 @@ enum Request {
     Samples(PathBuf),
     Extract(PathBuf),
     Recover(PathBuf),
+    Repair(PathBuf, health::Repair),
     Index { data: PathBuf, watch: bool },
     WatchProjects(PathBuf, store::egress::Plan),
 }
@@ -143,6 +145,15 @@ fn worker() -> io::Result<()> {
             let _writer = store::Writer::create(&data).map_err(io::Error::other)?;
             search::synchronize(&data).map_err(io::Error::other)?;
             ipc::send(&mut io::stdout().lock(), &())
+        }
+        Request::Repair(data, plan) => {
+            let repaired = health::apply(&data, &plan).and_then(|scan| {
+                if scan {
+                    watch::run(&data, watch::Mode::Repair)?;
+                }
+                Ok(())
+            });
+            ipc::send(&mut io::stdout().lock(), &repaired.is_ok())
         }
         Request::Recover(data) => {
             let (_writer, pending, replayed) = restore(&data)?;

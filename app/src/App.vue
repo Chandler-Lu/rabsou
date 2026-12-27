@@ -20,7 +20,7 @@ import SnippetText from './SnippetText.vue'
 import CatalogDialog from './CatalogDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import EvidenceDialog from './EvidenceDialog.vue'
-import { evidenceText } from './messages'
+import { evidenceText, healthText } from './messages'
 import AnswerDialog from './AnswerDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
@@ -118,6 +118,7 @@ async function context(event: MouseEvent, id: number) {
 }
 const privacy = ref<InstanceType<typeof PrivacyDialog>>()
 const counts = ref<Counts>([])
+const checkSuggested = ref(false)
 const upgrading = ref<[number, number]>()
 const paused = ref(false)
 const indexing = computed(() => {
@@ -250,6 +251,7 @@ async function monitor() {
   }
   try {
     await backend.monitor(message => {
+      if (message.event === 'health') { checkSuggested.value = message.data; return }
       if (message.event === 'upgrade') {
         upgrading.value = message.data[1] ? message.data : undefined
         return
@@ -438,6 +440,10 @@ onUnmounted(() => {
       @rebuilding="rebuilding = status.projectId" @closed="input?.focus()" />
     <FilterDialog v-if="status && (active || temporary)" ref="filterDialog" :generation="status.generation" :within="within" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
+    <aside v-if="checkSuggested" role="status">{{ healthText.suggest }}
+      <button @click="settings?.health(); checkSuggested = false">{{ healthText.title }}</button>
+      <button @click="checkSuggested = false">{{ f.dismiss }}</button>
+    </aside>
     <aside v-if="upgrading" role="status">
       {{ f.upgrading }}
       <progress :max="upgrading[1]" :value="upgrading[0]" :aria-label="f.upgrading" />
