@@ -24,14 +24,15 @@ fn main() -> ExitCode {
     }
     let Some(options) = Options::parse(args) else {
         eprintln!(
-            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | check [--repair <项目列表>] [--confirm-main] | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--sort default|score|size|mtime|type] [--asc] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录> | bench <目录> | bench [<公开语料目录>] --scale <文件数>)"
+            "用法：rabsou-cli [--data <目录>] [--json] (root add <目录> | root list | root remove <编号> | index [--watch] | status | check [--repair <项目列表>] [--confirm-main] [--report <文件>] | search <查询> [--regex] [--word] [--case] [--name-only] [--ext pdf,docx] [--root <编号>] [--since <日期>] [--until <日期>] [--sort default|score|size|mtime|type] [--asc] [--limit 50] | selftest [--queries <正整数>] | extract <文件> [--spans] | samples <目录> | bench <目录> | bench [<公开语料目录>] --scale <文件数>)"
         );
         return ExitCode::from(2);
     };
     let queries = match options.command {
-        Command::Check(plan) => {
-            return match health::run(options.data, options.json, plan) {
-                Ok(()) => ExitCode::SUCCESS,
+        Command::Check(plan, output) => {
+            return match health::run(options.data, options.json, plan, output) {
+                Ok(true) => ExitCode::from(2),
+                Ok(false) => ExitCode::SUCCESS,
                 Err(_) => {
                     eprintln!(
                         "体检或修复未完成，请检查目录权限、写入锁和个人库备份。重建原文库须另加 --confirm-main"
@@ -140,7 +141,7 @@ enum Command {
     Bench(PathBuf),
     Scale(Option<PathBuf>, usize),
     Catalog(Operation),
-    Check(indexer::health::Repair),
+    Check(indexer::health::Repair, Option<PathBuf>),
 }
 
 struct Options {
@@ -165,9 +166,17 @@ impl Options {
             match arg.to_str()? {
                 "--data" if data.is_none() => data = Some(PathBuf::from(args.next()?)),
                 "--json" if !json => json = true,
-                "check" if command.is_none() => command = Some(Command::Check(Default::default())),
+                "check" if command.is_none() => {
+                    command = Some(Command::Check(Default::default(), None))
+                }
+                "--report" => {
+                    let Some(Command::Check(_, target @ None)) = &mut command else {
+                        return None;
+                    };
+                    *target = Some(PathBuf::from(args.next()?));
+                }
                 "--repair" => {
-                    let Some(Command::Check(plan)) = &mut command else {
+                    let Some(Command::Check(plan, _)) = &mut command else {
                         return None;
                     };
                     if !plan.selected.is_empty() {
@@ -182,7 +191,7 @@ impl Options {
                     }
                 }
                 "--confirm-main" => {
-                    let Some(Command::Check(plan)) = &mut command else {
+                    let Some(Command::Check(plan, _)) = &mut command else {
                         return None;
                     };
                     if plan.confirm_main

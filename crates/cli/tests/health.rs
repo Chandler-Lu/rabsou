@@ -17,7 +17,15 @@ fn cli(data: &Path, args: &[&str]) -> Result<Vec<u8>> {
         .arg("--json")
         .args(args)
         .output()?;
-    ensure!(output.status.success(), "命令失败 {}", args[0]);
+    if args[0] == "check" && !output.stdout.is_empty() {
+        let report = serde_json::from_slice::<Report>(&output.stdout)?;
+        assert_eq!(
+            output.status.code(),
+            Some(if report.issues() { 2 } else { 0 })
+        );
+    } else {
+        ensure!(output.status.success(), "命令失败 {}", args[0]);
+    }
     Ok(output.stdout)
 }
 
@@ -45,7 +53,13 @@ fn inspect(dir: &Path) -> Result<Report> {
             .map(|name| blake3::hash(&fs::read(dir.join(name)).unwrap()))
     };
     let before = digest();
-    let bytes = cli(dir, &["check"])?;
+    let report = tempfile::tempdir()?;
+    let path = report.path().join("report.json");
+    let bytes = cli(dir, &["check", "--report", path.to_str().unwrap()])?;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes)?,
+        serde_json::from_slice::<serde_json::Value>(&fs::read(&path)?)?
+    );
     assert_eq!(before, digest());
     let raw = std::str::from_utf8(&bytes)?;
     for private in [

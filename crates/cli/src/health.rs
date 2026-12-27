@@ -3,7 +3,12 @@ use anyhow::{Result, ensure};
 use indexer::health::{self, Repair, Status};
 use std::{path::PathBuf, sync::Arc};
 
-pub fn run(data: Option<PathBuf>, json: bool, plan: Repair) -> Result<()> {
+pub fn run(
+    data: Option<PathBuf>,
+    json: bool,
+    plan: Repair,
+    output: Option<PathBuf>,
+) -> Result<bool> {
     let dir = match data {
         Some(path) => path,
         None => rabsou_cli::default_dir()?,
@@ -20,6 +25,12 @@ pub fn run(data: Option<PathBuf>, json: bool, plan: Repair) -> Result<()> {
         );
         ensure!(health::repair(&dir, plan)?, "修复未完成");
         report = health::inspect(&dir, &Arc::default())?;
+    }
+    let issues = report.issues();
+    if let Some(file) = output {
+        use std::io::Write;
+        let bytes = serde_json::to_vec_pretty(&report)?;
+        std::fs::File::create_new(file)?.write_all(&bytes)?;
     }
     if json {
         println!("{}", serde_json::to_string(&report)?);
@@ -54,5 +65,5 @@ pub fn run(data: Option<PathBuf>, json: bool, plan: Repair) -> Result<()> {
             );
         }
     }
-    Ok(())
+    Ok(issues)
 }
