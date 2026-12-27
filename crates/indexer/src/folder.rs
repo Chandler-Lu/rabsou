@@ -81,7 +81,7 @@ pub(crate) fn visit(db: &Reader, mut push: impl FnMut(FileRecord) -> Result<()>)
     let stored = db.archive_files()?;
     let mut members = crate::member::resolve(db, &stored, &roots)?;
     drop(stored);
-    db.visit_files(|file| {
+    db.visit_listing(|file| {
         let root = roots
             .get(&file.meta.root)
             .ok_or_else(|| anyhow::anyhow!("文件夹已移除"))?;

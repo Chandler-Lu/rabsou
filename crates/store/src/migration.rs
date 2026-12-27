@@ -98,6 +98,12 @@ pub(super) fn upgrade(db: &mut Connection, steps: &[Migration]) -> Result<()> {
 }
 
 #[cfg(test)]
+use crate as database;
+#[cfg(test)]
+#[path = "../../../tests/release/personal.rs"]
+mod personal;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -122,7 +128,7 @@ mod tests {
                 from: 1,
                 rewrite: Some(|tx, after, limit| {
                     let last = rows(tx, after, limit)?;
-                    if after == 500 {
+                    if after == std::env::var(CHILD)?.parse::<i64>()? {
                         std::fs::write("in-transaction", b"")?;
                         std::thread::sleep(Duration::from_secs(30));
                     }
@@ -139,31 +145,36 @@ mod tests {
         db.execute_batch(include_str!("schema.sql"))?;
         db.execute_batch("INSERT INTO meta VALUES ('schema_version','1'),('norm_version','1'),('commit_seq','0');
             CREATE TABLE sample(id INTEGER PRIMARY KEY, visits INTEGER);
-            WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<1001)
+            WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<2501)
             INSERT INTO sample SELECT i, 0 FROM ids;")?;
         drop(db);
-        let mut worker = Command::new(std::env::current_exe()?)
-            .args([
-                "--exact",
-                "migration::tests::killed_rewrite_keeps_the_last_commit",
-            ])
-            .env(CHILD, "1")
-            .current_dir(dir.path())
-            .spawn()?;
-        for _ in 0..500 {
-            if dir.path().join("in-transaction").exists() || worker.try_wait()?.is_some() {
-                break;
+        let preserved = personal::seed(dir.path())?;
+        for cut in [0, 500, 1000, 1500, 2000] {
+            let mut worker = Command::new(std::env::current_exe()?)
+                .args([
+                    "--exact",
+                    "migration::tests::killed_rewrite_keeps_the_last_commit",
+                ])
+                .env(CHILD, cut.to_string())
+                .current_dir(dir.path())
+                .spawn()?;
+            for _ in 0..500 {
+                if dir.path().join("in-transaction").exists() || worker.try_wait()?.is_some() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
             }
-            std::thread::sleep(Duration::from_millis(10));
+            worker.kill()?;
+            assert!(!worker.wait()?.success());
+            std::fs::remove_file(dir.path().join("in-transaction"))?;
+            assert_eq!(personal::snapshot(dir.path())?, preserved);
+            let db = crate::writer::connect(&path, false)?;
+            assert_eq!(
+                db.query_row("SELECT sum(visits) FROM sample", [], |r| r.get::<_, i64>(0))?,
+                cut
+            );
         }
-        worker.kill()?;
-        assert!(!worker.wait()?.success());
-        assert!(dir.path().join("in-transaction").exists());
         let mut db = crate::writer::connect(&path, false)?;
-        assert_eq!(
-            db.query_row("SELECT sum(visits) FROM sample", [], |r| r.get::<_, i64>(0))?,
-            500
-        );
         upgrade(
             &mut db,
             &[Migration {
@@ -175,8 +186,9 @@ mod tests {
         assert_eq!(
             db.query_row("SELECT count(*) FROM sample WHERE visits=1", [], |r| r
                 .get::<_, i64>(0))?,
-            1001
+            2501
         );
+        assert_eq!(personal::snapshot(dir.path())?, preserved);
         Ok(())
     }
 

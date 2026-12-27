@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 真索引进程、合成工作簿和进程内模拟应答。可指定已安装的高精度模型做五次中断测试。
+#[path = "../../../tests/release/personal.rs"]
+mod personal;
 use indexer::{Control, Monitor, MonitorEvent};
 use rust_xlsxwriter::{Image, Workbook};
 use std::{
@@ -8,6 +10,7 @@ use std::{
     process::ExitCode,
     time::{Duration, Instant},
 };
+use store as database;
 
 fn sample(dir: &Path) {
     fs::create_dir_all(dir).unwrap();
@@ -144,6 +147,7 @@ fn interruptions(model_dir: &Path) {
         )
         .unwrap();
     }
+    let preserved = personal::seed(&data).unwrap();
     for cut in [1, 2, 3, 4, 5, 0] {
         let mut monitor = Monitor::start(&data).unwrap();
         let _sender = monitor.take_sender().unwrap();
@@ -153,12 +157,14 @@ fn interruptions(model_dir: &Path) {
             match monitor.next_event().unwrap() {
                 MonitorEvent::Recognition(done, 9, _, _) if cut > 0 && done >= cut => {
                     drop(monitor);
+                    assert_eq!(personal::snapshot(&data).unwrap(), preserved);
                     assert_eq!(count(&data, "正文准备"), 1);
                     println!("强制中断进度={done} 正文可搜=1");
                     break;
                 }
                 MonitorEvent::PicturesReady(model, pages, reused) => {
                     assert_eq!(cut, 0);
+                    assert_eq!(personal::snapshot(&data).unwrap(), preserved);
                     assert!(!model && reused >= 6 && pages + reused == 9);
                     println!("恢复后识别={pages} 复用={reused} 合计=9");
                     return;

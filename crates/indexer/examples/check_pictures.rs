@@ -75,6 +75,42 @@ fn compare(old: &Path, path: &Path, count: u32, engine: Option<&Recognizer>) {
     assert!(new_time * 10 <= old_time);
 }
 
+// 同一张合成图片同时出现在工作簿和两类富文本文档中。
+fn containers(old: &Path, dir: &Path, engine: Option<&Recognizer>) {
+    let mut child = Command::new(old)
+        .arg("--parser")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    for ext in ["odt", "epub"] {
+        let path = dir.join(format!("sample.{ext}"));
+        ipc::send(child.stdin.as_mut().unwrap(), &path).unwrap();
+        let previous: Result<indexer::Extracted, Failure> =
+            ipc::receive(child.stdout.as_mut().unwrap()).unwrap();
+        let previous = previous.unwrap();
+        let current = indexer::extract_file(path).unwrap();
+        assert!(previous.document.text.contains("图文样本"));
+        assert_eq!(previous.document.text, current.document.text);
+        assert!(previous.pictures.is_empty() && current.pictures.is_empty());
+        println!("{ext} 正文差异=0 原版枚举图片=0 新版枚举图片=0");
+    }
+    drop(child.stdin.take());
+    child.wait().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("sample.xlsx");
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let sheet = book.add_worksheet();
+    sheet.write_string(0, 0, "图文样本").unwrap();
+    let image = rust_xlsxwriter::Image::new(dir.join("image.png")).unwrap();
+    for i in 0..24 {
+        sheet.insert_image(1 + i * 40, 0, &image).unwrap();
+    }
+    book.save(&path).unwrap();
+    compare(old, &path, 24, engine);
+}
+
 fn main() -> ExitCode {
     if let Some(code) = indexer::run_child() {
         return code;
@@ -85,6 +121,9 @@ fn main() -> ExitCode {
     let engine = args
         .get(2)
         .map(|p| Recognizer::open(Path::new(p), Model::Medium).unwrap());
+    if dir.join("image.png").exists() {
+        containers(old, dir, engine.as_ref());
+    }
     compare(old, &dir.join("slides.pptx"), 70, engine.as_ref());
     compare(old, &dir.join("report.docx"), 45, engine.as_ref());
     ExitCode::SUCCESS

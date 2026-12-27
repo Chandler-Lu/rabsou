@@ -119,7 +119,7 @@ pub fn synchronize(dir: &Path) -> Result<usize> {
     synchronize_progress(dir, |_, _| Ok(()))
 }
 
-pub use index::SpaceNeeded;
+pub use index::{SpaceNeeded, merge_idle};
 
 /// 校验同一快照的序号、文档数和均匀抽取的正文片段。
 pub fn check_index(dir: &Path, full: bool, stop: &std::sync::atomic::AtomicBool) -> Result<()> {

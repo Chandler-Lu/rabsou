@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """独立按合成文件计算分数和完整顺序，只从索引库读取文件编号。"""
+import argparse
 from contextlib import closing
 from dataclasses import dataclass
 import json
@@ -87,7 +88,7 @@ def generate(root):
     return originals
 
 
-def reference(files, query):
+def reference(files, query, legacy):
     flags = 0 if '--case' in query.flags else re.IGNORECASE
     terms = [re.compile(pattern, flags) for pattern in query.terms]
     scope = [f for f in files if not query.exts or f.ext in query.exts]
@@ -105,7 +106,16 @@ def reference(files, query):
     average = sum(len(f.body) for f in scope) / n if n else 0
     weights = []
     for i in range(len(terms)):
-        df = sum(bool(ns[i] or cs[i]) for _, ns, cs in verified)
+        if legacy or '--regex' in query.flags:
+            df = sum(bool(ns[i] or cs[i]) for _, ns, cs in verified)
+        else:
+            # 该组样本的索引候选可由短词直接求出。先计算每个词的独立文档频率，
+            # 再核对排除、大小写和全词。名称与正文在同一文件内只计一次。
+            candidate = (re.compile(re.escape(query.text), re.IGNORECASE)
+                         if '--case' in query.flags or '--word' in query.flags else terms[i])
+            df = sum(bool(terms[i].search(f.name) or
+                          ('--name-only' not in query.flags and candidate.search(f.body)))
+                     for f in scope)
         weights.append(math.log(1 + (n - df + 0.5) / (df + 0.5)))
     rows = {}
     for f, names, counts in verified:
@@ -135,7 +145,7 @@ def ordered(rows, key, asc):
     return ids
 
 
-def check(cli, base):
+def check(cli, base, legacy):
     root, data = base / 'files', base / 'index'
     root.mkdir()
     originals = generate(root)
@@ -162,7 +172,7 @@ def check(cli, base):
     checked = orders = 0
     maximum = 0.0
     for number, q in enumerate(QUERIES):
-        expected = reference(files, q)
+        expected = reference(files, q, legacy)
         args = ['search', q.text, *q.flags]
         if q.exts:
             args.extend(['--ext', ','.join(q.exts)])
@@ -190,7 +200,7 @@ def check(cli, base):
         (['--asc'], 'default', True, 50),
         (['--sort', 'size', '--asc', '--limit', '3'], 'size', True, 3),
     ]:
-        expected = reference(files, QUERIES[0])
+        expected = reference(files, QUERIES[0], legacy)
         result = run('search', QUERIES[0].text, *args)
         if result['total'] != len(expected) or [h['fileId'] for h in result['hits']] != ordered(expected, sort, asc)[:limit]:
             raise ValueError('默认排序或截取顺序不符')
@@ -199,12 +209,16 @@ def check(cli, base):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument("cli", type=Path)
+    parser.add_argument("--v07", action="store_true", help="按 v0.7 的交集频率公式复核旧版")
+    options = parser.parse_args()
     try:
         with tempfile.TemporaryDirectory() as tmp:
-            program = Path(sys.argv[1]).resolve()
+            program = options.cli.resolve()
             if os.name == 'nt' and program.suffix != '.exe':
                 program = program.with_suffix('.exe')
-            check(program, Path(tmp))
+            check(program, Path(tmp), options.v07)
     except ValueError as error:
         if type(error) is ValueError:
             sys.exit(str(error))

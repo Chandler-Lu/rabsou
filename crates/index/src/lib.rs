@@ -5,7 +5,7 @@ mod initials;
 mod projection;
 use anyhow::{Result, ensure};
 pub use initials::initial;
-pub use projection::{SpaceNeeded, rebuild, synchronize};
+pub use projection::{SpaceNeeded, merge_idle, rebuild, synchronize};
 use std::{collections::BTreeSet, fs, path::Path};
 use tantivy::{
     Index, IndexWriter, Searcher, TantivyDocument, Term,

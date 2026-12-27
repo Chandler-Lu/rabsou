@@ -237,6 +237,8 @@ fn tcp_external_address_is_blocked_and_redirect_is_not_followed() {
                     _ => panic!("假服务器没有收到对照请求"),
                 }
             };
+            // 监听套接字采用非阻塞模式，接收请求时须等待客户端写入。
+            stream.set_nonblocking(false).unwrap();
             stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
             let mut request = [0; 2048];
             assert!(stream.read(&mut request).unwrap() > 0);

@@ -225,6 +225,10 @@ impl Queue {
         self.state.lock().unwrap().preview = id;
     }
 
+    pub(crate) fn idle(&self) -> bool {
+        self.state.lock().unwrap().active.is_empty()
+    }
+
     pub fn paused(&self) -> bool {
         self.state.lock().unwrap().paused
     }

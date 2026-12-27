@@ -116,11 +116,11 @@ fn write(
     }
     // 重建合并也可能被中断，合并成功后再发布完整标记。
     commit(&mut writer, seq, after.map(|_| previous))?;
-    let ids = index.searchable_segment_ids()?;
-    if merge && ids.len() > 1 && (after.is_some() || ids.len() > 8) {
-        writer.merge(&ids).wait()?;
-    }
     if after.is_some() {
+        let ids = index.searchable_segment_ids()?;
+        if merge && ids.len() > 1 {
+            writer.merge(&ids).wait()?;
+        }
         commit(&mut writer, seq, None)?;
     }
     writer.wait_merging_threads()?;
@@ -226,9 +226,28 @@ pub fn synchronize<I: IntoIterator<Item = Change>>(
         if meta.seq == seq {
             return Ok(0);
         }
-        return write(index, seq, rows(Some(meta.seq), 0)?, None, true);
+        return write(index, seq, rows(Some(meta.seq), 0)?, None, false);
     }
     rebuild(dir, seq, rows)
+}
+
+/// 调用者持有索引写入权。仅在增量任务已空闲且预留空间充足时整理已提交段。
+pub fn merge_idle(dir: &Path) -> Result<bool> {
+    let path = dir.join("index");
+    let (index, payload) = open(&path)?;
+    let ids = index.searchable_segment_ids()?;
+    if payload.last_id.is_some()
+        || ids.len() <= 8
+        || fs4::available_space(dir)? < footprint(&path)?.saturating_mul(3)
+    {
+        return Ok(false);
+    }
+    index.tokenizers().register("tri", Trigram);
+    let mut writer: IndexWriter = index.writer_with_num_threads(1, 32 << 20)?;
+    writer.set_merge_policy(Box::new(NoMergePolicy));
+    writer.merge(&ids).wait()?;
+    writer.wait_merging_threads()?;
+    Ok(true)
 }
 
 /// 主动修复时使用新段，不复用当前可能损坏的索引。
@@ -338,6 +357,31 @@ mod tests {
         })?;
         assert_eq!(Candidates::open(root, 2)?.ids(&Plan::All)?, [2]);
         assert_eq!(legacy.ids(&Plan::All)?, [1]);
+        Ok(())
+    }
+
+    #[test]
+    fn incremental_segments_wait_for_idle_and_keep_both_snapshots() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        for id in 1..=9 {
+            synchronize(root, id, |_, _| Ok([Ok((id, Some("测试资料".into())))]))?;
+            if id == 8 {
+                assert!(!merge_idle(root)?);
+            }
+        }
+        let before = Candidates::open(root, 9)?;
+        assert_eq!(before.searcher.segment_readers().len(), 9);
+        assert!(merge_idle(root)?);
+        let after = Candidates::open(root, 9)?;
+        assert_eq!(after.searcher.segment_readers().len(), 1);
+        for snapshot in [before, after] {
+            assert_eq!(
+                snapshot.ids(&Plan::Lit("测试资料".into()))?,
+                (1..=9).collect::<Vec<_>>()
+            );
+        }
+        assert!(!merge_idle(root)?);
         Ok(())
     }
 

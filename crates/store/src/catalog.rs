@@ -258,8 +258,12 @@ impl Reader {
         &self,
         is_pdf: impl Fn(&str) -> bool,
     ) -> Result<std::collections::BTreeMap<i64, (usize, usize)>> {
-        let mut stmt = self.0.prepare("SELECT f.root_id,f.ext,count(*) FROM files f
-            LEFT JOIN texts t ON t.id=f.text_id WHERE f.status='skipped' OR t.parser='pdf@deferred' GROUP BY f.root_id,f.ext")?;
+        // 从正文的摘要和解析器联合索引取待识别编号，顺序扫文件即可，跳过大正文页。
+        let mut stmt = self.0.prepare(
+            "SELECT root_id,ext,count(*) FROM files NOT INDEXED
+             WHERE status='skipped' OR text_id IN (SELECT id FROM texts WHERE parser='pdf@deferred')
+             GROUP BY root_id,ext",
+        )?;
         let mut rows = stmt.query([])?;
         let mut counts = std::collections::BTreeMap::<i64, (usize, usize)>::new();
         while let Some(row) = rows.next()? {
@@ -348,6 +352,7 @@ impl Reader {
             self.visit_file_rows(
                 "WHERE f.container_id IS NOT NULL OR f.id IN
                 (SELECT container_id FROM files WHERE container_id IS NOT NULL)",
+                true,
                 |file| {
                     files.push(file);
                     Ok(())
@@ -368,12 +373,18 @@ impl Reader {
     }
 
     pub fn visit_files(&self, visit: impl FnMut(StoredFile) -> Result<()>) -> Result<()> {
-        self.visit_file_rows("", visit)
+        self.visit_file_rows("", true, visit)
+    }
+
+    /// 检索清单无需解析器版本。省去逐行关联正文，版本字段固定为 None。
+    pub fn visit_listing(&self, visit: impl FnMut(StoredFile) -> Result<()>) -> Result<()> {
+        self.visit_file_rows("", false, visit)
     }
 
     fn visit_file_rows(
         &self,
         clause: &str,
+        include_version: bool,
         mut visit: impl FnMut(StoredFile) -> Result<()>,
     ) -> Result<()> {
         let parent = if crate::schema_version(&self.0)? == 1 {
@@ -381,10 +392,15 @@ impl Reader {
         } else {
             "f.container_id"
         };
+        let (version, join) = if include_version {
+            ("t.parser_version", "LEFT JOIN texts t ON t.id=f.text_id")
+        } else {
+            ("NULL", "")
+        };
         let mut stmt = self.0.prepare(&format!(
             "SELECT f.id,f.root_id,f.rel_path,f.size,f.mtime,f.ctime,f.text_id,
-                    t.parser_version,f.status,f.reason,f.attempts,f.name,f.ext,{parent}
-             FROM files f LEFT JOIN texts t ON t.id=f.text_id {clause} ORDER BY f.id"
+                    {version},f.status,f.reason,f.attempts,f.name,f.ext,{parent}
+             FROM files f {join} {clause} ORDER BY f.id"
         ))?;
         let rows = stmt.query_map([], |r| {
             Ok(StoredFile {
@@ -572,6 +588,59 @@ impl Reader {
             )
             .optional()?)
     }
+}
+
+#[test]
+fn listing_keeps_links_and_counts_deferred_files_by_root() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let data = temp.path();
+    let mut writer = crate::Writer::create(data)?;
+    let a = register(data, "test", "/sample", "one", 1)?;
+    let b = register(data, "test", "/sample", "two", 1)?;
+    writer.transaction(|batch| {
+        let pdf = batch.put(crate::Input {
+            parser: "pdf@deferred",
+            version: 7,
+            ..crate::Input::plain("待识别")
+        })?;
+        let plain = batch.put(crate::Input::plain("已有正文"))?;
+        for (root, name, result) in [
+            (a, "a.pdf", Ok((pdf, true))),
+            (a, "b.png", Err("deferred")),
+            (a, "c.pdf", Ok((plain, false))),
+            (b, "d.scan", Ok((pdf, true))),
+            (b, "e.pdf", Err("deferred")),
+            (b, "f.pdf", Err("io")),
+        ] {
+            let meta = FileMeta {
+                root,
+                relative: name.into(),
+                size: 1,
+                mtime: 1,
+                ctime: 1,
+            };
+            batch.save_file(&meta, name, result, 1)?;
+        }
+        Ok(())
+    })?;
+    let db = Reader::open(data)?;
+    let counts = db.deferred_by(|ext| matches!(ext, "pdf" | "scan"))?;
+    assert_eq!(counts[&a], (1, 1));
+    assert_eq!(counts[&b], (0, 2));
+    let full = db.files()?;
+    assert_eq!(full[0].version, Some(7));
+    let mut rows = full.iter();
+    db.visit_listing(|row| {
+        let original = rows.next().unwrap();
+        assert_eq!(row.version, None);
+        assert_eq!(row.id, original.id);
+        assert_eq!(row.meta, original.meta);
+        assert_eq!(row.status, original.status);
+        assert_eq!(row.text_id, original.text_id);
+        Ok(())
+    })?;
+    assert!(rows.next().is_none());
+    Ok(())
 }
 
 #[test]

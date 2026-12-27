@@ -12,6 +12,10 @@ async function fixtures(page) {
     let records = [1, 2].map(id => ({ id, fileId: 2, name: '样本.docx', quote: '摘录' + id, location: '第 1 段', created: 1000 }))
     core.invoke = async (cmd, args) => {
       if (cmd === 'evidence_add') return window.excerpts.push(args.selections[0])
+      if (cmd === 'list_egress_log') {
+        const [sample] = await invoke(cmd, args)
+        return Array.from({ length: 20 }, (_, id) => ({ ...sample, id }))
+      }
       if (cmd === 'evidence_list') return records
       if (cmd === 'evidence_update') { records = args.order.map(id => records.find(r => r.id === id)); return }
       if (cmd === 'vector_storage') return [{ model: 'sample', bytes: 1024 }]
@@ -146,11 +150,27 @@ export async function verifyAccessibility(page) {
     await dialog('.open-api', 'privacy-heading', async () => {
       await page.locator('.api-tabs [value=embedding]').check({ force: true })
       await dialog('.clear-model', 'vector-heading')
+      await activate('.privacy .heading button')
+      await focused('.privacy .scroll')
+      await scan('dialog[open][aria-labelledby="privacy-heading"]')
+      await press('PageDown')
+      await page.waitForFunction(() => document.querySelector('.privacy .scroll').scrollTop > 0)
+      await press('Shift+Tab')
+      await focused('.privacy .heading button')
+      await press('Enter')
+      await page.locator('.privacy .api-tabs').waitFor()
+      await focused('.privacy .heading button')
     })
   })
   await page.evaluate(() => pushNotice({ requestId: 1, endpoint: 'https://mock.external.test', purpose: 'ocr',
-    files: [{ name: '样本', pages: [1], text: null }] }))
-  await dialog(null, 'consent-heading')
+    files: Array.from({ length: 30 }, () => ({ name: '样本', pages: [1], text: null })) }))
+  await dialog(null, 'consent-heading', async () => {
+    await focused('.consent .actions button:first-child')
+    await press('Shift+Tab')
+    await focused('.consent .scroll')
+    await press('PageDown')
+    await page.waitForFunction(() => document.querySelector('.consent .scroll').scrollTop > 0)
+  })
   await activate('.folder')
   await activate('.project-menu .manage')
   await dialog(null, 'projects-title')

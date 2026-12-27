@@ -322,6 +322,12 @@ async function save(test?: ApiKind) {
   finally { busy.value = false; probing.value = false }
 }
 
+function closeLogs() {
+  history.value = null
+  message.value = ''
+  void nextTick(() => sheet.value?.querySelector<HTMLButtonElement>('.heading button')?.focus())
+}
+
 async function logs() {
   busy.value = true
   message.value = ''
@@ -331,6 +337,10 @@ async function logs() {
     more.value = page.length === 50
   } catch { message.value = t.failed }
   finally { busy.value = false }
+  await nextTick()
+  if (sheet.value?.open) {
+    sheet.value.querySelector<HTMLElement>(history.value ? '.scroll' : '.heading button')?.focus()
+  }
 }
 
 // 问答确认的第一项是操作名，后续项才是带编号、文件名和位置的引用。
@@ -353,10 +363,10 @@ defineExpose({ show, refresh })
     <dialog class="privacy sheet" ref="sheet" @close="opened = false; keys = emptyKeys()" aria-labelledby="privacy-heading">
       <div class="line heading">
         <h2 id="privacy-heading">{{ history ? t.logs : t.title }}</h2>
-        <button v-if="history" @click="history = null; message = ''">{{ t.settings }}</button>
+        <button v-if="history" @click="closeLogs">{{ t.settings }}</button>
         <button v-else :disabled="busy" @click="logs">{{ t.logs }} ›</button>
       </div>
-      <div v-if="history" class="scroll">
+      <div v-if="history" class="scroll" role="region" aria-labelledby="privacy-heading" tabindex="0">
         <p v-if="!history.length">{{ t.noRecords }}</p>
         <article v-for="log in history" :key="log.id">
           <div class="line"><strong>{{ auditLabel(log) }} · {{ t.modes[log.mode] }}<template v-if="log.files[0]?.turn"> · {{ answerText.turn }} {{ log.files[0].turn }}</template></strong>
@@ -547,7 +557,7 @@ defineExpose({ show, refresh })
     <dialog ref="consent" class="consent sheet" aria-labelledby="consent-heading" @cancel.prevent="answer(false)">
       <template v-if="first" :key="first.requestId">
         <div class="heading"><h2 id="consent-heading">{{ t.confirm }} · {{ first.probe ? t.probeTitle : t.purpose[first.purpose] }}</h2></div>
-        <div class="scroll">
+        <div class="scroll" role="region" aria-labelledby="consent-heading" tabindex="0">
           <bdi class="target">{{ first.endpoint }}</bdi>
           <p v-if="first.verify" class="caution">{{ answerText.confirmReview }}</p>
           <p v-if="first.purpose === 'pdf'" class="caution">{{ t.entire }} {{ pdfNotice(first.endpoint) }}</p>

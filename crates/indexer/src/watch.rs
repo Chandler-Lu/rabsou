@@ -172,6 +172,10 @@ impl Gate {
         self.wait();
     }
 
+    fn paused(&self) -> bool {
+        *self.paused.lock().unwrap()
+    }
+
     fn set(&self, paused: bool) {
         *self.paused.lock().unwrap() = paused;
         self.wake.notify_all();
@@ -444,6 +448,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     }
     let mut watcher = None;
     let mut initial = true;
+    let mut check_segments = true;
     loop {
         let previous = scanner.roots.clone();
         gate.wait();
@@ -485,6 +490,11 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
             watcher = notify_roots(&scanner, &data, tx.clone());
         }
         if let Some(mut report) = report {
+            check_segments = true;
+            if !watch {
+                // 单次建库在最后一批写入结束后整理，失败时已有段仍可查。
+                let _ = search::merge_idle(&data);
+            }
             report.polling = watch && watcher.is_none();
             if projects {
                 let status = ScanStatus {
@@ -520,6 +530,15 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
         if rx.recv_timeout(wait).is_ok() {
             std::thread::sleep(Duration::from_millis(60));
             let _ = rx.try_recv();
+        } else if check_segments
+            && scanner.deadline().is_none()
+            && !gate.paused()
+            && gate.pictures.idle()
+            && let Ok(_writer) = shared.try_lock()
+        {
+            // 监听和识别都空闲后再合并。整理失败时，下一次发布或重启会重试。
+            let _ = search::merge_idle(&data);
+            check_segments = false;
         }
     }
 }
