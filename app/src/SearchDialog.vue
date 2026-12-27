@@ -2,11 +2,11 @@
 <script setup lang="ts">
 import { nextTick, ref, shallowRef, watch } from 'vue'
 import { backend, type Diagnosis, type SearchSpec } from './backend'
-import { modelText, diagnosticText as d, formatsText, failureText, filterText, folderText, toolsText as t } from './messages'
+import { healthText, modelText, diagnosticText as d, formatsText, failureText, filterText, folderText, toolsText as t } from './messages'
 import { feedback } from './locales/feedback'
 
-const props = defineProps<{ generation: number, spec?: SearchSpec, queryId?: number, counting?: boolean }>()
-const emit = defineEmits<{ formats: [], apply: [spec: SearchSpec], project: [mode: 'add' | 'folder' | 'list', root?: number], remember: [] }>()
+const props = defineProps<{ generation: number, spec?: SearchSpec, queryId?: number, counting?: boolean, paused?: boolean }>()
+const emit = defineEmits<{ health: [], formats: [], apply: [spec: SearchSpec], project: [mode: 'add' | 'folder' | 'list', root?: number], remember: [] }>()
 const dialog = ref<HTMLDialogElement>()
 const mode = ref<'diagnose' | 'export'>('diagnose')
 const issue = shallowRef<Diagnosis>()
@@ -117,6 +117,8 @@ defineExpose({ show, check })
               <small v-if="!issue.report.models.some(m => m.kind === 'embedding')">{{ modelText.none }}</small>
             </template>
           </div>
+          <p v-if="issue.report.legacyIndex">{{ d.legacy_index }}</p>
+          <p v-if="issue.code === 'embedded_pending' && paused">{{ folderText.recognitionPaused }} · {{ d.resume }}</p>
           <p v-if="issue.rule">{{ issue.rule }}</p>
           <button v-if="issue.code === 'archives_off'" @click="project('folder')">{{ folderText.archives }}</button>
           <button v-if="['ignored_ext','unsupported_format'].includes(issue.code)" @click="close(); emit('formats')">{{ formatsText.title }}</button>
@@ -124,7 +126,7 @@ defineExpose({ show, check })
             {{ issue.code === 'filtered_out' ? filterText.clear : d.apply }}</button>
           <button v-if="issue.code === 'outside_project'" @click="project('add')">{{ folderText.add }}</button>
           <button v-if="issue.code === 'excluded_rule'" @click="project('folder')">{{ d.exclude }}</button>
-          <button v-if="issue.code === 'index_stale'" @click="project('list')">{{ folderText.manageProjects }}</button>
+          <button v-if="issue.code === 'index_stale'" @click="close(); emit('health')">{{ healthText.title }}</button>
           <button v-if="['not_scanned','stale'].includes(issue.code)" @click="run(() => backend.rescan(issue!.rootId!))">{{ d.scan }}</button>
           <button v-if="issue.code.startsWith('failed:')" @click="run(() => backend.retry(generation, issue!.fileId!))">{{ folderText.retry }}</button>
           <button v-if="['pending_ocr','deferred','low_confidence','garbled'].includes(issue.code)"

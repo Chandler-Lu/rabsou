@@ -30,7 +30,7 @@ export type Formats = {
   unknown: { ext: string, count: number }[]
 }
 export type Diagnosis = { limit?: string | null, id: number, code: string, fileId: number | null, rootId: number | null,
-  rule: string | null, suggestion: SearchSpec | null, report: { steps: string[], flags: string[], models?: Pick<LocalModel, 'kind' | 'source' | 'state'>[] | null } }
+  rule: string | null, suggestion: SearchSpec | null, report: { legacyIndex?: boolean, steps: string[], flags: string[], models?: Pick<LocalModel, 'kind' | 'source' | 'state'>[] | null } }
 export type DuplicateGroup = { savings: number, copies: { fileId: number, path: string, size: number, mtime: number }[] }
 export type SynonymGroup = { terms: string[], enabled: boolean, note: string | null }
 export type HistoryRecord = {
@@ -257,10 +257,10 @@ function core() {
 }
 
 export const backend = {
-  checkIndex: () => core().invoke<HealthReport>('check_index'),
-  stopCheck: () => core().invoke<void>('stop_check'),
-  saveCheck: () => core().invoke<boolean>('save_check'),
-  repairIndex: (selected: HealthItem[], confirmMain: boolean) => core().invoke<void>('repair_index', { plan: { selected, confirmMain } }),
+  checkIndex: () => core().invoke<HealthReport>('check_start'),
+  stopCheck: () => core().invoke<void>('check_stop'),
+  saveCheck: () => core().invoke<boolean>('check_export'),
+  repairIndex: (selected: HealthItem[], confirmMain: boolean) => core().invoke<void>('check_repair', { plan: { selected, confirmMain } }),
   adhocOpen(path: string, receive: (data: ParseProgress) => void) {
     const onEvent = new (core().Channel)<ParseProgress>()
     onEvent.onmessage = receive

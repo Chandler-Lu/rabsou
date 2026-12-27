@@ -89,3 +89,25 @@ test('四种语言区分外发任务和旧版记录，保留原文中的同名�
     }
   }
 })
+
+test('升级、体检、识别队列与键盘提示使用当前语言，读屏计数占位符完整', () => {
+  for (const lang of ['zh-CN', 'zh-TW', 'en', 'ja'] as const) {
+    preference.value = lang
+    const { diagnosticText, keyboardText, healthText } = catalogs[lang]
+    expect(diagnosticText.steps.split('、')).toHaveLength(9)
+    expect(diagnosticText.index_stale).toContain(healthText.title)
+    for (const template of [keyboardText.hit, keyboardText.item]) {
+      expect(template.match(/\{[in]\}/g)?.sort()).toEqual(['{i}', '{n}'])
+    }
+    if (lang !== 'zh-CN') {
+      for (const key of ['embedded_pending', 'counting', 'legacy_index', 'resume'] as const) {
+        expect(diagnosticText[key]).not.toBe(catalogs['zh-CN'].diagnosticText[key])
+      }
+      for (const text of ['无法读取图片识别进度', '无法读取待解析文件', '无法读取文件清单', '引导步骤无效',
+        '索引体检未完成', '创建示例项目失败', '示例文件清理未完成', '项目已删除，示例文件清理未完成',
+        '缺少文档图片', '修复未完成，请重试', '无法创建示例资料，请检查目录权限和磁盘空间']) {
+        expect(feedback(text)).not.toBe(text)
+      }
+    }
+  }
+})

@@ -60,14 +60,14 @@ pub fn shutdown(dir: &Path) {
 }
 
 #[tauri::command]
-pub fn stop_check(state: State<'_, Health>) {
+pub fn check_stop(state: State<'_, Health>) {
     if let Some(flag) = state.check.lock().unwrap().as_ref() {
         flag.store(true, Ordering::Release);
     }
 }
 
 #[tauri::command]
-pub async fn check_index(app: AppHandle) -> Result<Report, &'static str> {
+pub async fn check_start(app: AppHandle) -> Result<Report, &'static str> {
     let dir = data_dir(&app)?;
     let state = app.state::<Health>();
     let stop = Arc::new(AtomicBool::new(false));
@@ -88,7 +88,7 @@ pub async fn check_index(app: AppHandle) -> Result<Report, &'static str> {
 }
 
 #[tauri::command]
-pub async fn repair_index(app: AppHandle, plan: Repair) -> Result<(), &'static str> {
+pub async fn check_repair(app: AppHandle, plan: Repair) -> Result<(), &'static str> {
     let dir = data_dir(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let health = app.state::<Health>();
@@ -145,7 +145,7 @@ pub async fn repair_index(app: AppHandle, plan: Repair) -> Result<(), &'static s
 }
 
 #[tauri::command]
-pub async fn save_check(app: AppHandle) -> Result<bool, &'static str> {
+pub async fn check_export(app: AppHandle) -> Result<bool, &'static str> {
     let payload = serde_json::to_vec_pretty(
         &app.state::<Health>()
             .report

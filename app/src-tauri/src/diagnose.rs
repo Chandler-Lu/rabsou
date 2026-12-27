@@ -29,6 +29,7 @@ pub struct Report {
     parser: Option<&'static str>,
     parser_version: Option<u32>,
     status: Option<String>,
+    legacy_index: bool,
     flags: Vec<&'static str>,
     steps: Vec<String>,
     query: Vec<Shape>,
@@ -284,6 +285,7 @@ impl Session {
                 parser: kind.map(Kind::parser),
                 parser_version: kind.map(Kind::version),
                 status: None,
+                legacy_index: self.engine.uses_legacy_index(),
                 flags: vec![],
                 steps: vec![],
                 query: shape,
@@ -369,6 +371,10 @@ impl Session {
             .map_err(|_| "文件清单已更新")?;
         d.report.parser_version = version.or(d.report.parser_version);
         d.report.flags = flags(bits);
+        // 文档正文已入库，内嵌图片队列与扫描 PDF 的深度解析各自推进。
+        if self.recognizing_text(file.id).is_some() {
+            d.report.flags.insert(0, "embedded_pending");
+        }
         d.report.status = Some(status.clone());
         if let Some(code) = parse_state(&status, file.failure) {
             return Ok(d.finish(&code));
@@ -405,7 +411,7 @@ impl Session {
             d.suggestion = suggestion;
             return Ok(d.finish(code));
         }
-        let in_results = self
+        let active = self
             .active
             .lock()
             .unwrap()
@@ -416,6 +422,12 @@ impl Session {
                         serde_json::to_value(s).ok() == serde_json::to_value(spec).ok()
                     })
             })
+            .cloned();
+        if active.as_ref().is_some_and(|a| a.hits.get().is_none()) {
+            return Ok(d.finish("counting"));
+        }
+        let in_results = active
+            .as_ref()
             .and_then(|a| a.hits.get())
             .map(|v| v.iter().any(|h| h.id == file.id));
         let candidate = self

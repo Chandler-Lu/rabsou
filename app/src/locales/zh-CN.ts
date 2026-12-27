@@ -3,7 +3,7 @@ export const evidenceText = {
   title: '证据包',
   add: '加入证据包',
   added: '已加入',
-  select: '选中原文后即可加入证据包',
+  select: '选中原文即可摘录。未选中时会加入当前命中所在段落。',
   stale: '原文已变化',
   note: '备注',
   save: '保存',
@@ -331,6 +331,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
+  title: '关于',
   author: '作者', project: '开源项目', source: 'GitHub 源码', illustration: '小兔和小猫一起看书',
   check: '检查更新', checking: '正在检查…', current: '已是最新版本。',
   available: (tag: string) => '发现新版本 ' + tag,
@@ -590,7 +591,11 @@ export const diagnosticText = {
   cross_line: '允许正则表达式跨行即可命中',
   typo: '近似搜索可以找到此文件',
   not_in_text: '文件名和提取的正文均未命中',
-  index_stale: '请在项目管理中清理缓存并重建索引',
+  embedded_pending: '正文已可搜索，内嵌图片文字仍在排队或识别中。完成后请再搜一次。',
+  resume: '可从窗口底栏继续图片识别。',
+  counting: '此文件符合条件，仍在统计完整结果。',
+  legacy_index: '当前使用旧版索引。索引升级完成后常用词搜索会更快。',
+  index_stale: '索引与正文可能不同步，请运行索引体检。',
   engine_bug: '正文匹配但结果缺失，请保存报告反馈',
   matched: '此文件符合当前查询',
 }

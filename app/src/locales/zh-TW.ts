@@ -3,7 +3,7 @@ export const evidenceText = {
   title: '證據包',
   add: '加入證據包',
   added: '已加入',
-  select: '選取原文後即可加入證據包',
+  select: '選取原文即可摘錄。未選取時會加入目前符合處所在段落。',
   stale: '原文已變更',
   note: '備註',
   save: '儲存',
@@ -331,6 +331,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
+  title: '關於',
   author: '作者', project: '開放原始碼專案', source: 'GitHub 原始碼', illustration: '小兔和小貓一起看書',
   check: '檢查更新', checking: '正在檢查…', current: '已是最新版本。',
   available: (tag: string) => '發現新版本 ' + tag,
@@ -590,7 +591,11 @@ export const diagnosticText = {
   cross_line: '允許正規表示式跨行即可找到',
   typo: '近似搜尋可以找到這個檔案',
   not_in_text: '檔名與擷取的內文均未符合',
-  index_stale: '請在專案管理中清除快取並重建索引',
+  embedded_pending: '內文已可搜尋，內嵌圖片文字仍在等候或辨識中。完成後請再次搜尋。',
+  resume: '可從視窗底部繼續圖片辨識。',
+  counting: '此檔案符合條件，仍在統計完整結果。',
+  legacy_index: '目前使用舊版索引。升級完成後常用詞搜尋會更快。',
+  index_stale: '索引與內文可能未同步，請執行索引健檢。',
   engine_bug: '內文符合但未列入結果，請儲存報告並回報',
   matched: '此檔案符合目前的搜尋條件',
 }

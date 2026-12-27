@@ -14,6 +14,17 @@ export function isDocumentOutputError(message: string) {
 
 const messages: Record<string, Translation> = {
   ...documentOutputErrors,
+  '修复未完成，请重试': ['修復未完成，請重試。', 'Repair incomplete. Try again.', '修復が完了しませんでした。再試行してください。'],
+  '创建示例项目失败': ['無法建立範例專案', 'Could not create the sample project.', 'サンプルプロジェクトを作成できません。'],
+  '引导步骤无效': ['導覽步驟無效', 'Invalid tour step.', 'ガイドの手順が無効です。'],
+  '无法创建示例资料，请检查目录权限和磁盘空间': ['無法建立範例資料，請檢查資料夾權限與可用空間。', 'Check folder permissions and disk space to create the sample files.', 'サンプル資料を作成できません。フォルダーの権限と空き容量を確認してください。'],
+  '无法读取图片识别进度': ['無法讀取圖片辨識進度', 'Could not read image recognition progress.', '画像の文字認識の進行状況を取得できません。'],
+  '无法读取待解析文件': ['無法讀取待解析檔案', 'Could not read files awaiting extraction.', '解析待ちのファイルを読み取れません。'],
+  '无法读取文件清单': ['無法讀取檔案清單', 'Could not read the file list.', 'ファイル一覧を読み取れません。'],
+  '示例文件清理未完成': ['範例檔案清理未完成', 'Some sample files could not be removed.', 'サンプルファイルの削除が完了しませんでした。'],
+  '项目已删除，示例文件清理未完成': ['專案已刪除，範例檔案清理未完成。', 'Project deleted. Some sample files could not be removed.', 'プロジェクトは削除されましたが、サンプルファイルが残っています。'],
+  '索引体检未完成': ['索引健檢未完成', 'Index health check incomplete.', 'インデックス診断が完了しませんでした。'],
+  '缺少文档图片': ['找不到文件內嵌圖片', 'Embedded image missing.', '埋め込み画像が見つかりません。'],
   '部分分段未能生成可核对的要点，已在末尾附上原文摘录': ['部分段落未能產生可核對的要點，已在末尾附上原文摘錄。', 'Some sections lacked verifiable points. Excerpts from those sections appear at the end.', '一部の要点を照合できなかったため、該当箇所の原文を末尾に抜粋しました。'],
   '无法更新开机自启，请检查系统登录项和应用权限。': ['無法更新開機自動啟動，請檢查系統登入項目和應用程式權限。', 'Couldn’t change launch at login. Check login items and app permissions.', '自動起動を変更できません。ログイン項目とアプリの権限を確認してください。'],
   '请在系统设置的登录项中允许兔搜开机自启。': ['請在系統設定的登入項目中允許兔搜自動啟動。', 'Allow RabSou under Login Items in System Settings.', 'システム設定のログイン項目で RabSou の自動起動を許可してください。'],

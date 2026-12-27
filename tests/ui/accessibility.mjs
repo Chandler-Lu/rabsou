@@ -23,7 +23,7 @@ async function fixtures(page) {
       if (cmd === 'formats_get') return { rules: {}, builtins: { plain: ['txt', 'md'] }, unknown: [] }
       if (cmd === 'ask') return { text: '待复核。', verified: 'done', sources: [], semantic: false, blocked: 0,
         sentences: [{ start: 0, end: 4, ids: [], verdict: 'unsupported' }] }
-      if (cmd === 'check_index') return { backup: true, broken: ['main'], changes: [0, 0, 0, 0], vacuumSpace: 0,
+      if (cmd === 'check_start') return { backup: true, broken: ['main'], changes: [0, 0, 0, 0], vacuumSpace: 0,
         findings: [{ item: 'database', status: 'repair', count: 1, seconds: 10, reread: true, bytes: 0 }] }
       return invoke(cmd, args)
     }

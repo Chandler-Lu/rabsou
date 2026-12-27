@@ -902,10 +902,10 @@ fn main() -> std::process::ExitCode {
         })
         .on_window_event(background::window_event)
         .invoke_handler(tauri::generate_handler![
-            health::check_index,
-            health::stop_check,
-            health::repair_index,
-            health::save_check,
+            health::check_start,
+            health::check_stop,
+            health::check_repair,
+            health::check_export,
             adhoc::adhoc_open,
             adhoc::adhoc_close,
             output::export_results,

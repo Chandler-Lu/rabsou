@@ -186,6 +186,10 @@ pub fn synchronize_progress(
 }
 
 impl Engine {
+    pub fn uses_legacy_index(&self) -> bool {
+        self.index.as_ref().is_some_and(Candidates::is_legacy)
+    }
+
     fn disk_index(&self) -> Result<&Candidates> {
         self.index
             .as_ref()

@@ -110,6 +110,10 @@ impl Candidates {
         Ok(())
     }
 
+    pub fn is_legacy(&self) -> bool {
+        self.legacy
+    }
+
     pub fn lengths(&self) -> Result<Option<Vec<(i64, u32)>>> {
         if self.legacy {
             return Ok(None);

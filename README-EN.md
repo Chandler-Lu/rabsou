@@ -10,7 +10,11 @@ Suppose you remember reading a report about electrolytes at high temperatures bu
 
 ## Your first search
 
-1. **Create a project.** On first launch, click **New project** and give it a name.
+Choose **Try sample files first** to try six built-in Chinese documents. Search for `高温 电解液`, press F3 to jump to the next match, then press Enter to open the original. To repeat the tour, go to **Settings → About → Restart tour**.
+
+To search your own folders, follow these steps.
+
+1. **Create a project.** Give the project a name.
 2. **Add folders.** Select multiple folders in the file picker or paste their full paths, one per line.
 3. **Enter keywords.** The status bar shows indexing progress and lets you pause or resume. RabSou extracts existing text first. If it finds images or scanned pages, it offers to **Run OCR** when the first pass finishes.
 4. **Check the original.** Use ↑ and ↓ to select a result. Press F3 for the next match, Shift + F3 for the previous one, or Enter to open the file. Press ⌘ + F or Ctrl + F to return to the search box.
@@ -33,6 +37,12 @@ Suppose you remember reading a report about electrolytes at high temperatures bu
 With **Regex** on, RabSou treats the entire query as one regular expression and checks file names and contents separately. You can also select **Whole words** or **Match case**, filter by folder, extension, date modified, or size, and sort by relevance, size, date modified, or file type.
 
 `NEAR` counts the units between the two terms. Each Chinese character counts as one unit, as does a run of letters or digits. Punctuation and whitespace are ignored. In `temperature of the test electrolyte`, the three intervening words are `of`, `the`, and `test`. If you omit `/3`, RabSou uses the distance set in **Settings → Search**, initially 10.
+
+## Results and keyboard navigation
+
+For large searches, RabSou can show the top 500 files in their final order while it counts the remaining matches. You can browse, preview or open a file right away. Exports wait for the complete result set. Rarer terms carry more weight in multi-term searches, so the order may differ from v0.7.
+
+Use F6 or Shift + F6 to switch regions. In the results, use Home, End, PageUp and PageDown to navigate and Shift + F10 or ⌘ + . for more actions. In the preview, hold Shift and use the arrow keys to select text. With no selection, adding evidence saves the paragraph containing the current match. On an evidence handle, use Alt + ↑ or ↓ to reorder items. Press ? outside a text field for all shortcuts.
 
 ## Refine and reuse results
 
@@ -74,7 +84,7 @@ A temporary search keeps up to 20,000 of the most recently modified files and up
 
 **ZIP and 7z.** By default, RabSou searches only archive names. In **Manage projects**, open a folder and select **Search inside ZIP and 7z archives** to index the contents up to three levels deep.
 
-**Images embedded in Office files.** This option is off by default. In **Manage projects**, open a folder and select **Search text in embedded images** to include text from images in Word, Excel, and PowerPoint files. More images usually mean a longer first indexing pass. If you turn the option off, the next index update removes the image text and keeps the document text.
+**Images embedded in Office files.** This option is off by default. Document text becomes searchable first. Image recognition runs in the background and can be paused or resumed from the status bar. In **Manage projects**, open a folder and select **Search text in embedded images** to include text from images in Word, Excel, and PowerPoint files. If you turn the option off, the next index update removes the image text and keeps the document text.
 
 **Local OCR** works with image files, scans, and embedded Office images. On first use, RabSou automatically downloads missing model files from GitHub. In **API settings → Images & PDFs**, local models appear first. Uninstalled models are disabled. If both image types use local OCR, they share one model. Once the model is ready, OCR works offline. Choose **Don’t ask again** to hide the initial OCR prompt for all projects on this device. You can still start OCR from **Not indexed** or **Partial** in the status bar.
 
@@ -153,6 +163,12 @@ In **Settings → MCP settings**, authorize the projects, select **Enable local 
 - **Use system proxy** is off by default. Once you enable it and save, API requests, uploads, result retrieval, model downloads, and update checks use the system proxy. Connections to the local machine are always direct.
 - **Search history** is on by default and stores the last 100 searches locally. RabSou records a search if you stay on the results for 3 seconds after it completes, inspect a result, export, save the search, or search within the results. Turn off history in **Settings → Search** or clear it in **Manage searches**. Saved searches are managed separately.
 - **Local index.** The index contains extracted text. RabSou leaves it unencrypted and stores API keys in the system credential store.
+
+## Upgrades and index health
+
+When upgrading from v0.7, RabSou backs up the user database and rebuilds the search index from stored text. The old index stays searchable. Allow about three times the index size in free space. Interrupted builds resume on restart.
+
+Use **Settings → Index health** to check the databases, index and file changes. Review the estimated impact before selecting repairs. Rebuilding the source database requires a separate confirmation and rereads online files. For a local report, run `rabsou-cli check --report <file>`. Exit code 2 indicates findings.
 
 ## Everyday use
 

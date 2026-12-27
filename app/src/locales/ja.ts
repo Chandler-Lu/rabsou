@@ -7,7 +7,7 @@ export const evidenceText = {
   title: '証拠集',
   add: '証拠集に追加',
   added: '追加しました',
-  select: 'テキストを選択して証拠集に追加できます',
+  select: '選択した原文を抜粋します。未選択の場合は現在の一致箇所を含む段落を追加します。',
   stale: '原文が変更されました',
   note: 'メモ',
   save: '保存',
@@ -280,6 +280,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
+  title: 'このアプリについて',
   author: '作者', project: 'オープンソース', source: 'GitHub でソースを見る', illustration: '一緒に本を読むウサギとネコ',
   check: '更新を確認', checking: '確認中…', current: '最新バージョンです。',
   available: (tag: string) => '新しいバージョン ' + tag + ' があります',
@@ -540,7 +541,11 @@ export const diagnosticText = {
   cross_line: '正規表現で改行をまたぐと一致します',
   typo: 'あいまい検索で見つかります',
   not_in_text: 'ファイル名と抽出した本文に一致箇所がありません',
-  index_stale: 'プロジェクト管理でキャッシュを消去し、索引を再作成してください',
+  embedded_pending: '本文は検索できます。埋め込み画像の文字認識が完了したら再検索してください。',
+  resume: '画面下部で画像の文字認識を再開できます。',
+  counting: '条件に一致しています。結果を集計中です。',
+  legacy_index: '旧版のインデックスを使用中です。更新が完了すると頻出語の検索が速くなります。',
+  index_stale: 'インデックスと本文が同期していない可能性があります。インデックス診断を実行してください。',
   engine_bug: '本文は一致していますが、結果にありません。レポートを保存してご報告ください。',
   matched: '現在の検索条件に一致します',
 }

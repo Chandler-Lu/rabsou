@@ -32,7 +32,7 @@ pub fn prepare_release(dir: &Path) -> Result<bool> {
             );
             value
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "pre-0.8".to_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "0.7".to_owned(),
         Err(e) => return Err(e.into()),
     };
     let path = dir.join("user.db");
@@ -82,13 +82,22 @@ mod tests {
     }
 
     #[test]
+    fn unmarked_versions_share_the_legacy_backup_name() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let db = Connection::open(dir.path().join("user.db"))?;
+        db.execute_batch("CREATE TABLE searches(id INTEGER);")?;
+        assert!(prepare_release(dir.path())?);
+        check(&dir.path().join("user.db.bak-0.7"))
+    }
+
+    #[test]
     fn corrupt_backup_does_not_advance_marker_or_replace_data() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path();
         fs::write(path.join("user.db"), b"broken")?;
         assert!(prepare_release(path).is_err());
         assert!(!path.join("app-version").exists());
-        assert!(!path.join("user.db.bak-pre-0.8").exists());
+        assert!(!path.join("user.db.bak-0.7").exists());
         assert_eq!(fs::read(path.join("user.db"))?, b"broken");
         Ok(())
     }

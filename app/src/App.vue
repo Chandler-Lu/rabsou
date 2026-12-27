@@ -777,7 +777,7 @@ onUnmounted(() => {
     </footer>
   </main>
     <DuplicatesDialog v-if="status && !temporary" ref="duplicates" :generation="status.generation" :query-id="pending || approximating ? undefined : issued" />
-    <SearchDialog v-if="status" ref="tools" :counting="!!ranked || approximating" :generation="status.generation" :query-id="issued" :spec="currentSpec"
+    <SearchDialog v-if="status" ref="tools" @health="settings?.health()" :paused="recognition?.[3]" :counting="!!ranked || approximating" :generation="status.generation" :query-id="issued" :spec="currentSpec"
       @formats="settings?.formats()" @apply="restore" @remember="remember" @project="(page, id) => projects?.show(page, '', id)" />
 
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />

@@ -42,7 +42,8 @@ async function check() {
 </script>
 
 <template>
-  <section class="about divider" :aria-label="displayName">
+  <section class="about divider" aria-labelledby="about-heading">
+    <h3 id="about-heading">{{ t.title }}</h3>
     <img :src="companions" width="150" height="100" :alt="t.illustration" />
     <div class="details">
       <div class="line">
@@ -78,6 +79,7 @@ async function check() {
 
 <style scoped>
 .about { display: grid; grid-template-columns: 34% 1fr; gap: 10px 18px; align-items: center; }
+.about h3 { grid-column: 1 / -1; margin: 0; font-size: 14px; }
 .about img { width: 100%; height: auto; }
 .details { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .details .line { flex-wrap: wrap; gap: 6px; }

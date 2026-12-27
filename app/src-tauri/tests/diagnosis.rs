@@ -38,6 +38,7 @@ fn diagnostic_steps_and_report_are_private() {
                 "pending_ocr",
                 "garbled",
                 "low_confidence",
+                "embedded_pending",
                 "matched",
             ]
             .into_iter()
@@ -45,7 +46,7 @@ fn diagnostic_steps_and_report_are_private() {
             {
                 let extension = match i {
                     0 => "pdf",
-                    1 => "docx",
+                    1 | 14 => "docx",
                     _ => "txt",
                 };
                 let name = format!("private-file-{i}.{extension}");
@@ -63,8 +64,11 @@ fn diagnostic_steps_and_report_are_private() {
                 let result = if i < 10 {
                     Err(reason)
                 } else {
-                    let bits = if i == 14 { 0 } else { 1 << (i - 10) };
+                    let bits = if i >= 14 { 0 } else { 1 << (i - 10) };
                     let mut input = store::Input::plain(&raw);
+                    if reason == "embedded_pending" {
+                        input.parser = "office@deferred";
+                    }
                     input.document.partial = bits == 1;
                     Ok((tx.put_with_flags(input, bits)?, bits != 0))
                 };

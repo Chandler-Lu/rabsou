@@ -10,7 +10,7 @@ export const evidenceText = {
   title: 'Evidence',
   add: 'Add to evidence',
   added: 'Added',
-  select: 'Select text to add it to your evidence',
+  select: 'Select text to save an excerpt. With no selection, the current match’s paragraph is added.',
   stale: 'Source changed',
   note: 'Note',
   save: 'Save',
@@ -283,6 +283,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
+  title: 'About',
   author: 'Author', project: 'Open source', source: 'Source on GitHub', illustration: 'A rabbit and a cat reading together',
   check: 'Check for updates', checking: 'Checking…', current: 'RabSou is up to date.',
   available: (tag: string) => 'Version ' + tag + ' is available',
@@ -543,7 +544,11 @@ export const diagnosticText = {
   cross_line: 'Matches when the expression can span lines',
   typo: 'Fuzzy search finds this file',
   not_in_text: 'No match in the name or extracted text',
-  index_stale: 'Clear the cache and rebuild the index in Manage projects',
+  embedded_pending: 'Document text is searchable. Embedded images are queued or being recognized. Search again when OCR finishes.',
+  resume: 'Resume image recognition in the status bar.',
+  counting: 'This file matches. The full result count is still being calculated.',
+  legacy_index: 'The previous index is in use. Searches for common words will be faster after the upgrade.',
+  index_stale: 'The index and text may be out of sync. Run Index health.',
   engine_bug: 'The text matches but the result is missing. Save a report to share with support.',
   matched: 'Matches the current search',
 }

@@ -2992,6 +2992,7 @@ window.checkEvidence = async () => {
 }
 
 window.checkDiagnostics = async () => {
+  let code = 'not_in_text'
   const core = window.__TAURI__.core, original = core.invoke
   const el = s => document.querySelector(s)
   const click = async s => { el(s).click(); await nextFrame(); await nextFrame() }
@@ -3001,7 +3002,7 @@ window.checkDiagnostics = async () => {
       args.onEvent.onmessage({ event: 'done', data: { total: 2, order: [1, 2], scores: [2, 1], elapsedMs: 1 } })
       return
     }
-    if (cmd === 'diagnose') return { id: 1, code: 'not_in_text', report: { steps: ['ok', 'not_in_text'], flags: [], models: [
+    if (cmd === 'diagnose') return { id: 1, code, report: { legacyIndex: true, steps: ['ok', code], flags: [], models: [
       { kind: 'ocr', state: 'ready', source: 'builtin' }, { kind: 'embedding', source: 'path', state: 'unreachable' },
     ] } }
     if (cmd === 'list_egress_log') return ['map','merge','compare','answer','verify','rewrite','extract'].map((task, id) => ({
@@ -3017,6 +3018,12 @@ window.checkDiagnostics = async () => {
     await click('.search-tool .primary')
     const health = el('.model-health').textContent
     if (!health.includes('已暂停') || !health.includes('可用')) throw Error('本地模型状态缺失')
+    for (const [state, label] of [['embedded_pending', '内嵌图片'], ['counting', '统计完整结果'], ['index_stale', '索引体检']]) {
+      code = state
+      await click('.search-tool .primary')
+      const text = el('.search-tool').textContent
+      if (!text.includes(label) || !text.includes('旧版索引')) throw Error('漏搜诊断状态缺失')
+    }
     await click('.search-tool .actions button:last-child')
     await click('footer .local')
     await click('.privacy .heading button')
