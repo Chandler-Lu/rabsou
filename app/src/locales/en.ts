@@ -283,6 +283,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
+  automatic: 'Check automatically', automaticHint: 'Check GitHub every 24 hours. Notify only, no downloads.',
   title: 'About',
   author: 'Author', project: 'Open source', source: 'Source on GitHub', illustration: 'A rabbit and a cat reading together',
   check: 'Check for updates', checking: 'Checking…', current: 'RabSou is up to date.',
@@ -293,6 +294,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  utilities: 'Tools and help',
   autoStart: 'Launch at login', silentStart: 'Start silently',
   loginUnavailable: 'Couldn’t read login items. Check system settings and reopen Settings.',
   loginApproval: 'Allow RabSou under Login Items in System Settings.',

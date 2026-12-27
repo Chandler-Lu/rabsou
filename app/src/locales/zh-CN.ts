@@ -331,6 +331,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
+  automatic: '自动检查更新', automaticHint: '每 24 小时向 GitHub 查询一次，仅提示新版本。',
   title: '关于',
   author: '作者', project: '开源项目', source: 'GitHub 源码', illustration: '小兔和小猫一起看书',
   check: '检查更新', checking: '正在检查…', current: '已是最新版本。',
@@ -341,6 +342,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  utilities: '工具与帮助',
   autoStart: '开机自启', silentStart: '静默启动',
   loginUnavailable: '无法读取系统登录项。请检查系统设置后重新打开设置。',
   loginApproval: '请在系统设置的登录项中允许兔搜开机自启。',

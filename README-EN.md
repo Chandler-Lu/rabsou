@@ -10,7 +10,7 @@ Suppose you remember reading a report about electrolytes at high temperatures bu
 
 ## Your first search
 
-Choose **Try sample files first** to try six built-in Chinese documents. Search for `高温 电解液`, press F3 to jump to the next match, then press Enter to open the original. To repeat the tour, go to **Settings → About → Restart tour**.
+Choose **Try sample files first** to try six built-in Chinese documents. Search for `高温 电解液`, press F3 to jump to the next match, then press Enter to open the original. To repeat the tour, go to **Settings → Tools and help → Restart tour**.
 
 To search your own folders, follow these steps.
 
@@ -160,6 +160,7 @@ In **Settings → MCP settings**, authorize the projects, select **Enable local 
 - **Data sharing** has three settings — **Off**, **Ask every time**, and **Send automatically**. RabSou applies the stricter of the global and folder rules.
 - **External OCR** asks before sending by default. You can limit PDF OCR to scanned pages. Selecting DeepSeek OCR, OCR.Space, [MinerU](https://github.com/opendatalab/MinerU), or [UniParser](https://uniparser.dp.tech/) for PDF processing uploads the entire file, including pages that already have text.
 - **Office images** are processed only in folders where embedded image search is on. With an external service, **Send automatically** sends images as needed. **Ask every time** shows the source document and waits for confirmation. **Off** logs the blocked request. RabSou reuses OCR results for the same image and engine.
+- **Check automatically** is off by default. Enable it in **Settings → About** and save. While running, RabSou checks GitHub for a stable release every 24 hours and compares versions locally. A dot on the Settings icon signals a new version. Open Settings and select the version notice to find the release link. Downloads and installation stay manual.
 - **Use system proxy** is off by default. Once you enable it and save, API requests, uploads, result retrieval, model downloads, and update checks use the system proxy. Connections to the local machine are always direct.
 - **Search history** is on by default and stores the last 100 searches locally. RabSou records a search if you stay on the results for 3 seconds after it completes, inspect a result, export, save the search, or search within the results. Turn off history in **Settings → Search** or clear it in **Manage searches**. Saved searches are managed separately.
 - **Local index.** The index contains extracted text. RabSou leaves it unencrypted and stores API keys in the system credential store.
@@ -168,7 +169,7 @@ In **Settings → MCP settings**, authorize the projects, select **Enable local 
 
 When upgrading from v0.7, RabSou backs up the user database and rebuilds the search index from stored text. The old index stays searchable. Allow about three times the index size in free space. Interrupted builds resume on restart.
 
-Use **Settings → Index health** to check the databases, index and file changes. Review the estimated impact before selecting repairs. Rebuilding the source database requires a separate confirmation and rereads online files. For a local report, run `rabsou-cli check --report <file>`. Exit code 2 indicates findings.
+Use **Settings → Tools and help → Index health** to check the databases, index and file changes. Review the estimated impact before selecting repairs. Rebuilding the source database requires a separate confirmation and rereads online files. For a local report, run `rabsou-cli check --report <file>`. Exit code 2 indicates findings.
 
 ## Everyday use
 

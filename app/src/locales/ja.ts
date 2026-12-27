@@ -280,6 +280,7 @@ export const mcpText = {
 }
 
 export const aboutText = {
+  automatic: '更新を自動で確認', automaticHint: '24 時間ごとに GitHub を確認し、新着バージョンをお知らせします。',
   title: 'このアプリについて',
   author: '作者', project: 'オープンソース', source: 'GitHub でソースを見る', illustration: '一緒に本を読むウサギとネコ',
   check: '更新を確認', checking: '確認中…', current: '最新バージョンです。',
@@ -290,6 +291,7 @@ export const aboutText = {
 }
 
 export const settingsText = {
+  utilities: 'ツールとヘルプ',
   autoStart: 'ログイン時に自動起動', silentStart: 'ウィンドウを隠して起動',
   loginUnavailable: 'ログイン項目を読み込めません。システム設定を確認してから設定を開き直してください。',
   loginApproval: 'システム設定のログイン項目で RabSou の自動起動を許可してください。',

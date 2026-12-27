@@ -2,6 +2,7 @@
 import { createPinia } from 'pinia'
 import { createApp, watch, watchEffect } from 'vue'
 import App from './App.vue'
+import { updates } from './updates'
 import { appearance, applyAppearance, readAppearance, savedAppearance } from './appearance'
 import { backend, searchPreferences, type GuideState } from './backend'
 import { displayName, locale, preference, resolveLanguage, settingsText, systemLocale } from './messages'
@@ -27,6 +28,7 @@ async function start() {
     try {
       const settings = await backend.settings()
       initialGuide = settings.guide
+      updates.configure(settings)
       Object.assign(searchPreferences, settings.search)
       preference.value = settings.language ?? 'system'
       savedAppearance.value = readAppearance(settings)

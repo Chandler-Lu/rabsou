@@ -45,7 +45,7 @@ export type Settings = Appearance & {
   search: typeof searchPreferences
   language: Language
   background: boolean, shortcut: string, trayStyle: 'color' | 'monochrome', hideDock: boolean, systemProxy: boolean,
-  disableUpdateChecks: boolean, silentStart: boolean, hideDeepPrompt?: boolean, warning?: string
+  disableUpdateChecks: boolean, autoUpdateChecks: boolean, silentStart: boolean, hideDeepPrompt?: boolean, warning?: string
 }
 export type BackupPreview = {
   platform: 'macos' | 'windows', samePlatform: boolean, keys: number, global: Mode,

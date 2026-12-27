@@ -112,6 +112,7 @@ pub(super) struct Settings {
     hide_dock: bool,
     system_proxy: bool,
     disable_update_checks: bool,
+    auto_update_checks: bool,
     hide_deep_prompt: bool,
     shortcut: String,
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
@@ -136,6 +137,7 @@ pub(super) struct Patch {
     hide_dock: Option<bool>,
     system_proxy: Option<bool>,
     disable_update_checks: Option<bool>,
+    auto_update_checks: Option<bool>,
     hide_deep_prompt: Option<bool>,
     shortcut: Option<String>,
 }
@@ -214,6 +216,7 @@ impl Settings {
     pub(super) fn portable(mut self) -> Self {
         self.guide = None;
         self.last_version.clear();
+        self.auto_update_checks = false;
         self
     }
 
@@ -252,6 +255,8 @@ impl Settings {
             silent_start: None,
             system_proxy: Some(self.system_proxy),
             disable_update_checks: Some(self.disable_update_checks),
+            // 自动联网的选择仅在本机生效。
+            auto_update_checks: None,
             // 首轮提示由本机用户决定，导入备份时保留本机选择。
             hide_deep_prompt: None,
             tray_style: Some(self.tray_style),
@@ -265,6 +270,9 @@ impl Settings {
     }
 
     fn patched(&self, patch: Patch) -> Self {
+        let disable_update_checks = patch
+            .disable_update_checks
+            .unwrap_or(self.disable_update_checks);
         Self {
             guide: patch.guide.or(self.guide),
             last_version: self.last_version.clone(),
@@ -279,9 +287,9 @@ impl Settings {
             background: patch.background.unwrap_or(self.background),
             silent_start: patch.silent_start.unwrap_or(self.silent_start),
             system_proxy: patch.system_proxy.unwrap_or(self.system_proxy),
-            disable_update_checks: patch
-                .disable_update_checks
-                .unwrap_or(self.disable_update_checks),
+            disable_update_checks,
+            auto_update_checks: !disable_update_checks
+                && patch.auto_update_checks.unwrap_or(self.auto_update_checks),
             hide_deep_prompt: patch.hide_deep_prompt.unwrap_or(self.hide_deep_prompt),
             tray_style: patch.tray_style.unwrap_or(self.tray_style),
             hide_dock: patch.hide_dock.unwrap_or(self.hide_dock),
@@ -822,6 +830,32 @@ mod tests {
     }
 
     #[test]
+    fn automatic_update_checks_require_a_local_choice() {
+        let old: Settings = serde_json::from_str("{}").unwrap();
+        assert!(!old.auto_update_checks);
+        let enable = || serde_json::from_str(r#"{"autoUpdateChecks":true}"#).unwrap();
+        let enabled = old.patched(enable());
+        let saved: Settings =
+            serde_json::from_slice(&serde_json::to_vec(&enabled).unwrap()).unwrap();
+        assert!(saved.auto_update_checks);
+        assert!(!saved.clone().portable().auto_update_checks);
+        assert!(
+            !old.patched(saved.import_patch(true).unwrap())
+                .auto_update_checks
+        );
+        assert!(
+            saved
+                .patched(old.import_patch(false).unwrap())
+                .auto_update_checks
+        );
+        let blocked = saved.patched(Patch {
+            disable_update_checks: Some(true),
+            ..Patch::default()
+        });
+        assert!(!blocked.patched(enable()).auto_update_checks);
+    }
+
+    #[test]
     fn language_defaults_to_system_and_follows_portable_settings() {
         let mut old: Settings = serde_json::from_str(r#"{"background":true}"#).unwrap();
         assert_eq!(old.language, Language::System);
@@ -1128,6 +1162,7 @@ mod tests {
             silent_start: true,
             system_proxy: true,
             disable_update_checks: true,
+            auto_update_checks: false,
             hide_deep_prompt: true,
             tray_style: TrayStyle::Monochrome,
             hide_dock: true,

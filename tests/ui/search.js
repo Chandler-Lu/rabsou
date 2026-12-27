@@ -2132,7 +2132,11 @@ window.checkSettingsEntries = async () => {
     }
     if (main.textContent.includes('复核会把回答')) throw Error('复核说明仍然显示')
     const links = [...main.querySelectorAll('.links button')].map(item => item.textContent.replace('›', '').trim())
-    if (links.join() !== '接口设置,本地模型,格式,索引体检,MCP设置') throw Error('设置入口顺序错误')
+    if (links.join() !== '接口设置,本地模型,格式,MCP设置') throw Error('设置入口顺序错误')
+    const tools = main.querySelector('.utilities')
+    const labels = [...tools.querySelectorAll('button')].map(button => button.textContent.trim())
+    if (!tools.nextElementSibling.matches('.transfer') || labels.join() !== '索引体检,快捷键一览,重新开始引导'
+      || main.querySelector('.about .show-shortcuts, .about .restart-guide')) throw Error('设置备份前的工具与帮助分组错误')
     await click('.open-api')
     if (el('#privacy-heading').textContent !== '接口设置' || !el('#chat-protocol')) throw Error('接口设置未打开对话模型')
     await click('.privacy .actions button')
@@ -2204,14 +2208,18 @@ window.checkUpdates = async (keep = false) => {
     const releaseLink = '.about .version a'
     const normalColor = getComputedStyle(el(version)).color
     const installed = el(version).textContent
-    if (checks || opened.length || el('.updates input') || el(button).disabled) throw Error('打开设置时发生联网或检查更新状态错误')
+    const automatic = '.auto-update input'
+    if (checks || opened.length || el(automatic).checked || el(button).disabled) throw Error('打开设置时发生联网或检查更新状态错误')
+    await click(automatic)
+    if (checks || !el(automatic).checked) throw Error('自动检查须等保存后生效')
     await el('.about img').decode()
     await click('.about a')
     await click('.about .details div:last-child a')
     await click('.settings .actions button')
+    if (settings.autoUpdateChecks || checks) throw Error('取消后仍开启了更新检查')
     settings = { ...settings, disableUpdateChecks: true }
     await click('.show-settings')
-    if (!el(button).disabled) throw Error('关闭更新检查后仍可检查')
+    if (!el(button).disabled || !el(automatic).disabled || el(automatic).checked) throw Error('关闭更新检查后仍可检查')
     await click('.settings .primary')
     if (!settings.disableUpdateChecks) throw Error('保存主设置改变了原先的更新偏好')
     settings = { ...settings, disableUpdateChecks: false }
@@ -2245,6 +2253,46 @@ window.checkUpdates = async (keep = false) => {
   } finally {
     if (!keep) el('.settings').close()
     core.invoke = original
+  }
+}
+
+// 只有保存开关后才开始计时。全部使用本机模拟的版本响应。
+window.checkAutoUpdates = async () => {
+  const core = window.__TAURI__.core
+  const original = core.invoke
+  const el = s => document.querySelector(s)
+  const click = async s => { el(s).click(); await nextFrame() }
+  let settings = await original('get_settings')
+  let checks = 0, opened = 0
+  localStorage.removeItem('rabsou.update')
+  core.invoke = async (cmd, args) => {
+    if (cmd === 'get_settings') return settings
+    if (cmd === 'set_settings') return settings = args.patch
+    if (cmd === 'open_project_page') { opened++; return }
+    if (cmd === 'check_update') {
+      checks++
+      if (args !== undefined) throw Error('自动检查携带本机数据')
+      return { status: 'available', tag: 'v0.10' }
+    }
+    return original(cmd, args)
+  }
+  try {
+    await click('.show-settings')
+    await click('.auto-update input')
+    await click('.settings .actions .primary')
+    if (!settings.autoUpdateChecks || checks) throw Error('开关未保存或在保存时阻塞了界面')
+    for (let i = 0; i < 60 && !el('.show-settings.updated'); i++) await pause(100)
+    if (checks !== 1 || opened || !el('.show-settings').title.includes('v0.10')) throw Error('新版本提示错误')
+    await click('.show-settings')
+    await click('.update-available')
+    if (!el('.about .notice').textContent.includes('v0.10') || !el('.auto-update input').checked
+      || !el('.about .version a') || document.activeElement !== el('.check-update')) throw Error('无法查看自动检查的结果')
+    await click('.auto-update input')
+    await click('.settings .actions .primary')
+    if (settings.autoUpdateChecks || el('.show-settings.updated') || checks !== 1 || opened) throw Error('关闭自动检查失败')
+  } finally {
+    core.invoke = original
+    localStorage.removeItem('rabsou.update')
   }
 }
 

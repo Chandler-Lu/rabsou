@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! 仅在用户手动检查时读取 GitHub 正式发布标签，版本比较在本机完成。
+//! 手动检查和用户开启的定时检查共用 GitHub 正式发布标签，版本比较在本机完成。
 use crate::{Response, Result, parse, send};
 use reqwest::blocking::{Client, Request};
 use semver::Version;

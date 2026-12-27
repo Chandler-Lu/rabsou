@@ -76,6 +76,7 @@ function keyboard(e: KeyboardEvent) {
     e.preventDefault()
     if (step.value === 4 && !repeat.value) emit('open')
     else if (step.value === 3 && (props.count ?? 0) > 1) emit('jump')
+    else if (step.value === 1 && props.guide.paths.length) card.value?.querySelector('input')?.focus()
     else if (step.value === 1) void props.guide.choose()
     else props.guide.focusTarget(2)
   }
@@ -89,6 +90,11 @@ async function enter() {
   measure()
   card.value.focus({ preventScroll: true })
 }
+watch(() => props.guide.paths.length > 0, async naming => {
+  await nextTick()
+  if (step.value !== 1) return
+  card.value?.querySelector<HTMLElement>(naming ? 'form input' : '.start-options .primary')?.focus()
+})
 watch([step, () => props.guide.collapsed], enter)
 watch(anchor, () => nextTick(schedule))
 onMounted(() => {
@@ -131,10 +137,11 @@ onUnmounted(() => {
         <div id="guide-copy">
           <template v-if="step === 1">
             <form v-if="guide.paths.length" @submit.prevent="guide.create(false)">
-              <label>{{ t.name }}<input v-model="guide.name" required maxlength="100" /></label>
-              <div class="actions">
-                <button type="button" @click="guide.paths = []">{{ t.back }}</button>
-                <button class="primary" :disabled="guide.busy || !guide.name.trim()">{{ t.create }}</button>
+              <label>{{ t.name }}<input v-model="guide.name" :disabled="guide.busy" required maxlength="100" /></label>
+              <div class="guide-form-actions">
+                <button type="button" class="secondary" :disabled="guide.busy"
+                  @click="guide.paths = []; guide.error = ''">{{ t.back }}</button>
+                <button type="submit" class="primary" :disabled="guide.busy || !guide.name.trim()">{{ t.create }}</button>
               </div>
             </form>
             <div v-else class="start-options">
@@ -194,6 +201,9 @@ onUnmounted(() => {
 .guide-card button { min-height: 27px; }
 .guide-card .primary, .guide-card .secondary { padding: 8px 12px; border-radius: 8px; }
 .secondary { border: 1px solid var(--edge); color: var(--green); }
+.secondary:enabled:hover { background: var(--mist); }
+.guide-form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 20px; }
+.guide-card .guide-form-actions button { min-width: 88px; min-height: 38px; padding: 7px 18px; }
 .guide-card p { color: var(--muted); margin-bottom: 10px; }
 .guide-card [role="alert"] { color: var(--warning); }
 .guide-buttons { flex-wrap: wrap; gap: 8px 15px; }

@@ -1,19 +1,22 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { updates } from './updates'
 import { version } from '../package.json'
 import companions from './settings-companions.png'
 import { backend, type ReleaseCheck } from './backend'
-import { aboutText as t, displayName, guideText, keyboardText } from './messages'
+import { aboutText as t, displayName } from './messages'
 
-const emit = defineEmits<{ guide: [], shortcuts: [] }>()
-const props = defineProps<{ disabled: boolean }>()
+const props = defineProps<{ disabled: boolean, saving?: boolean }>()
+const automatic = defineModel<boolean>('automatic', { default: false })
 const author = 'https://www.yeslu.cn/'
 const project = 'https://github.com/Chandler-Lu/rabsou'
 const releases = project + '/releases'
 const latest = releases + '/latest'
-const checking = ref(false)
-const result = ref<ReleaseCheck | { status: 'failed' }>()
+const { checking, available } = updates
+const manual = ref<ReleaseCheck | { status: 'failed' }>()
+const result = computed(() => manual.value ?? (available.value
+  ? { status: 'available' as const, tag: available.value } : undefined))
 const openFailed = ref(false)
 const notice = ref<HTMLElement>()
 const hasUpdate = computed(() => !props.disabled && result.value?.status === 'available')
@@ -31,11 +34,9 @@ async function openPage(url: string) {
 async function check() {
   if (checking.value || props.disabled) return
   openFailed.value = false
-  checking.value = true
-  result.value = undefined
-  try { result.value = await backend.checkUpdate() }
-  catch { result.value = { status: 'failed' } }
-  finally { checking.value = false }
+  manual.value = undefined
+  try { manual.value = await updates.check() }
+  catch { manual.value = { status: 'failed' } }
   await nextTick()
   notice.value?.scrollIntoView({ block: 'nearest' })
 }
@@ -56,8 +57,10 @@ async function check() {
           {{ checking ? t.checking : t.check }}
         </button>
       </div>
-      <button type="button" class="link show-shortcuts" @click="emit('shortcuts')">{{ keyboardText.title }}</button>
-      <button type="button" class="link restart-guide" @click="emit('guide')">{{ guideText.restart }}</button>
+      <label class="line switch auto-update">{{ t.automatic }}
+        <input v-model="automatic" type="checkbox" :disabled="disabled || saving" aria-describedby="update-hint" />
+      </label>
+      <p id="update-hint">{{ t.automaticHint }}</p>
       <div>{{ t.author }} <a :href="author" @click.prevent="openPage(author)">Chandler-Lu</a></div>
       <div>{{ t.project }} <a :href="project" @click.prevent="openPage(project)">{{ t.source }}</a></div>
     </div>
@@ -83,6 +86,8 @@ async function check() {
 .about img { width: 100%; height: auto; }
 .details { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .details .line { flex-wrap: wrap; gap: 6px; }
+.auto-update { color: var(--ink); margin-top: 4px; }
+#update-hint { margin-bottom: 4px; }
 .version { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
 .version small.available { color: var(--warning); font-weight: 600; }
 .details strong { color: var(--ink); font-size: 17px; }

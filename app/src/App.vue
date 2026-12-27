@@ -25,7 +25,8 @@ import SettingsDialog from './SettingsDialog.vue'
 import EvidenceDialog from './EvidenceDialog.vue'
 import { useRegions } from './navigation'
 import ShortcutsDialog from './ShortcutsDialog.vue'
-import { evidenceText, healthText, keyboardText as keys } from './messages'
+import { aboutText, evidenceText, healthText, keyboardText as keys } from './messages'
+import { updates } from './updates'
 import AnswerDialog from './AnswerDialog.vue'
 import PrivacyDialog from './PrivacyDialog.vue'
 import ProjectDialog from './ProjectDialog.vue'
@@ -219,6 +220,8 @@ function focusSearch() {
 const stopped = ref(false)
 const props = defineProps<{ warning?: string, hideDeepPrompt?: boolean, initialGuide?: GuideState }>()
 const notice = ref(props.warning ?? '')
+const settingsLabel = computed(() => updates.available.value
+  ? settingsText.title + ' · ' + aboutText.available(updates.available.value) : settingsText.title)
 const { library, tools, expanded, temporary, parsing, reading, dragging, enter, exit, replay, publish,
   changeOption, layerLabel, refine, pop, toggleFacets, output, handleShortcut } = useWorkspace(search, input, projects, notice)
 function clearForGuide() {
@@ -771,7 +774,7 @@ onUnmounted(() => {
       </template>
       <PrivacyDialog ref="privacy" :status="status" :progress="vectorProgress" @editing="answers?.forget()" @warning="notice = $event" />
       <button v-if="!temporary && status?.projectId != null" class="show-evidence" @click="evidenceDialog?.show()">{{ evidenceText.title }}</button>
-      <button v-if="!temporary" class="show-settings" :aria-label="settingsText.title" :title="settingsText.title" @click="settings?.show()">
+      <button v-if="!temporary" class="show-settings" :class="{ updated: updates.available.value }" :aria-label="settingsLabel" :title="settingsLabel" @click="settings?.show()">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.7 2.1 2 .9 2-.9 2 3.5-1.6 1.6v3.6l1.6 1.6-2 3.5-2-.9-2 .9L14 21h-4l-.7-2.1-2-.9-2 .9-2-3.5 1.6-1.6v-3.6L3.3 8.6l2-3.5 2 .9 2-.9Z"/></svg>
       </button>
     </footer>

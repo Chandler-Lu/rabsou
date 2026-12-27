@@ -3,9 +3,6 @@
 import { feedback } from './locales/feedback'
 import FormatDialog from './FormatDialog.vue'
 import HealthDialog from './HealthDialog.vue'
-import { healthText } from './messages'
-const health = ref<InstanceType<typeof HealthDialog>>()
-import { formatsText } from './messages'
 import AboutSection from './AboutSection.vue'
 import BackupDialog from './BackupDialog.vue'
 import ModelDialog from './ModelDialog.vue'
@@ -14,10 +11,14 @@ import { previewAppearance, readAppearance, savedAppearance, themeIcon } from '.
 import AppearancePicker from './AppearancePicker.vue'
 import McpDialog from './McpDialog.vue'
 import { backend, searchPreferences, type LoginStatus, type Project, type Settings } from './backend'
-import { languageNames, preference, systemLocale, folderText as f, settingsText as t, answerText, mcpText as m, privacyText, modelText } from './messages'
-
 import SynonymDialog from './SynonymDialog.vue'
-import { toolsText } from './messages'
+import { updates } from './updates'
+import {
+  languageNames, preference, systemLocale, folderText as f, settingsText as t, answerText, mcpText as m,
+  privacyText, modelText, aboutText, formatsText, guideText, healthText, keyboardText, toolsText,
+} from './messages'
+
+const health = ref<InstanceType<typeof HealthDialog>>()
 const formatDialog = ref<InstanceType<typeof FormatDialog>>()
 const synonyms = ref<InstanceType<typeof SynonymDialog>>()
 defineProps<{ projects: Project[], activeId: number | null }>()
@@ -35,14 +36,17 @@ async function completed(text: () => string, imported: boolean) {
   if (imported) {
     emit('imported')
     emit('warning', '')
-    try { message.value = await load() ?? '' } catch { message.value = t.readFailed }
+    try {
+      message.value = await load() ?? ''
+      updates.configure(draft.value)
+    } catch { message.value = t.readFailed }
   }
 }
 const message = ref('')
 const mcpOpen = ref(false)
 const login = ref<LoginStatus>()
 const autoStart = ref(false)
-const draft = ref<Settings>({ ...savedAppearance.value, answers: { verify: true }, search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false })
+const draft = ref<Settings>({ ...savedAppearance.value, answers: { verify: true }, search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false, autoUpdateChecks: false })
 watchEffect(() => {
   previewAppearance.value = shown.value ? readAppearance(draft.value) : undefined
 })
@@ -66,6 +70,7 @@ async function load() {
     trayStyle: value.trayStyle ?? 'color', hideDock: value.hideDock ?? false,
     systemProxy: value.systemProxy ?? false,
     disableUpdateChecks: value.disableUpdateChecks ?? false,
+    autoUpdateChecks: !value.disableUpdateChecks && !!value.autoUpdateChecks,
   }
   return value.warning
 }
@@ -77,6 +82,11 @@ async function show() {
     shown.value = true
     dialog.value?.showModal()
   } catch { emit('warning', t.readFailed) }
+}
+
+function showUpdate() {
+  dialog.value?.querySelector<HTMLElement>('.check-update')?.focus()
+  dialog.value?.querySelector('.about')?.scrollIntoView({ block: 'nearest' })
 }
 
 function record(event: KeyboardEvent) {
@@ -112,6 +122,7 @@ async function save() {
     Object.assign(searchPreferences, saved.search ?? draft.value.search)
     preference.value = saved.language
     savedAppearance.value = readAppearance(saved)
+    updates.configure(saved)
     if (stopped) await clearHistory()
     emit('saved')
     emit('warning', saved.warning ?? '')
@@ -130,7 +141,12 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
   <SynonymDialog ref="synonyms" @changed="emit('dictionary')" />
   <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading" @close="shown = false"
     @cancel="saving && $event.preventDefault()">
-    <div class="heading"><h2 id="settings-heading">{{ t.title }}</h2></div>
+    <div class="heading">
+      <h2 id="settings-heading">{{ t.title }}</h2>
+      <button v-if="updates.available.value" type="button" class="link update-available" @click="showUpdate">
+        {{ aboutText.available(updates.available.value) }} ↓
+      </button>
+    </div>
     <div class="scroll">
       <div class="stack">
         <label class="line language">{{ t.language }}
@@ -203,15 +219,28 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h4"/></svg>
           {{ formatsText.title }}<span aria-hidden="true">›</span>
         </button>
-        <button type="button" class="open-health" @click="health?.show()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM2 12h5l2-4 4 8 2-4h7"/></svg>
-          {{ healthText.title }}<span aria-hidden="true">›</span>
-        </button>
         <button type="button" class="open-mcp" :disabled="saving" @click="mcpOpen = true">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8m-5 9v4"/></svg>
           {{ m.title }}<span aria-hidden="true">›</span>
         </button>
       </div>
+      <section class="stack divider utilities" aria-labelledby="utilities-heading">
+        <h3 id="utilities-heading">{{ t.utilities }}</h3>
+        <div class="utility-buttons">
+          <button type="button" class="open-health" :disabled="saving" @click="health?.show()">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM2 12h5l2-4 4 8 2-4h7"/></svg>
+            {{ healthText.title }}
+          </button>
+          <button type="button" class="show-shortcuts" :disabled="saving" @click="emit('shortcuts')">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8"/></svg>
+            {{ keyboardText.title }}
+          </button>
+          <button type="button" class="restart-guide" :disabled="saving" @click="dialog?.close(); emit('guide')">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M11 8v5l3 2"/></svg>
+            {{ guideText.restart }}
+          </button>
+        </div>
+      </section>
       <div class="line divider transfer">
         <span>{{ t.backup }}</span>
         <div>
@@ -219,7 +248,8 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
           <button class="link export" @click="backup?.show(true)">{{ t.export }}</button>
         </div>
       </div>
-      <AboutSection v-if="shown" @shortcuts="emit('shortcuts')" :disabled="draft.disableUpdateChecks" @guide="dialog?.close(); emit('guide')" />
+      <AboutSection v-if="shown" v-model:automatic="draft.autoUpdateChecks"
+        :disabled="draft.disableUpdateChecks" :saving="saving" />
     </div>
     <p v-if="success" role="status">{{ success() }}</p>
     <p v-if="message" role="alert">{{ feedback(message) }}</p>
@@ -246,8 +276,16 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
 .capture input { flex: 1; }
 .capture button { color: var(--green); padding-inline: 10px; }
 .links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--row-gap); }
-.links button { display: flex; gap: 8px; align-items: center; min-height: var(--control); padding: 7px 10px; background: var(--mist); font-size: 13px; }
-.links svg { width: 18px; color: var(--green); }
+:is(.links, .utility-buttons) button { display: flex; gap: 8px; align-items: center; min-height: var(--control); padding: 7px 10px; background: var(--mist); font-size: 13px; }
+:is(.links, .utility-buttons) svg { width: 18px; flex-shrink: 0; color: var(--green); }
+.utilities h3 { margin: 0; font-size: 14px; }
+.utility-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--row-gap); }
+.utility-buttons button { justify-content: center; text-wrap: balance; }
+.utility-buttons:is(:lang(en), :lang(ja)) button { flex-direction: column; gap: 4px; }
+@media (max-width: 465px) {
+  .utility-buttons { grid-template-columns: 1fr; }
+  .utilities .utility-buttons button { flex-direction: row; gap: 8px; justify-content: flex-start; }
+}
 .links span { margin-left: auto; color: var(--muted); font-size: 20px; line-height: 1; }
 @media (max-width: 475px) { .links { grid-template-columns: 1fr; } }
 @media (max-width: 360px) { .tray-style { flex-wrap: wrap; } }
