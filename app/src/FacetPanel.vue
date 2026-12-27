@@ -9,6 +9,9 @@ function category(key: string) {
   return ({ pdf: 'PDF', word: 'Word', excel: 'Excel', powerpoint: 'PowerPoint', ofd: 'OFD',
     web: t.web, text: t.text, image: t.image } as Record<string,string>)[key] ?? t.other
 }
+function extension(key: string) {
+  return key === '*' ? t.other : key.toUpperCase() || filterText.noExtension
+}
 function select(kind: 'types' | 'folders' | 'years', row: Bucket) {
   const value = { ...props.filters }
   if (kind === 'types') {
@@ -38,12 +41,14 @@ function select(kind: 'types' | 'folders' | 'years', row: Bucket) {
         <h3>{{ t[kind] }}</h3>
         <template v-for="row of data?.[kind]" :key="row.key">
           <details v-if="kind === 'types' && row.children?.length">
-            <summary>{{ category(row.key) }} <small>{{ row.count }}</small></summary>
+            <summary>
+              <span :title="category(row.key)">{{ category(row.key) }}</span><small>{{ row.count }}</small>
+            </summary>
             <button v-if="row.children.length > 1 && !row.children.some(b => b.key === '*')" @click="select(kind,row)">
-              {{ category(row.key) }} <small>{{ row.count }}</small>
+              <span :title="category(row.key)">{{ category(row.key) }}</span><small>{{ row.count }}</small>
             </button>
             <button v-for="child of row.children" :key="child.key" :disabled="child.key === '*'" @click="select(kind,child)">
-              {{ child.key === '*' ? t.other : child.key.toUpperCase() || filterText.noExtension }} <small>{{ child.count }}</small>
+              <span :title="extension(child.key)">{{ extension(child.key) }}</span><small>{{ child.count }}</small>
             </button>
           </details>
           <button v-else :disabled="row.key === '*'" :title="row.label" @click="select(kind,row)">
@@ -73,11 +78,19 @@ h3, p { font-size: 12px; color: var(--muted); margin: 12px 6px 4px; }
   .buckets { padding-inline: 5px; }
   .hide-similar { padding-inline: 11px; }
 }
-summary, button { padding: 5px 6px; border-radius: 5px; cursor: pointer; }
-button { width: 100%; display: flex; justify-content: space-between; text-align: start; }
-span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-details button { padding-inline-start: 22px; }
-small { float: right; margin-inline-start: 6px; color: var(--muted); font-variant-numeric: tabular-nums; }
+summary, button {
+  display: flex; align-items: center; gap: 4px; width: 100%; padding: 5px 6px;
+  border-radius: 5px; cursor: pointer; text-align: start;
+}
+summary::-webkit-details-marker { display: none; }
+summary::before {
+  content: ''; flex: none; border: 5px solid currentColor;
+  clip-path: polygon(12% 5%, 92% 50%, 12% 95%);
+}
+details[open] summary::before { transform: rotate(90deg); }
+span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+details button { padding-inline-start: 20px; }
+small { flex: none; white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
 summary:hover, button:enabled:hover { background: var(--active); }
 .hide-similar input { flex: none; }
 .hide-similar:hover { background: var(--mist); }

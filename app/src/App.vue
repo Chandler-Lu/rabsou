@@ -416,6 +416,12 @@ function focusResult() {
 }
 const cycle = useRegions(focusResult)
 
+function jump(delta: number) {
+  remember()
+  previewShown.value = true
+  void nextTick(() => preview.value?.jump(delta))
+}
+
 function keyboard(event: KeyboardEvent) {
   if (event.isComposing || composing.value || document.querySelector('dialog[open]')) return
   if (event.key === 'F6') {
@@ -445,9 +451,7 @@ function keyboard(event: KeyboardEvent) {
   }
   if (event.key === 'F3' && hits.value.length) {
     event.preventDefault()
-    remember()
-    previewShown.value = true
-    void nextTick(() => preview.value?.jump(event.shiftKey ? -1 : 1))
+    jump(event.shiftKey ? -1 : 1)
     return
   }
   const inList = !!target.closest?.('.result')
@@ -789,11 +793,11 @@ onUnmounted(() => {
   <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc.stop.prevent="closeMenu"
     @click="showSummary">{{ answerText.summarize }}</button>
   <EvidenceDialog v-if="!temporary && status && active" ref="evidenceDialog" :generation="status.generation" :project-name="active.name" />
-  <GuideOverlay v-if="guide.step && !temporary" :guide="guide" :count="hits[selected]?.count"
+  <GuideOverlay v-if="guide.step && !temporary" :guide="guide" :count="hits[selected]?.count" :offline="hits[selected]?.offline"
     :empty="!!status && !status.indexed && !indexing.running && !status.failed.length" :failed="stopped || (!!status && !status.indexed && !!status.failed.length && !indexing.running)"
     :no-results="!!query.trim() && elapsed != null && !pending && !hits.length"
     :indexing="indexing.running" :done="indexing.done" :total="indexing.total"
-    @search="tryWord" @jump="preview?.jump(1)" @open="open(selected)" />
+    @search="tryWord" @jump="jump(1)" @open="open(selected)" />
   <ShortcutsDialog ref="shortcuts" />
   <SettingsDialog ref="settings" @shortcuts="shortcuts?.show()" @guide="guide.send('restart')" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

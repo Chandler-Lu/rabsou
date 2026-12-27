@@ -2,7 +2,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
   <rect x="4" y="4" width="120" height="120" rx="29" fill="#11675c"/>
   <g fill="none" stroke="#fffaf0" stroke-width="9" stroke-linecap="round">
-    <path d="M44 50C14 16 38 5 52 45M60 44C60 5 89 9 68 48"/>
+    <path d="M42 48C32 36 26 22 31 19S46 29 51 44M60 44C61 29 65 16 71 17S77 32 70 48"/>
     <circle cx="56" cy="70" r="26"/>
     <path d="m75 89 20 19"/>
   </g>

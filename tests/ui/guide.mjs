@@ -54,6 +54,23 @@ export async function verifyGuide(page,assert,shot=async()=>{}) {
     await page.waitForTimeout(260)
   }
   const saved = () => page.evaluate(()=>JSON.parse(sessionStorage.guide))
+  const checkSpot = async target => {
+    await page.waitForFunction(target => {
+      const spot = document.querySelector('.guide-spot:not(.full)')
+      const control = document.querySelector('[data-guide="' + target + '"]')
+      if (!spot || !control) return false
+      const box = spot.getBoundingClientRect()
+      const edge = parseFloat(getComputedStyle(spot).outlineWidth)
+      const card = document.querySelector('.guide-card').getBoundingClientRect()
+      const rect = control.getBoundingClientRect()
+      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
+      return Math.min(box.left, box.top, innerWidth - box.right, innerHeight - box.bottom) >= edge
+        && (card.right <= box.left - edge || card.left >= box.right + edge
+          || card.bottom <= box.top - edge || card.top >= box.bottom + edge)
+        && x > box.left && x < box.right && y > box.top && y < box.bottom
+        && control.contains(document.elementFromPoint(x, y))
+    }, target)
+  }
   await at('在文件里')
   await shot(1)
   assert(await page.locator('.guide-card').evaluate(el=>el===document.activeElement))
@@ -61,14 +78,17 @@ export async function verifyGuide(page,assert,shot=async()=>{}) {
   assert(await page.locator('.secondary').first().evaluate(el=>el===document.activeElement))
   await key('Enter')
   await at('搜一个词')
+  await checkSpot('search')
   await shot(2)
   await key('Tab')
   await key('Tab')
   await key('Enter')
   await at('查看命中')
+  await checkSpot('next')
   await shot(3)
   await key('F3')
   await at('打开原文')
+  await checkSpot('open')
   await shot(4)
   await key('Enter')
   await page.waitForSelector('.guide-card',{state:'detached'})
@@ -119,5 +139,28 @@ export async function verifyGuide(page,assert,shot=async()=>{}) {
   await page.waitForSelector('.show-settings')
   await page.waitForTimeout(300)
   assert(!await page.locator('.guide-card').count())
+  // 恢复第三步后用鼠标走完，实际核对命中序号和原文件打开请求。
+  await page.evaluate(() => { sessionStorage.guide = JSON.stringify({step:3, finished:false}) })
+  await page.reload()
+  await page.click('.guide-card .suggest')
+  await page.waitForSelector('.reader mark.focus')
+  const originalSize = page.viewportSize()
+  for (const [width, height] of [[960, 640], [480, 320], [550, 435]]) {
+    await page.setViewportSize({width, height})
+    await checkSpot('next')
+  }
+  assert.equal(await page.locator('.jump span').innerText(), '1 / 2')
+  await page.locator('.guide-card .primary').click()
+  await at('打开原文')
+  assert.equal(await page.locator('.jump span').innerText(), '2 / 2')
+  assert.deepEqual(await saved(), {step:4, finished:false})
+  assert(!await page.evaluate(() => window.opened))
+  await checkSpot('open')
+  await page.locator('.guide-card .primary').click()
+  await page.waitForSelector('.guide-card', {state:'detached'})
+  assert(await page.evaluate(() => window.opened))
+  assert.deepEqual(await saved(), {step:4, finished:true})
+  await page.setViewportSize(originalSize)
+  console.log('鼠标跳转=1/2 → 2/2 打开原文=通过 高亮框与控件在窗口内=通过')
   console.log('键盘四步=通过 真实控件跳转=通过 模拟打开=通过 中断与恢复=通过 空目录=通过 失败=通过 老用户免弹=通过')
 }

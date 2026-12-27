@@ -2445,7 +2445,11 @@ window.checkSearchTools = async () => {
       const send = (event, data) => args.onEvent.onmessage({ event, data })
       send('started', { candidates: hits.length })
       send('batch', { hits, verified: hits.length })
-      send('facets', { types: [{ key: 'pdf', count: 1, children: [{ key: 'pdf', count: 1 }] }], years: [], folders: [], approx: 0 })
+      send('facets', { types: [
+        { key: 'pdf', count: 1, children: [{ key: 'pdf', count: 1 }] },
+        { key: 'web', count: 16, children: [{ key: 'html', count: 15 }, { key: 'epub', count: 1 }] },
+        { key: 'powerpoint', count: 2, children: [{ key: 'pptx', count: 2 }] },
+      ], years: [], folders: [], approx: 0 })
       send('done', { total: hits.length, order: hits.map(r => r.fileId), scores: hits.map(() => 1), elapsedMs: 3 })
       return
     }
@@ -2478,6 +2482,15 @@ window.checkSearchTools = async () => {
     await pause(280)
     if (last.within.length || names() !== first || field.value !== '预算') throw Error('退回外层条件失败')
     if (!el('.facets')) throw Error('默认未显示分布栏')
+    el('.facets').style.flexBasis = '148px'
+    await click('.facets details:nth-of-type(2) summary')
+    const right = el('.facets summary small').getBoundingClientRect().right
+    for (const row of document.querySelectorAll('.facets summary, .facets details[open] button')) {
+      const box = row.getBoundingClientRect()
+      const count = row.querySelector('small').getBoundingClientRect()
+      if (Math.abs(count.right - right) > 1 || Math.abs(count.top + count.height / 2 - box.top - box.height / 2) > 1)
+        throw Error('窄栏分类计数错位')
+    }
     await click('.facets summary')
     await click('.facets details button')
     await pause(270)

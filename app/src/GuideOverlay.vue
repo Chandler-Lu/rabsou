@@ -3,10 +3,10 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { useGuide } from './guide'
 import FolderArt from './FolderArt.vue'
-import { guideText as t } from './messages'
+import { guideText as t, previewText } from './messages'
 
 const props = defineProps<{
-  guide: ReturnType<typeof useGuide>, count?: number, empty: boolean, failed: boolean,
+  guide: ReturnType<typeof useGuide>, count?: number, offline?: boolean, empty: boolean, failed: boolean,
   noResults: boolean, done: number, total: number, indexing: boolean
 }>()
 const emit = defineEmits<{ search: [word: string], open: [], jump: [] }>()
@@ -36,31 +36,52 @@ function measure() {
     if (element) observer?.observe(element)
   }
   const area = element?.getBoundingClientRect()
-  if (!area?.width || !area.height) {
+  // 预览栏可贴着窗口边缘，四边都给 3px 描边和外侧留白预留空间。
+  const inset = 6
+  if (!area?.width || !area.height || area.right <= inset || area.bottom <= inset
+      || area.left >= innerWidth - inset || area.top >= innerHeight - inset) {
     spot.value = undefined
     position.value = undefined
     return
   }
   const px = (n: number) => Math.round(n) + 'px'
-  spot.value = { top: px(area.top-4), left: px(area.left-4), width: px(area.width+8), height: px(area.height+8) }
-  const gap = 17
+  spot.value = {
+    top: px(Math.max(inset, area.top - 4)), bottom: px(Math.max(inset, innerHeight - area.bottom - 4)),
+    left: px(Math.max(inset, area.left - 4)), right: px(Math.max(inset, innerWidth - area.right - 4)),
+  }
+  const gap = 17, margin = 12
   const width = panel.offsetWidth, height = panel.offsetHeight
-  const maxY = innerHeight - height - 12
-  const maxX = innerWidth - width - 12
+  const maxY = innerHeight - height - margin
+  const maxX = innerWidth - width - margin
+  // 两步共用预览栏左侧的空间，窄窗口下收窄卡片，露出命中和高亮框。
+  const preview = element?.closest('[data-guide="preview"]')?.getBoundingClientRect()
+  const space = preview ? Math.floor(preview.left - gap - margin) : 0
   let left = area.left, top = area.bottom + gap
-  if (area.left >= width + 2 * gap && anchor.value !== 'search') {
+  if (preview && space >= 200) {
+    left = preview.left - width - gap
+    top = innerWidth < 740 ? margin : preview.top
+  } else if (area.left >= width + 2 * gap && anchor.value !== 'search') {
     left = area.left - width - gap
-    top = anchor.value === 'preview' && innerWidth < 740 ? 12 : area.top
+    top = area.top
   } else if (top > maxY && area.top - height > gap) {
     top = area.top - height - gap
   } else if (top > maxY && anchor.value === 'preview') {
-    left = 12
-    top = 12
+    left = margin
+    top = margin
   }
-  position.value = { left: px(Math.max(12, Math.min(left, maxX))), top: px(Math.max(12,Math.min(top,maxY))) }
+  position.value = {
+    left: px(Math.max(margin, Math.min(left, maxX))),
+    top: px(Math.max(margin, Math.min(top, maxY))),
+    maxWidth: space >= 200 ? px(space) : '',
+  }
 }
 function schedule() {
   if (!frame) frame = requestAnimationFrame(measure)
+}
+function reveal() {
+  if (!card.value) return
+  observed?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  schedule()
 }
 function outside(e: PointerEvent) {
   if (props.guide.busy || !(e.target instanceof Element) || e.target.closest('.guide-card,.guide-mini,.result')) return
@@ -74,8 +95,9 @@ function keyboard(e: KeyboardEvent) {
     props.guide.send('finish')
   } else if (e.key === 'Enter' && e.target === card.value) {
     e.preventDefault()
-    if (step.value === 4 && !repeat.value) emit('open')
-    else if (step.value === 3 && (props.count ?? 0) > 1) emit('jump')
+    if (step.value === 4 && !repeat.value) {
+      if (!props.offline) emit('open')
+    } else if (step.value === 3 && (props.count ?? 0) > 1) emit('jump')
     else if (step.value === 1 && props.guide.paths.length) card.value?.querySelector('input')?.focus()
     else if (step.value === 1) void props.guide.choose()
     else props.guide.focusTarget(2)
@@ -98,10 +120,10 @@ watch(() => props.guide.paths.length > 0, async naming => {
 watch([step, () => props.guide.collapsed], enter)
 watch(anchor, () => nextTick(schedule))
 onMounted(() => {
-  observer = new ResizeObserver(schedule)
+  observer = new ResizeObserver(reveal)
   mutations = new MutationObserver(schedule)
   mutations.observe(document.querySelector('#app')!, { childList: true, subtree: true })
-  window.addEventListener('resize', schedule)
+  window.addEventListener('resize', reveal)
   window.addEventListener('scroll', schedule, true)
   window.addEventListener('pointerdown', outside, true)
   window.addEventListener('keydown', keyboard, true)
@@ -111,7 +133,7 @@ onUnmounted(() => {
   observer?.disconnect()
   mutations?.disconnect()
   cancelAnimationFrame(frame)
-  window.removeEventListener('resize', schedule)
+  window.removeEventListener('resize', reveal)
   window.removeEventListener('scroll', schedule, true)
   window.removeEventListener('pointerdown', outside, true)
   window.removeEventListener('keydown', keyboard, true)
@@ -160,17 +182,17 @@ onUnmounted(() => {
           </template>
           <template v-else-if="step === 3">
             <p>{{ (count ?? 0) > 1 ? t.move : t.single }}</p>
-            <button v-if="(count ?? 0) > 1" class="link" @click="guide.focusTarget(3)">{{ t.toNext }}</button>
+            <button v-if="(count ?? 0) > 1" class="primary" @click="emit('jump')">{{ previewText.next }}</button>
             <div v-else class="guide-buttons">
               <button class="link" @click="guide.send('restart')">{{ t.change }}</button>
               <button class="link" @click="guide.focusTarget(2)">{{ t.toSearch }}</button>
             </div>
           </template>
           <template v-else>
-            <p>{{ t.openHint }}</p>
-            <div class="guide-buttons">
-              <button class="primary" @click="guide.focusTarget(4)">{{ t.toOpen }}</button>
+            <p>{{ offline ? previewText.offline : t.openHint }}</p>
+            <div class="guide-buttons finish">
               <button class="link" @click="guide.send('finish')">{{ t.finish }}</button>
+              <button class="primary" :disabled="offline" @click="emit('open')">{{ previewText.open }}</button>
             </div>
           </template>
           <p v-if="guide.error" role="alert">{{ guide.error }}</p>
@@ -207,6 +229,7 @@ onUnmounted(() => {
 .guide-card p { color: var(--muted); margin-bottom: 10px; }
 .guide-card [role="alert"] { color: var(--warning); }
 .guide-buttons { flex-wrap: wrap; gap: 8px 15px; }
+.guide-buttons.finish { justify-content: flex-end; }
 .guide-card .link, .guide-mini strong { color: var(--green); }
 .suggest { background: var(--active); color: var(--green); font-weight: 600; padding: 4px 10px; border-radius: 7px; }
 .guide-card input { border: 1px solid var(--edge); width: 100%; padding: 7px 10px; border-radius: 7px; margin-top: 6px; }
