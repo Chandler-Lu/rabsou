@@ -408,11 +408,19 @@ pub fn ocr_engine(data: &Path) -> Result<(String, bool)> {
 }
 
 pub fn recognizer(data: &Path, engine: &str) -> Result<Recognizer> {
+    recognizer_with_threads(data, engine, None)
+}
+
+pub fn recognizer_with_threads(
+    data: &Path,
+    engine: &str,
+    threads: Option<usize>,
+) -> Result<Recognizer> {
     if let Some(model) = [Model::Medium, Model::Small]
         .into_iter()
         .find(|m| m.engine() == engine)
     {
-        return Recognizer::open(data, model);
+        return Recognizer::open_with_threads(data, model, threads);
     }
     let files = {
         let _lock = lock(data)?;
@@ -425,7 +433,7 @@ pub fn recognizer(data: &Path, engine: &str) -> Result<Recognizer> {
         cfg.custom[i].verified_bytes(data)?
     };
     let [det, rec, dict] = files.try_into().map_err(|_| MISSING)?;
-    Recognizer::custom(det, rec, &dict, false)
+    Recognizer::custom_with_threads(det, rec, &dict, false, threads)
 }
 
 pub fn embedding(data: &Path) -> Result<Option<(String, Embedder)>> {

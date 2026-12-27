@@ -12,20 +12,99 @@ pub(crate) struct Job<'a> {
     pub path: &'a Path,
     pub hash: [u8; 32],
     pub external: Option<Document>,
+    pub resume_engine: Option<&'a str>,
     pub gate: &'a Gate,
+}
+
+pub(crate) enum Storage<'a> {
+    Inline(&'a mut Writer),
+    Queued(
+        &'a std::sync::Mutex<Option<Writer>>,
+        &'a mut super::lanes::Lanes,
+    ),
+}
+
+impl Storage<'_> {
+    fn with<T>(&mut self, f: impl FnOnce(&mut Writer) -> anyhow::Result<T>) -> anyhow::Result<T> {
+        match self {
+            Self::Inline(writer) => f(writer),
+            Self::Queued(lock, _) => f(lock
+                .lock()
+                .unwrap()
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("索引维护中"))?),
+        }
+    }
+}
+
+type Rows = ([u8; 32], String, Vec<OcrLine>);
+
+struct Batch<'a> {
+    store: Storage<'a>,
+    gate: &'a Gate,
+    waiting: std::collections::HashMap<[u8; 32], Vec<usize>>,
+    results: Vec<Option<Rows>>,
+    failed: bool,
+    report: &'a mut Report,
+}
+
+impl Batch<'_> {
+    fn progress(&self, count: usize) {
+        if matches!(self.store, Storage::Queued(..)) {
+            self.gate.pictures.advance(count);
+        }
+    }
+
+    fn cached(&mut self, hash: &[u8; 32], engine: &str) -> anyhow::Result<Option<Vec<OcrLine>>> {
+        self.store
+            .with(|w| w.transaction(|b| b.cached_page(hash, 0, engine)))
+    }
+
+    fn save(&mut self, hash: &[u8; 32], engine: &str, lines: &[OcrLine]) -> anyhow::Result<()> {
+        self.store
+            .with(|w| w.transaction(|b| b.save_page(hash, 0, engine, lines)))?;
+        self.report.ocr_pages += 1;
+        Ok(())
+    }
+
+    fn complete(&mut self, engine: &str) -> anyhow::Result<()> {
+        let Storage::Queued(_, lanes) = &mut self.store else {
+            unreachable!()
+        };
+        let result = lanes.receive()?;
+        let indices = self.waiting.remove(&result.hash).unwrap();
+        let count = indices.len();
+        if let Some(lines) = result.lines {
+            self.save(&result.hash, engine, &lines)?;
+            self.report.ocr_reused += count - 1;
+            for index in indices {
+                self.results[index] = Some((result.hash, engine.to_owned(), lines.clone()));
+            }
+        } else {
+            self.failed = true;
+        }
+        self.progress(count);
+        Ok(())
+    }
+
+    fn drain(&mut self, engine: &str) -> anyhow::Result<()> {
+        while !self.waiting.is_empty() {
+            self.complete(engine)?;
+        }
+        Ok(())
+    }
 }
 
 impl Local<'_> {
     pub(crate) fn pictures(
         &mut self,
-        writer: &mut Writer,
+        store: Storage<'_>,
         job: Job<'_>,
         doc: &mut Extracted,
         links: &mut Vec<PictureLink>,
         report: &mut Report,
     ) -> anyhow::Result<ControlFlow<(), Result<u32, Failure>>> {
         let mut flags = 0;
-        let mut insertions = Vec::new();
         let mut external = job.external;
         let mut reader = crate::PictureReader::new(
             PageRequest {
@@ -38,74 +117,117 @@ impl Local<'_> {
             },
             doc.pictures.len(),
         );
-        for pic in &doc.pictures {
+        let mut batch = Batch {
+            store,
+            gate: job.gate,
+            waiting: Default::default(),
+            results: vec![None; doc.pictures.len()],
+            failed: false,
+            report,
+        };
+        for (index, pic) in doc.pictures.iter().enumerate() {
+            if let Storage::Queued(_, lanes) = &batch.store {
+                if lanes.full() {
+                    batch.complete(self.engine())?;
+                }
+                if job.gate.pictures.paused() {
+                    batch.drain(self.engine())?;
+                    job.gate.pictures.wait();
+                }
+            }
             job.gate.wait();
-            if !writer.embedded_enabled(job.root)? {
+            if !batch.store.with(|w| w.embedded_enabled(job.root))? {
+                batch.drain(self.engine())?;
                 return Ok(ControlFlow::Break(()));
             }
             let hash = match reader.inspect(pic.ordinal) {
                 Ok(Some(hash)) => hash,
                 Ok(None) => {
                     doc.skipped_pictures += 1;
+                    batch.progress(1);
                     continue;
                 }
                 Err(_) => {
                     doc.document.partial = true;
+                    batch.progress(1);
                     continue;
                 }
             };
+            if let Some(indices) = batch.waiting.get_mut(&hash) {
+                indices.push(index);
+                continue;
+            }
             let mut engine = external
                 .as_ref()
                 .map_or_else(|| self.engine().to_owned(), |j| j.engine.clone());
-            let mut rows = writer.transaction(|batch| batch.cached_page(&hash, 0, &engine))?;
-            if rows.is_some() {
-                report.ocr_reused += 1;
-            } else {
-                let pixels = if external.is_some() || self.ready {
-                    match reader.pixels() {
-                        Ok(image) => Some(image),
-                        Err(_) => {
-                            doc.document.partial = true;
-                            continue;
-                        }
-                    }
-                } else {
-                    None
+            let mut rows = batch.cached(&hash, &engine)?;
+            // 续作可复用先前获准的结果，剩余图片沿用存量文档的本地识别规则。
+            if rows.is_none()
+                && external.is_none()
+                && let Some(previous) = job.resume_engine
+                && let Some(saved) = batch.cached(&hash, previous)?
+            {
+                engine = previous.to_owned();
+                rows = Some(saved);
+            }
+            if rows.is_none() && (external.is_some() || self.ready) {
+                let Ok(pixels) = reader.pixels() else {
+                    doc.document.partial = true;
+                    batch.progress(1);
+                    continue;
                 };
                 if let Some(ref mut task) = external {
                     task.page = Some(pic.ordinal);
                     rows = job
                         .gate
-                        .recognize_with(task.clone(), pixels.as_ref())
+                        .recognize_with(task.clone(), Some(&pixels))
                         .filter(|p| p.len() == 1)
                         .and_then(|mut p| p.pop());
-                    if rows.is_none() {
+                    if let Some(lines) = &rows {
+                        batch.save(&hash, &engine, lines)?;
+                    } else {
                         // 一次拒绝即可结束这份文档的外部识别。
                         external = None;
                         engine = self.engine().to_owned();
-                        rows = writer.transaction(|b| b.cached_page(&hash, 0, &engine))?;
+                        rows = batch.cached(&hash, &engine)?;
+                        batch.report.ocr_reused += usize::from(rows.is_some());
                     }
                 }
-                if rows.is_none() && !self.ready {
-                    flags |= PENDING;
-                    report.needs_model = true;
-                    doc.document.partial = true;
-                    continue;
-                }
-                if rows.is_none() {
+                if rows.is_none() && self.ready {
+                    if let Storage::Queued(_, lanes) = &mut batch.store {
+                        lanes.submit(hash, engine, pixels)?;
+                        batch.waiting.insert(hash, vec![index]);
+                        continue;
+                    }
                     let recognizer = self.recognizer.get_or_insert_with(|| {
                         local_models::recognizer(self.data, &self.engine).map_err(|_| Failure::Io)
                     });
-                    rows = recognizer.as_ref().ok().and_then(|r| r.rgb(pixels?).ok());
+                    rows = recognizer.as_ref().ok().and_then(|r| r.rgb(pixels).ok());
+                    if let Some(lines) = &rows {
+                        batch.save(&hash, &engine, lines)?;
+                    }
                 }
-                let Some(lines) = &rows else {
-                    doc.document.partial = true;
-                    continue;
-                };
-                report.ocr_pages += 1;
-                writer.transaction(|batch| batch.save_page(&hash, 0, &engine, lines))?;
+            } else if rows.is_some() {
+                batch.report.ocr_reused += 1;
             }
-            let Some(rows) = rows else { continue };
+            if let Some(lines) = rows {
+                batch.results[index] = Some((hash, engine, lines));
+            } else {
+                if !self.ready {
+                    flags |= PENDING;
+                    batch.report.needs_model = true;
+                }
+                doc.document.partial = true;
+            }
+            batch.progress(1);
+        }
+        batch.drain(self.engine())?;
+        doc.document.partial |= batch.failed;
+        let mut insertions = Vec::new();
+        for (pic, result) in doc.pictures.iter().zip(batch.results) {
+            let Some((hash, engine, rows)) = result else {
+                continue;
+            };
             if confidence(&rows).is_some_and(|c| c < 0.8) {
                 flags |= LOW_CONFIDENCE;
             }

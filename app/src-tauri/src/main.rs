@@ -145,6 +145,7 @@ enum Update {
     Current(Vec<(i64, String)>),
     Progress(Vec<(i64, usize, usize)>),
     Upgrade(usize, usize),
+    Recognition(usize, usize, Option<u64>, bool),
     SpaceNeeded(u64),
     Paused(bool),
     Failed(&'static str),
@@ -258,20 +259,40 @@ fn index_status(app: tauri::AppHandle, on_event: Channel<Update>) -> Result<(), 
                         }
                     }
                     indexer::MonitorEvent::Recognize(job, pixels) => {
-                        let result = privacy::recognize(
-                            &data,
-                            &app.state::<egress::Confirmations>(),
-                            &job,
-                            pixels,
-                        );
-                        if let Err(message) = &result
-                            && *message != "已禁止外发"
-                            && let Some(channel) = state.updates.lock().unwrap().as_ref()
-                        {
-                            let _ = channel.send(Update::Warning(message));
-                        }
-                        if control(&state, indexer::Control::Recognized(result.ok())).is_err() {
+                        let Some(mut sender) = state.controller.lock().unwrap().clone() else {
                             break;
+                        };
+                        let dir = data.clone();
+                        let host = app.clone();
+                        tauri::async_runtime::spawn_blocking(move || {
+                            let result = privacy::recognize(
+                                &dir,
+                                &host.state::<egress::Confirmations>(),
+                                &job,
+                                pixels,
+                            );
+                            if let Err(message) = &result
+                                && *message != "已禁止外发"
+                                && let Some(channel) =
+                                    host.state::<Desktop>().updates.lock().unwrap().as_ref()
+                            {
+                                let _ = channel.send(Update::Warning(message));
+                            }
+                            let _ = sender.send(indexer::Control::Recognized(result.ok()));
+                        });
+                    }
+                    indexer::MonitorEvent::PicturesReady(needs_model, ..) => {
+                        if needs_model && let Some(channel) = state.updates.lock().unwrap().as_ref()
+                        {
+                            let _ = channel.send(Update::Model(true));
+                        }
+                        if publish(&app, &data, None).is_err() {
+                            break;
+                        }
+                    }
+                    indexer::MonitorEvent::Recognition(done, total, eta, paused) => {
+                        if let Some(channel) = state.updates.lock().unwrap().as_ref() {
+                            let _ = channel.send(Update::Recognition(done, total, eta, paused));
                         }
                     }
                     indexer::MonitorEvent::Repaired(ok) => app.state::<health::Health>().finish(ok),
@@ -430,6 +451,16 @@ fn control(state: &Desktop, command: indexer::Control) -> Result<(), &'static st
 #[tauri::command]
 fn index_current(state: State<'_, Desktop>) -> Result<(), &'static str> {
     control(&state, indexer::Control::Current)
+}
+
+#[tauri::command]
+fn recognition_pause(state: State<'_, Desktop>) -> Result<(), &'static str> {
+    control(&state, indexer::Control::RecognitionPause(true))
+}
+
+#[tauri::command]
+fn recognition_resume(state: State<'_, Desktop>) -> Result<(), &'static str> {
+    control(&state, indexer::Control::RecognitionPause(false))
 }
 
 #[tauri::command]
@@ -623,6 +654,10 @@ async fn preview(
     direction: Option<search::Direction>,
 ) -> Result<Option<search::Preview>, &'static str> {
     let session = state.display_session()?;
+    let _ = control(
+        &state,
+        indexer::Control::Preview(session.recognizing_text(file_id)),
+    );
     tauri::async_runtime::spawn_blocking(move || {
         session.preview(
             query_id,
@@ -934,6 +969,8 @@ fn main() -> std::process::ExitCode {
             retry_unindexed,
             rebuild_project,
             index_current,
+            recognition_pause,
+            recognition_resume,
             pause_index,
             resume_index,
             rescan,

@@ -41,12 +41,16 @@ pub enum MonitorEvent {
     Upgrade(usize, usize),
     SpaceNeeded(u64),
     Repaired(bool),
+    PicturesReady(bool, usize, usize),
+    Recognition(usize, usize, Option<u64>, bool),
     Snapshot(Report, ScanStatus),
     Paused(bool),
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub enum Control {
+    RecognitionPause(bool),
+    Preview(Option<i64>),
     Repair(crate::health::Repair),
     Current,
     FormatsChanged,
@@ -76,6 +80,8 @@ impl Controller {
 
 #[derive(Default)]
 pub(crate) struct Gate {
+    pub pictures: crate::scan::queue::Queue,
+    external: Mutex<()>,
     current: Mutex<std::collections::HashMap<std::thread::ThreadId, (i64, String)>>,
     paused: Mutex<bool>,
     scanning: Mutex<bool>,
@@ -134,6 +140,7 @@ impl Gate {
         doc: store::egress::Document,
         image: Option<&ocr::RgbImage>,
     ) -> Option<Vec<Vec<text::OcrLine>>> {
+        let _request = self.external.lock().ok()?;
         if doc.embedded != image.is_some() {
             return None;
         }
@@ -155,7 +162,7 @@ impl Gate {
         }
     }
 
-    fn wait_for_scan(&self) {
+    pub(crate) fn wait_for_scan(&self) {
         let mut active = self.scanning.lock().unwrap();
         while *active {
             active = self.scanned.wait(active).unwrap();
@@ -292,7 +299,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     let once_repair = matches!(mode, Mode::Repair);
     let watch = !matches!(mode, Mode::Once | Mode::Repair);
     let projects = matches!(mode, Mode::Projects(_));
-    let mut writer = if projects && data.join("main.db").try_exists()? {
+    let writer = if projects && data.join("main.db").try_exists()? {
         let mut writer = store::Writer::open(data)?;
         writer.reset_interrupted()?;
         let mut upgrading = false;
@@ -324,6 +331,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
         store::Writer::create(data)?
     };
     let data = data.canonicalize()?;
+    let shared = Arc::new(Mutex::new(Some(writer)));
     let mut scanner = Scanner::default();
     let (tx, rx) = mpsc::sync_channel(1);
     let (command_tx, commands) = mpsc::channel();
@@ -335,6 +343,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
     let (vectors, refresh) = mpsc::sync_channel(1);
     let (answers, responses) = mpsc::channel();
     if projects {
+        crate::scan::queue::Queue::start(gate.clone(), data.clone(), shared.clone());
         let dir = data.clone();
         let wait = gate.clone();
         let (clears, deletions) = mpsc::channel::<String>();
@@ -406,6 +415,14 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
                     }
                     continue;
                 }
+                if let Control::Preview(id) = command {
+                    gate.pictures.preview(id);
+                    continue;
+                }
+                if let Control::RecognitionPause(value) = command {
+                    gate.pictures.pause(value);
+                    continue;
+                }
                 if let Control::Current = command {
                     let files = gate.files();
                     let _ = ipc::send(&mut io::stdout().lock(), &MonitorEvent::Current(files));
@@ -431,11 +448,12 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
         gate.wait();
         let jobs = commands.try_iter().collect::<Vec<_>>();
         let mut repaired = None;
+        let mut writer = shared.lock().unwrap();
         for job in &jobs {
             if let Control::Repair(plan) = job {
-                drop(writer);
+                writer.take();
                 let result = crate::health::apply(&data, plan);
-                writer = store::Writer::open(&data)?;
+                *writer = Some(store::Writer::open(&data)?);
                 repaired = Some(result.is_ok());
                 if result.is_ok() {
                     initial = true;
@@ -443,16 +461,23 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
             }
         }
         *gate.scanning.lock().unwrap() = true;
-        let report = scanner.scan(&data, &mut writer, initial, &jobs, &gate, |counts| {
-            if projects {
-                let entries = counts
-                    .iter()
-                    .map(|(&id, &(done, total))| (id, done, total))
-                    .collect();
-                ipc::send(&mut io::stdout().lock(), &MonitorEvent::Progress(entries))?;
-            }
-            Ok(())
-        })?;
+        let report = scanner.scan(
+            &data,
+            writer.as_mut().unwrap(),
+            initial,
+            &jobs,
+            &gate,
+            |counts| {
+                if projects {
+                    let entries = counts
+                        .iter()
+                        .map(|(&id, &(done, total))| (id, done, total))
+                        .collect();
+                    ipc::send(&mut io::stdout().lock(), &MonitorEvent::Progress(entries))?;
+                }
+                Ok(())
+            },
+        )?;
         *gate.scanning.lock().unwrap() = false;
         gate.scanned.notify_all();
         if watch && (initial || scanner.roots != previous) {
@@ -477,6 +502,7 @@ pub(crate) fn run(data: &Path, mode: Mode) -> Result<()> {
         if let Some(ok) = repaired {
             ipc::send(&mut io::stdout().lock(), &MonitorEvent::Repaired(ok))?;
         }
+        drop(writer);
         if !watch {
             return Ok(());
         }

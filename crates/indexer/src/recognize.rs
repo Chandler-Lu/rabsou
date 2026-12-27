@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 工作进程只在当前扫描有未缓存的页面时加载模型，扫描结束即释放。
 pub(super) mod embedded;
+pub(super) mod lanes;
 use crate::{Extracted, Failure, Kind, PageRenderer, PageRequest, Report};
 use ocr::Recognizer;
 use std::path::Path;

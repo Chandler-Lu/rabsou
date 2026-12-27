@@ -28,6 +28,34 @@ pub struct PictureLink {
 }
 
 impl Batch<'_> {
+    pub fn awaiting_pictures(
+        &self,
+        file: &crate::catalog::FileMeta,
+        id: i64,
+        hash: &[u8; 32],
+    ) -> Result<bool> {
+        Ok(self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM files f JOIN texts t ON t.id=f.text_id
+             JOIN roots r ON r.id=f.root_id WHERE f.root_id=?1 AND f.rel_path=?2
+             AND t.id=?3 AND t.content_hash=?4 AND t.parser='office@deferred'
+             AND r.local_ocr=1 AND EXISTS(SELECT 1 FROM meta WHERE key='embedded:'||r.id))",
+            params![file.root, file.relative, id, hash.as_slice()],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub fn release_deferred(&mut self, id: i64) -> Result<()> {
+        if self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM texts WHERE id=?1 AND parser='office@deferred'
+            AND NOT EXISTS(SELECT 1 FROM files WHERE text_id=?1))",
+            [id],
+            |r| r.get::<_, bool>(0),
+        )? {
+            self.delete(id)?;
+        }
+        Ok(())
+    }
+
     pub fn picture_links(&self, id: i64, links: &[PictureLink]) -> Result<()> {
         self.db.execute(
             "INSERT OR REPLACE INTO meta(key,value) VALUES('pictures:'||?1,?2)",
@@ -83,6 +111,14 @@ pub fn confidence(rows: &[OcrLine]) -> Option<f32> {
 }
 
 impl Reader {
+    pub fn recognizing(&self) -> Result<std::collections::HashSet<i64>> {
+        Ok(self
+            .0
+            .prepare("SELECT id FROM texts WHERE parser='office@deferred'")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn ocr_disabled(&self) -> Result<std::collections::BTreeSet<i64>> {
         Ok(self
             .0

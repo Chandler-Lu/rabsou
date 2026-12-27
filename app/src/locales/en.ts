@@ -187,6 +187,9 @@ export const searchText = {
 }
 
 export const folderText = {
+  recognizing: 'Recognizing images', recognizingText: 'Reading image text',
+  pauseRecognition: 'Pause image recognition', resumeRecognition: 'Resume image recognition', recognitionPaused: 'Paused',
+  recognitionEta: (n: number) => `About ${n} min left`,
   upgrading: 'Upgrading the index without rereading your files',
   upgradeSpace: (size: string) => `Free another ${size} to upgrade. You can keep using the existing index.`,
   create: 'New project', projectName: 'Project name', nameExample: 'e.g. Annual reports', nameTaken: 'A project with this name already exists. Choose another name.',

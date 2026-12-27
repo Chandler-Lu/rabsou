@@ -184,6 +184,9 @@ export const searchText = {
 }
 
 export const folderText = {
+  recognizing: '画像認識', recognizingText: '画像の文字を認識中',
+  pauseRecognition: '画像認識を一時停止', resumeRecognition: '画像認識を再開', recognitionPaused: '一時停止中',
+  recognitionEta: (n: number) => `残り約 ${n} 分`,
   upgrading: 'ファイルを再読み込みせずにインデックスを更新しています',
   upgradeSpace: (size: string) => `更新にはあと ${size} の空き容量が必要です。以前のインデックスを引き続き使用できます。`,
   create: '新規プロジェクト', projectName: 'プロジェクト名', nameExample: '例 年次報告書', nameTaken: 'このプロジェクト名はすでに使われています。別の名前を入力してください。',

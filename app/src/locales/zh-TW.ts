@@ -204,6 +204,9 @@ export const searchText = {
 }
 
 export const folderText = {
+  recognizing: '辨識圖片', recognizingText: '正在辨識圖片文字',
+  pauseRecognition: '暫停圖片辨識', resumeRecognition: '繼續圖片辨識', recognitionPaused: '已暫停',
+  recognitionEta: (n: number) => `約需 ${n} 分鐘`,
   upgrading: '正在升級索引，不會重新讀取你的檔案',
   upgradeSpace: (size: string) => `升級索引還需騰出 ${size}，可繼續使用舊索引。`,
   create: '新增專案',

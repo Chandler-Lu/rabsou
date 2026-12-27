@@ -58,13 +58,33 @@ pub fn decode_webp(webp: &[u8]) -> models::Result<RgbImage> {
         .map_err(|_| "无法读取识别图像")
 }
 
+fn configure(builder: OAROCRBuilder, threads: Option<usize>) -> OAROCRBuilder {
+    use oar_ocr::core::config::OrtSessionConfig;
+    match threads {
+        None => builder,
+        Some(n) => builder.ort_session(
+            OrtSessionConfig::new()
+                .with_intra_threads(n)
+                .with_inter_threads(1),
+        ),
+    }
+}
+
 impl Recognizer {
     pub fn open(data: &Path, model: Model) -> models::Result<Self> {
+        Self::open_with_threads(data, model, None)
+    }
+
+    pub fn open_with_threads(
+        data: &Path,
+        model: Model,
+        threads: Option<usize>,
+    ) -> models::Result<Self> {
         let [det, rec, dict] = model.verified(data).ok_or("缺少可用的本地模型")?;
         if !runtime() {
             return Err("未能加载本地识别运行库");
         }
-        OAROCRBuilder::new(det, rec, dict)
+        configure(OAROCRBuilder::new(det, rec, dict), threads)
             .build()
             .map(Self)
             .map_err(|_| "创建本地识别任务失败")

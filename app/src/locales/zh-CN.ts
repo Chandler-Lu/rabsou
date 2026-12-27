@@ -204,6 +204,9 @@ export const searchText = {
 }
 
 export const folderText = {
+  recognizing: '识别图片', recognizingText: '图片文字识别中',
+  pauseRecognition: '暂停图片识别', resumeRecognition: '继续图片识别', recognitionPaused: '已暂停',
+  recognitionEta: (n: number) => `约还要 ${n} 分钟`,
   upgrading: '正在升级索引，不会重新读取你的文件',
   upgradeSpace: (size: string) => `升级索引还需腾出 ${size}，可继续使用旧索引。`,
   create: '新建项目',

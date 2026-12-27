@@ -120,7 +120,7 @@ export type HealthReport = {
   broken: ('main' | 'user' | 'vectors')[], backup: boolean, changes: [number, number, number, number], vacuumSpace: number
 }
 
-type Update = { event: 'health', data: boolean } | { event: 'upgrade', data: [number, number] } | { event: 'spaceneeded', data: number } | { event: 'current', data: [number, string][] } | { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
+type Update = { event: 'recognition', data: [number, number, number | null, boolean] } | { event: 'health', data: boolean } | { event: 'upgrade', data: [number, number] } | { event: 'spaceneeded', data: number } | { event: 'current', data: [number, string][] } | { event: 'vectors', data: VectorProgress } | { event: 'warning', data: string } | { event: 'model', data: boolean } | { event: 'progress', data: Counts } | { event: 'paused', data: boolean } | { event: 'ready', data: Status } | { event: 'failed', data: string }
 
 export type Status = {
   roots: Folder[]
@@ -150,6 +150,7 @@ export type Hit = {
   mtime: number
   count: number
   nameHit: boolean
+  recognizing?: boolean
   offline: boolean
   score: number
 }
@@ -377,6 +378,7 @@ export const backend = {
   rebuild: (generation: number) => core().invoke<void>('rebuild_project', { generation }),
   retry: (generation: number, fileId: number) => core().invoke<void>('retry_file', { generation, fileId }),
   indexCurrent: () => core().invoke<void>('index_current'),
+  pauseRecognition: (value: boolean) => core().invoke<void>(value ? 'recognition_pause' : 'recognition_resume'),
   pause: (value: boolean) => core().invoke<void>(value ? 'pause_index' : 'resume_index'),
   deep: (generation: number, rootIds: number[]) => core().invoke<void>('deep_parse', { generation, rootIds }),
   rescan: (rootId: number) => core().invoke<void>('rescan', { rootId }),

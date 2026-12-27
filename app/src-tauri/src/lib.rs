@@ -108,6 +108,7 @@ pub struct Hit {
     pub mtime: u64,
     pub count: usize,
     pub name_hit: bool,
+    pub recognizing: bool,
     pub offline: bool,
     pub score: f64,
 }
@@ -126,6 +127,7 @@ pub struct CatalogItem {
 }
 
 pub struct Session {
+    recognizing: std::collections::HashSet<i64>,
     pub formats: indexer::Formats,
     active: Mutex<Option<Arc<Active>>>,
     pages: stream::Pages,
@@ -200,6 +202,7 @@ impl Session {
                     || file.path.ancestors().find_map(|p| locations.get(p)) == Some(&file.root))
         })
         .map_err(|_| "无法读取文件清单")?;
+        let recognizing = db.recognizing().map_err(|_| "无法读取图片识别进度")?;
         let engine = Engine::from_snapshot(data, db).map_err(|_| "索引版本不一致")?;
         let mut failed = Vec::new();
         for file in files.iter() {
@@ -225,6 +228,7 @@ impl Session {
             failed,
         };
         Ok(Self {
+            recognizing,
             formats,
             active: Mutex::default(),
             pages: Default::default(),
@@ -354,6 +358,13 @@ impl Session {
         Ok(indexer::Control::RetryFiles { project, ids })
     }
 
+    pub fn recognizing_text(&self, id: i64) -> Option<i64> {
+        self.files
+            .row(id)?
+            .text_id
+            .filter(|t| self.recognizing.contains(t))
+    }
+
     pub fn file(&self, id: i64) -> Option<PathBuf> {
         let record = self.files.get(id)?;
         if self.offline(&record) || !record.available() {
@@ -436,6 +447,7 @@ mod tests {
             });
         }
         Session {
+            recognizing: Default::default(),
             formats: Default::default(),
             active: Mutex::default(),
             pages: Default::default(),

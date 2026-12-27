@@ -120,6 +120,17 @@ const privacy = ref<InstanceType<typeof PrivacyDialog>>()
 const counts = ref<Counts>([])
 const checkSuggested = ref(false)
 const upgrading = ref<[number, number]>()
+const recognition = ref<[number, number, number | null, boolean]>()
+const recognitionLabel = computed(() => {
+  if (!recognition.value) return ''
+  const [done, total, eta, stopped] = recognition.value
+  const remaining = stopped ? f.recognitionPaused : eta ? f.recognitionEta(Math.ceil(eta / 60)) : ''
+  return [f.recognizing, done + ' / ' + total, remaining].filter(Boolean).join(' · ')
+})
+async function toggleRecognition() {
+  try { await backend.pauseRecognition(!recognition.value?.[3]) }
+  catch (error) { notice.value = String(error) }
+}
 const paused = ref(false)
 const indexing = computed(() => {
   let done = 0
@@ -247,10 +258,15 @@ async function monitor() {
   function fail(message: string) {
     stopped.value = true
     upgrading.value = undefined
+    recognition.value = undefined
     notice.value = message
   }
   try {
     await backend.monitor(message => {
+      if (message.event === 'recognition') {
+        recognition.value = message.data[1] ? message.data : undefined
+        return
+      }
       if (message.event === 'health') { checkSuggested.value = message.data; return }
       if (message.event === 'upgrade') {
         upgrading.value = message.data[1] ? message.data : undefined
@@ -512,6 +528,7 @@ onUnmounted(() => {
             <div class="details">
               <div class="filename">
                 <strong :title="hit.name"><SnippetText v-if="!hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /><template v-else>{{ hit.name }}</template></strong>
+                <span v-if="hit.recognizing" class="kind">{{ f.recognizingText }}</span>
                 <span v-if="hit.approx" class="kind">{{ hit.pinyin ? u.pinyin : u.typo }}</span>
                 <span v-else-if="hit.nameHit">{{ t.nameHit }}</span>
               </div>
@@ -607,6 +624,14 @@ onUnmounted(() => {
         <span tabindex="0" @mouseenter="showFiles" @mouseleave="hideFiles" @focus="showFiles" @blur="hideFiles">{{ indexing.label }}<template v-if="indexing.total"> {{ indexing.done }}/{{ indexing.total }}</template></span>
         <button :title="paused ? f.resume : f.pause" :aria-label="paused ? f.resume : f.pause" @click="toggleIndex">
           <svg viewBox="0 0 20 20"><path v-if="paused" d="M6 4l9 6-9 6Z"/><path v-else d="M7 4v12M13 4v12"/></svg>
+        </button>
+      </div>
+      <div v-if="recognition" class="index-progress recognition">
+        <span :title="recognitionLabel" role="progressbar" :aria-label="f.recognizing" :aria-valuenow="recognition[0]"
+          :aria-valuemax="recognition[1]" :aria-valuetext="recognitionLabel">{{ recognitionLabel }}</span>
+        <button :title="recognition[3] ? f.resumeRecognition : f.pauseRecognition"
+          :aria-label="recognition[3] ? f.resumeRecognition : f.pauseRecognition" @click="toggleRecognition">
+          <svg viewBox="0 0 20 20"><path v-if="recognition[3]" d="M6 4l9 6-9 6Z"/><path v-else d="M7 4v12M13 4v12"/></svg>
         </button>
       </div>
       <button v-if="building" class="vector-state" @click="privacy?.show('embedding')">{{ modelText.building(building.done, building.total) }}</button>

@@ -5,6 +5,16 @@ use std::io::Write;
 
 impl Recognizer {
     pub fn custom(det: Vec<u8>, rec: Vec<u8>, dict: &[u8], trial: bool) -> Result<Self> {
+        Self::custom_with_threads(det, rec, dict, trial, None)
+    }
+
+    pub fn custom_with_threads(
+        det: Vec<u8>,
+        rec: Vec<u8>,
+        dict: &[u8],
+        trial: bool,
+        threads: Option<usize>,
+    ) -> Result<Self> {
         const DICT: &str = "字典行数与识别模型不符";
         const FAILED: &str = "创建本地识别任务失败";
         onnx::check(&det)?;
@@ -29,7 +39,7 @@ impl Recognizer {
         // 字典接口只接受路径。临时文件固定本次读取的内容，原始路径始终只读。
         let mut file = tempfile::NamedTempFile::new().map_err(|_| FAILED)?;
         file.write_all(dict).map_err(|_| FAILED)?;
-        let engine = OAROCRBuilder::new(det, rec, file.path())
+        let engine = crate::configure(OAROCRBuilder::new(det, rec, file.path()), threads)
             .build()
             .map_err(|_| FAILED)?;
         if trial {

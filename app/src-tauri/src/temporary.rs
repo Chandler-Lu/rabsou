@@ -75,6 +75,7 @@ impl Temporary {
             partial: 0,
         };
         let session = Arc::new(Session {
+            recognizing: Default::default(),
             formats: formats.clone(),
             engine: search::Engine::memory(cache.clone()),
             files: indexer::FileTable::from_files(files).map_err(|_| "文件清单已更新")?,

@@ -296,6 +296,7 @@ impl Session {
             mtime: file.mtime,
             count: found.count,
             name_hit: found.name_hit,
+            recognizing: self.recognizing_text(file.id).is_some(),
             offline: self.offline(&file),
             score: found.score,
         })

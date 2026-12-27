@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! 完整比对目录元数据，只为变化的文件计算内容哈希。同一解析器下每个哈希最多派发一次解析。
+pub(crate) mod queue;
 use crate::{
     Failure, Formats, Kind, Pool, formats,
     roots::{online, relative_path},
@@ -422,11 +423,13 @@ pub(super) fn fingerprint(path: &Path) -> Result<Hash> {
     Ok(hasher.finalize().into())
 }
 
+#[derive(Clone)]
 struct Pending {
     upgrade: bool,
     defer: bool,
     retry: bool,
     engine: Option<String>,
+    resume_engine: Option<String>,
     meta: FileMeta,
     path: PathBuf,
 }
@@ -539,7 +542,9 @@ impl Scanner {
                     rescan.insert(*root);
                 }
                 Control::Plan(plan) => self.plan = plan.clone(),
-                Control::Repair(_)
+                Control::RecognitionPause(_)
+                | Control::Preview(_)
+                | Control::Repair(_)
                 | Control::Current
                 | Control::FormatsChanged
                 | Control::Pause(_)
@@ -714,6 +719,12 @@ impl Scanner {
                     && previous.as_ref().is_some_and(|row| {
                         let path = Path::new(&meta.relative);
                         let parser = parser_name(&formats, path, kind, disabled(root.id, kind));
+                        if images
+                            && row.parser.as_deref() == Some("office@deferred")
+                            && gate.pictures.contains(&key)
+                        {
+                            return true;
+                        }
                         if row.failed {
                             return !(images && pending_embedded.contains(&root.id))
                                 && prior.for_path(path) == Some(kind)
@@ -747,6 +758,15 @@ impl Scanner {
                             defer,
                             retry: requested,
                             // 切换服务、首次安装本地模型均不回传存量文档。
+                            resume_engine: if unchanged
+                                && !explicit
+                                && previous.as_ref().and_then(|row| row.parser.as_deref())
+                                    == Some("office@deferred")
+                            {
+                                self.plan.embedded.clone()
+                            } else {
+                                None
+                            },
                             engine: if formats.target(Path::new(&meta.relative)).is_some()
                                 || (unchanged && !explicit)
                                 || (rebuild.contains(&root.id) && !requested)
@@ -938,6 +958,7 @@ impl Scanner {
                 &mut advance,
                 &mut scans,
                 ParseOptions {
+                    background: self.defer_new,
                     whole: self.plan.whole,
                     formats: &formats,
                     gate,
@@ -977,8 +998,8 @@ impl Scanner {
             advance(root.id)?;
         }
         // 慢速识别不能占用写事务。每页缓存可独立恢复，正文和文件关联同时提交。
-        scans.sort_by_key(|(index, _, _)| upgrading(&fresh[*index].1));
-        for (index, mut doc, attempts) in scans {
+        scans.sort_by_key(|(index, _, _, _)| upgrading(&fresh[*index].1));
+        for (index, mut doc, attempts, deferred) in scans {
             gate.wait();
             let ((kind, hash, engine, _, base_parser), files) = &fresh[index];
             let _current = gate.processing(&files[0].meta);
@@ -1016,16 +1037,43 @@ impl Scanner {
                     }
                 }
             }
+            if let Some(id) = deferred {
+                let work = queue::Work {
+                    id,
+                    files: files.clone(),
+                    roots: roots
+                        .iter()
+                        .filter(|r| files.iter().any(|file| file.meta.root == r.id))
+                        .cloned()
+                        .collect(),
+                    kind: *kind,
+                    hash: *hash,
+                    parser: base_parser.to_string(),
+                    attempts,
+                    formats: formats.clone(),
+                    partial: doc.document.partial,
+                    pictures: doc.pictures,
+                    external: picture_job,
+                };
+                gate.pictures.push(work);
+                continue;
+            }
             let (flags, parser) = if !doc.pictures.is_empty() {
                 let job = crate::recognize::embedded::Job {
                     root: files[0].meta.root,
                     path: &files[0].path,
                     hash: *hash,
                     external: picture_job,
+                    resume_engine: None,
                     gate,
                 };
-                let std::ops::ControlFlow::Continue(flags) =
-                    local.pictures(writer, job, &mut doc, &mut picture_links, &mut report)?
+                let std::ops::ControlFlow::Continue(flags) = local.pictures(
+                    crate::recognize::embedded::Storage::Inline(writer),
+                    job,
+                    &mut doc,
+                    &mut picture_links,
+                    &mut report,
+                )?
                 else {
                     // 中途关闭时，下一轮按新设置解析，不能缓存只识别了部分图片的正文。
                     for file in files {
@@ -1161,6 +1209,7 @@ fn parser_name(
 }
 
 struct ParseOptions<'a> {
+    background: bool,
     whole: bool,
     formats: &'a Formats,
     gate: &'a Gate,
@@ -1171,8 +1220,9 @@ fn parse_groups(
     batch: &mut Batch<'_>,
     report: &mut Report,
     advance: &mut impl FnMut(i64) -> Result<()>,
-    scans: &mut Vec<(usize, crate::Extracted, u8)>,
+    scans: &mut Vec<(usize, crate::Extracted, u8, Option<i64>)>,
     ParseOptions {
+        background,
         whole,
         formats,
         gate,
@@ -1233,15 +1283,38 @@ fn parse_groups(
                 {
                     Err(Failure::Deferred)
                 }
-                Ok(doc) if !doc.pictures.is_empty() && !parser.ends_with("@noocr") => {
-                    scans.push((row.id, doc, row.attempts));
+                Ok(mut doc) if !doc.pictures.is_empty() && !parser.ends_with("@noocr") => {
+                    let deferred = if background {
+                        let partial = doc.document.partial;
+                        let mut document = std::mem::take(&mut doc.document);
+                        document.partial = true;
+                        let id = batch.put(Input {
+                            hash: *hash,
+                            parser: "office@deferred",
+                            version: kind.version(),
+                            document,
+                        })?;
+                        doc.document.partial = partial;
+                        for (n, file) in files.iter().enumerate() {
+                            file.save(
+                                batch,
+                                Ok((id, true)),
+                                if n == 0 { row.attempts } else { 0 },
+                            )?;
+                            advance(file.meta.root)?;
+                        }
+                        Some(id)
+                    } else {
+                        None
+                    };
+                    scans.push((row.id, doc, row.attempts, deferred));
                     continue;
                 }
                 Ok(doc)
                     if (whole && *kind == Kind::Pdf && engine.is_some())
                         || doc.pages.iter().any(|page| page.needs_ocr) =>
                 {
-                    scans.push((row.id, doc, row.attempts));
+                    scans.push((row.id, doc, row.attempts, None));
                     continue;
                 }
                 Ok(doc) if doc.document.text.trim().is_empty() => Err(Failure::Empty),
