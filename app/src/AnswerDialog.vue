@@ -1,25 +1,29 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import AddEvidence from './AddEvidence.vue'
 import AnswerActions from './AnswerActions.vue'
+import AnswerCitation from './AnswerCitation.vue'
 import { comparisonHeading } from './answerCopy'
 import { feedback, isDocumentOutputError } from './locales/feedback'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { backend, type Answer, type NaturalPlan, type Reference, type Outline, type Status } from './backend'
-import { applyPlan, checkedRows, quoteParts, citations, localDay, questionPlan } from './answers'
+import { applyPlan, checkedRows, groupCitations, quoteParts, citations, localDay, questionPlan } from './answers'
 import { emptyFilters, compileFilters, type Filters } from './filters'
 import { sourceLabel } from './preview'
 import { answerText as t, previewText } from './messages'
 
 const props = defineProps<{ status: Status, queryId?: number, pending: boolean, matched: boolean }>()
 const emit = defineEmits<{ settings: [] }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const panel = ref<HTMLElement>()
 const input = ref<HTMLInputElement>()
 const draft = ref('')
 const phase = ref('')
 const message = ref('')
 const warning = ref('')
+const hovered = shallowRef<Reference>()
+const focused = shallowRef<Reference>()
 const streamed = ref('')
 const turns = shallowRef<Answer[]>([])
 const reference = shallowRef<Reference>()
@@ -93,10 +97,20 @@ async function summarize() {
     if (id === current.value) { phase.value = ''; current.value = 0; replacing.value = false }
   }
 }
-const preview = computed(() => citations(streamed.value, 0))
+const preview = computed(() => {
+  // 生成中的编号尚未核对，暂时只显示连续引用的首个编号和数量。
+  const text = streamed.value.replace(/\[[AB]?\d+\](?:[ \t]*\[[AB]?\d+\])+/g, group =>
+    group.slice(0, group.indexOf(']')) + ' +' + (group.split('[').length - 2) + ']')
+  return citations(text, 0)
+})
 function rows(answer: Answer) {
-  if (/^没有找到依据[。.]?$/.test(answer.text.trim())) return [{ parts: [t.noEvidence], missing: false, reason: null, partial: false }]
-  return checkedRows(answer)
+  if (/^没有找到依据[。.]?$/.test(answer.text.trim())) return [{ parts: [t.noEvidence], missing: false, reason: null, partial: false, tail: undefined }]
+  return checkedRows(answer).map(row => {
+    const last = row.parts.at(-1)
+    const tail = typeof last === 'string' ? last.match(/\s+$/u)?.[0] : undefined
+    if (tail) row.parts[row.parts.length - 1] = String(last).trimEnd()
+    return { ...row, parts: groupCitations(row.parts), tail }
+  })
 }
 let next = Date.now() * 1000
 let generation = 0
@@ -109,6 +123,7 @@ let lastScroll = 0
 
 async function jump(source?: Reference) {
   if (source) lastScroll = panel.value?.scrollTop ?? 0
+  hovered.value = focused.value = undefined
   reference.value = source
   message.value = ''
   await nextTick()
@@ -116,7 +131,14 @@ async function jump(source?: Reference) {
   panel.value?.focus()
 }
 
+function cancel(event: Event, fromButton: boolean) {
+  event.preventDefault()
+  if (reference.value && !fromButton) void jump()
+  else forget()
+}
+
 function forget() {
+  hovered.value = focused.value = undefined
   waiting = false
   documentMode.value = choosing.value = summaryFailed.value = false
   documents.value = []
@@ -216,11 +238,8 @@ defineExpose({ show, showFiles, forget })
 </script>
 
 <template>
-  <dialog ref="dialog" class="sheet answers" aria-labelledby="answer-title" @cancel.prevent="reference ? jump() : forget()">
-    <div class="heading">
-      <h2 id="answer-title">{{ reference ? t.source(reference.id) : t.run }}</h2>
-      <button @click="forget">{{ phase ? t.cancel : t.close }}</button>
-    </div>
+  <Sheet size="content" ref="dialog" class="answers" label="answer-title" @cancel="cancel">
+    <template #title>{{ reference ? t.source(reference.id) : t.run }}</template>
     <div ref="panel" class="scroll" tabindex="-1">
       <template v-if="reference">
         <div class="stack">
@@ -256,13 +275,16 @@ defineExpose({ show, showFiles, forget })
             <span v-for="(sentence, i) in rows(answer)" :key="i">
               <strong v-if="comparisonHeading(answer.sentences, i)" class="group">{{ comparisonHeading(answer.sentences, i) }}</strong>
               <template v-for="(part, j) in sentence.parts" :key="j">
-                <button v-if="typeof part === 'number'" class="citation" :aria-label="t.source(answer.sources[part - 1].id)" @click="jump(answer.sources[part - 1])">[{{ answer.sources[part - 1]?.id }}]</button>
+                <span v-if="typeof part === 'object'" class="cite-end"><AnswerCitation
+                  :sources="part.indexes.map(n => answer.sources[n - 1])"
+                  @hover="hovered = $event" @focus="focused = $event" @jump="jump" />{{ part.punctuation }}</span>
                 <template v-else>{{ part }}</template>
               </template>
               <small v-if="sentence.missing" class="caution missing">{{ sentence.reason ? feedback(sentence.reason) : t.unsupported }}</small>
               <small v-else-if="sentence.partial" class="partial">{{ t.partial }}</small>
               <AddEvidence v-if="answer.sentences[i]?.group && answer.sentences[i].ids.length" :generation="generation"
                 origin="compare" :question="answer.question" :sources="answer.sources.filter(s => answer.sentences[i].ids.includes(s.id))" />
+              {{ sentence.tail }}
             </span>
           </div>
           <p v-if="answer.verified === 'failed'" class="caution verification">{{ t.checkFailed }}</p>
@@ -271,7 +293,7 @@ defineExpose({ show, showFiles, forget })
           <p v-if="answer.warning" class="caution">{{ feedback(answer.warning ?? '') }}</p>
           <div v-if="cited(answer).length" class="stack divider">
             <strong>{{ t.sources }}</strong>
-            <button v-for="source in cited(answer)" :key="source.id" class="line source" @click="jump(source)">
+            <button v-for="source in cited(answer)" :key="source.id" class="line source" :class="{ linked: (hovered ?? focused) === source }" @click="jump(source)">
               <bdi>[{{ source.id }}] {{ source.name }}</bdi><small>{{ sourceLabel(source.location) }} ›</small>
             </button>
             <p>{{ t.disclaimer }}</p>
@@ -286,7 +308,7 @@ defineExpose({ show, showFiles, forget })
         <div v-if="phase" class="turn">
           <strong class="question">{{ pendingText }}</strong>
           <p role="status">{{ phase }}</p>
-          <div v-if="streamed" class="reply"><span v-for="(line, i) in preview" :key="i">{{ line.parts.join('') }}</span></div>
+          <div v-if="streamed" class="reply streaming"><span v-for="(line, i) in preview" :key="i">{{ line.parts.join('') }}</span></div>
         </div>
       </template>
     </div>
@@ -308,28 +330,30 @@ defineExpose({ show, showFiles, forget })
         <button type="submit" class="primary" :disabled="!!current || !draft.trim()">{{ t.send }}</button>
       </form>
     </template>
-  </dialog>
+  </Sheet>
 </template>
 
 <style scoped>
 .answers { width: min(650px, calc(100vw - 32px)); overflow-wrap: anywhere; }
 .range select { width: 43%; }
 .group { display: block; margin-top: 10px; color: var(--green); }
-.question { font-size: 16px; }
+.question { font-size: var(--text-xl); }
 .reply, .excerpt { white-space: pre-wrap; line-height: 1.9; }
 .excerpt { color: var(--muted); }
 .excerpt mark { background: var(--soft); color: var(--ink); }
-.answers .citation { min-height: 0; padding-inline: 3px; font-weight: 650; color: var(--green); font-size: 13px; }
+.cite-end { white-space: nowrap; }
+.turn > .reply { margin-top: var(--space-2); }
 .partial { color: #634000; background: #ffe49a; }
 .missing { background: var(--warning-bg); }
-.partial, .missing { display: inline-block; margin-inline: 5px; border-radius: 4px; padding: 2px 5px; }
-.source { padding: 6px 10px; background: var(--mist); text-align: left; font-size: 13px; }
+.answers .source.linked { background: var(--active); outline: 2px solid var(--green); }
+.partial, .missing { display: inline; margin-inline: var(--space-1); border-radius: var(--radius-sm); padding: 1px var(--space-1); font-size: var(--text-xs); }
+.source { padding: 6px 10px; background: var(--mist); text-align: left; font-size: var(--text-base); }
 .source bdi { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .source small { flex: none; }
 .turn + .turn { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
 .follow, .turn-limit { flex: none; border-top: 1px solid var(--line); padding: var(--space) var(--inset); }
 .follow { display: flex; align-items: center; gap: var(--row-gap); }
 .follow input { flex: 1; min-width: 0; }
-.follow input:focus { border-color: var(--green); box-shadow: 0 0 0 3px var(--focus-halo); }
+.follow input:focus { border-color: var(--green); box-shadow: var(--shadow-halo); }
 .follow button { flex: none; height: var(--control); padding: 0 20px; }
 </style>

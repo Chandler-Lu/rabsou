@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { ref, shallowRef, watch } from 'vue'
 import { backend, sizeLabel, type DuplicateGroup } from './backend'
 import { duplicatesText as t, previewText as pt, locale } from './messages'
 import { feedback } from './locales/feedback'
 
 const props = defineProps<{ generation: number, queryId?: number }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const groups = shallowRef<DuplicateGroup[]>([])
 const message = ref('')
 const busy = ref(false)
@@ -38,13 +39,14 @@ async function action(id: number, reveal: boolean) {
 defineExpose({ show })
 </script>
 <template>
-  <dialog ref="dialog" class="sheet duplicates" aria-labelledby="dupe-title" @close="token++">
-    <div class="heading"><h2 id="dupe-title">{{ t.title }}</h2>
+  <Sheet size="content" ref="dialog" class="duplicates" label="dupe-title" @close="token++">
+    <template #title>{{ t.title }}</template>
+    <template #tools>
       <select v-model="scope" :aria-label="t.scope" @change="refresh">
         <option value="project">{{ t.project }}</option>
         <option value="results" :disabled="queryId == null">{{ t.results }}</option>
       </select>
-    </div>
+    </template>
     <div class="scroll">
       <p>{{ t.hint }}</p>
       <p v-if="busy" role="status">{{ t.loading }}</p>
@@ -60,7 +62,7 @@ defineExpose({ show })
       <button v-if="groups.length > limit" @click="limit += 30">{{ t.more }}</button>
     </div>
     <div class="actions"><span role="alert">{{ feedback(message) }}</span><button class="primary" @click="dialog?.close()">{{ t.close }}</button></div>
-  </dialog>
+  </Sheet>
 </template>
 <style scoped>
 .duplicates { width: min(760px, 94vw); }

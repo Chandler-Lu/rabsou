@@ -15,7 +15,7 @@ export const evidenceText = {
   confirm: '削除を確定',
   clear: 'すべて削除',
   clearTitle: '証拠集を空にしますか？',
-  clearScope: (project: string, n: number) => '「' + project + '」の抜粋 ' + n + ' 件とそのメモをすべて削除します。',
+  clearScope: (project: string, n: number) => '「' + project + '」の抜粋 ' + n.toLocaleString('en-US') + ' 件とそのメモをすべて削除します。',
   clearHint: '元のファイルは残ります。この操作は取り消せません。',
   changed: '証拠集が更新されました。内容を確認してから削除してください。',
   paths: '相対パスを含める',
@@ -77,7 +77,7 @@ export const answerText = {
   hint: '検索結果があれば該当するファイルを要約し、なければ現在のプロジェクトから根拠を探します。外部送信の設定に従って、質問と関連する箇所を送信します。',
   results: '検索結果のうち関連度の高いファイルを最大 50 件選び、そこから最大 8 か所を抜粋して要約します。',
   reused: '前回の回答を表示しています。今回は外部送信していません。', regenerate: '再生成',
-  blockedFiles: (n: number) => '外部送信の設定により、ファイル ' + n + ' 件を除外しました。',
+  blockedFiles: (n: number) => '外部送信の設定により、ファイル ' + n.toLocaleString('en-US') + ' 件を除外しました。',
   rewriting: '検索条件を抽出しています…', searching: '資料を探しています…', embedding: '関連する箇所を検索しています…',
   answering: '資料を確認して回答を生成しています…', cancel: '停止', retry: 'もう一度質問', close: '閉じる',
   keywords: 'キーワード検索', combined: 'キーワード検索とベクトル検索', sources: '出典', unsupported: '根拠なし',
@@ -161,7 +161,7 @@ export const failureText = {
 }
 
 export const searchText = {
-  ranked: (n: number) => `上位 ${n} 件が確定`,
+  ranked: (n: number) => `上位 ${n.toLocaleString('en-US')} 件が確定`,
   counting: '合計を集計中',
   desktop: 'RabSou のデスクトップアプリで開いてください', searching: '検索中…', verified: '確認済み',
   regularName: '正規表現でファイル名を検索', regularContent: '正規表現でファイル名と本文を検索',
@@ -178,9 +178,9 @@ export const searchText = {
   textGuide: 'スペースで AND 検索、OR でいずれかの語を検索します。除外する語には - を付け、フレーズは二重引用符で囲みます。',
   local: 'この端末のみ',
   stale: '検索結果が更新されました', sortFailed: '並べ替えに失敗しました。再試行してください。', searchFailed: '検索に失敗しました。再試行してください。',
-  openFailed: '元のファイルを開けません', found: (n: number) => n + ' 件のファイル',
-  elapsed: (ms: number) => ms + ' ミリ秒', matches: (n: number) => '本文 ' + n + ' 件',
-  ready: (n: number) => n + ' 件のファイルを検索できます',
+  openFailed: '元のファイルを開けません', found: (n: number) => n.toLocaleString('en-US') + ' 件のファイル',
+  elapsed: (ms: number) => ms + ' ミリ秒', matches: (n: number) => '本文 ' + n.toLocaleString('en-US') + ' 件',
+  ready: (n: number) => n.toLocaleString('en-US') + ' 件のファイルを検索できます',
 }
 
 export const folderText = {
@@ -194,11 +194,11 @@ export const folderText = {
   projects: 'プロジェクト', editProject: 'プロジェクトを編集', deleteProject: 'プロジェクトを削除', confirmDelete: '削除する',
   deleteHint: 'このプロジェクトを削除します。元のファイルと他のプロジェクトが使っているインデックスは残ります。',
   pick: 'フォルダーを選択…', chooseFailed: 'フォルダー選択画面を開けません。パスを直接入力してください。',
-  paths: 'フォルダーのパス', pathHint: 'フルパスを 1 行に 1 つずつ入力してください。複数行を貼り付けることもできます。', pathCount: (n: number) => n + ' 件のパス',
+  paths: 'フォルダーのパス', pathHint: 'フルパスを 1 行に 1 つずつ入力してください。複数行を貼り付けることもできます。', pathCount: (n: number) => n.toLocaleString('en-US') + ' 件のパス',
   duplicate: 'これらのフォルダーは追加済みです。', multiple: '複数選択するか、パスを直接入力できます。',
   noFolders: 'このプロジェクトにはまだフォルダーがありません', allMissing: 'プロジェクトを開き、この端末で該当するフォルダーを選択してください。',
   repair: 'パスを修正', missing: 'パスが見つかりません', missingHint: 'この端末のフォルダーを選択するか、パスを入力してください。除外ルールは引き継がれます。',
-  unresolved: (n: number) => '要修正 ' + n + ' 件', single: 'フォルダーを 1 つ選択してください。', missingCount: (n: number) => n + ' 件のフォルダーが見つかりません。',
+  unresolved: (n: number) => '要修正 ' + n + ' 件', single: 'フォルダーを 1 つ選択してください。', missingCount: (n: number) => n.toLocaleString('en-US') + ' 件のフォルダーが見つかりません。',
   shared: '複数のプロジェクトで共有', sharedHint: '他のプロジェクトでもこのフォルダーを使用しています。除外ルールの変更は共有するすべてのプロジェクトに反映されます。',
   offlineLabel: 'オフライン', closeProject: 'プロジェクト画面を閉じる', startFailed: 'インデックスの作成を開始できません。アプリのデータフォルダーのアクセス権を確認してください。',
   saveFailed: '保存できませんでした。再試行してください。', retry: '再試行', dismiss: '閉じる',
@@ -212,7 +212,7 @@ export const folderText = {
   retryHint: '全ページのオンラインのファイルを再処理します。オフラインのファイルはスキップします。',
   rebuildHint: '共有フォルダーを含め、このプロジェクト内のオンラインのフォルダーのインデックスを再作成します。元のファイルは残ります。画像やスキャン文書の文字認識には再度確認が必要です。',
   deepHint: '現在の OCR と外部送信の設定を使用します。クラウドサービスの利用料が発生する場合があります。',
-  deepCount: (images: number, scans: number) => [images ? '画像 ' + images + ' 件' : '', scans ? 'スキャンしたページを含む PDF ' + scans + ' 件' : ''].filter(Boolean).join('、'),
+  deepCount: (images: number, scans: number) => [images ? '画像 ' + images.toLocaleString('en-US') + ' 件' : '', scans ? 'スキャンしたページを含む PDF ' + scans.toLocaleString('en-US') + ' 件' : ''].filter(Boolean).join('、'),
   deepQuestion: '初回のインデックス作成が完了しました。文字認識を実行しますか？', pendingTitle: '文字認識待ちのファイルがあります',
   pendingHint: '画面下部の「未登録」から文字認識を再試行できます。',
   removable: '外付けドライブ', network: 'ネットワークドライブ',
@@ -229,11 +229,11 @@ export const folderText = {
   archives: '圧縮ファイル内を検索（ZIP、7z）', archiveHint: 'インデックス作成に時間がかかります。オフにするとこのフォルダの圧縮ファイル内の検索結果が削除されます。',
   rulesHint: 'ファイル名または相対パスを入力してください。* は 1 階層、** は複数の階層に一致します。',
   remove: 'フォルダーを取り除く', confirm: '取り除く', save: '保存', unindexed: 'インデックス未登録のファイル', parseFailed: '解析失敗', close: '閉じる',
-  offline: (n: number) => n + ' 件のフォルダーにアクセスできません。前回保存した内容は引き続き検索できます。',
-  unreadable: (n: number) => n + ' 件をスキップ',
+  offline: (n: number) => n.toLocaleString('en-US') + ' 件のフォルダーにアクセスできません。前回保存した内容は引き続き検索できます。',
+  unreadable: (n: number) => n.toLocaleString('en-US') + ' 件をスキップ',
   unreadableHint: '一部のファイルやサブフォルダーを読み取れません。既存のインデックスは保持され、アクセスが回復すると自動で更新されます。',
-  indexed: (n: number) => '登録済み ' + n, failedCount: (n: number) => '未登録 ' + n,
-  partial: (n: number) => '一部登録 ' + n, number: (id: number) => '番号 ' + id,
+  indexed: (n: number) => '登録済み ' + n.toLocaleString('en-US'), failedCount: (n: number) => '未登録 ' + n.toLocaleString('en-US'),
+  partial: (n: number) => '一部登録 ' + n.toLocaleString('en-US'), number: (id: number) => '番号 ' + id,
 }
 
 export const previewText = {
@@ -268,7 +268,7 @@ export const mcpText = {
   expire: '元のトークンは直ちに失効します。',
   rotated: '更新しました。再度コピーしてください。',
   title: 'MCP設定', loading: 'MCP 設定を読み込んでいます…',
-  enable: 'MCP を有効にする', project: '読み取りを許可するプロジェクト', selected: (n: number) => n + ' 件選択中',
+  enable: 'MCP を有効にする', project: '読み取りを許可するプロジェクト', selected: (n: number) => n.toLocaleString('en-US') + ' 件選択中',
   pick: 'プロジェクトを 1 件以上選択するか、MCP をオフにしてください。',
   hint: 'この端末の AI クライアントから登録済みの資料を検索し、原文と出典を参照できるようにします。',
   empty: '先にプロジェクトを作成してください。', missing: 'MCP プログラムがありません。RabSou をすべての構成ファイルと一緒にインストールしてください。',
@@ -362,7 +362,7 @@ export const privacyText = {
   success: '成功', failure: '失敗', confirm: '送信内容の確認', deny: '送信しない', allow: '今回のみ許可',
   purpose: { query: 'セマンティック検索の質問', pdf: 'PDF 全体の解析', ocr: '文字認識', chat: 'チャットモデル', embedding: '全文のベクトル化' },
   embedding: 'フォルダー内の全文が埋め込みサービスに送信されます。送信先を確認してください。',
-  counts: (pages: number, chars: number) => pages ? pages + ' ページ' : chars + ' 文字', pages,
+  counts: (pages: number, chars: number) => pages ? pages.toLocaleString('en-US') + ' ページ' : chars.toLocaleString('en-US') + ' 文字', pages,
   once: 'この確認画面を閉じるかスキップすると、今回の内容は送信されません。',
   insecure: 'HTTP 接続は暗号化されていません。送信先とネットワーク環境を確認してください。',
 }
@@ -382,11 +382,11 @@ export const vectorText = {
   confirm: 'フォルダー内の全文を送信しますか？', yes: '有効にする',
   warning: '今後追加・更新する内容も含め、このフォルダー内の検索可能な全文を数回に分けて以下のモデルに送信します。料金が発生する場合があります。フォルダーと送信先を確認してください。',
   paused: '一時停止中', changed: 'モデルが変更されました。再確認が必要です。', waiting: '処理待ち', off: '無効',
-  progress: (done: number, total: number, parts: number) => done + ' / ' + total + ' 件 · ' + parts + ' 段落',
+  progress: (done: number, total: number, parts: number) => done.toLocaleString('en-US') + ' / ' + total.toLocaleString('en-US') + ' 件 · ' + parts.toLocaleString('en-US') + ' 段落',
 }
 
 export const modelText = {
-  building: (done: number, total: number) => 'ベクトル化 ' + done + '/' + total,
+  building: (done: number, total: number) => 'ベクトル化 ' + done.toLocaleString('en-US') + '/' + total.toLocaleString('en-US'),
   pending: '文字認識待ちの画像やスキャンページがあります。ローカルモデルを確認してください。', manage: 'モデルを管理',
   high: '高精度', light: '軽量',
   get: 'モデルをダウンロード', cancel: '停止', retry: '再ダウンロード',
@@ -622,7 +622,7 @@ export const guideText = {
   saveFailed: "ガイドの進捗を保存できません。",
   chooseFailed: "フォルダーを選べません。もう一度お試しください。",
   createFailed: "作成できません。名前とアクセス権を確認してください。",
-  progress: (done: number, total: number) => `${done} / ${total} 件が完了。結果はさらに追加されます。`,
+  progress: (done: number, total: number) => `${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')} 件が完了。結果はさらに追加されます。`,
 }
 
 export const keyboardText = {
@@ -641,4 +641,24 @@ export const keyboardText = {
   hit: "全 {n} 箇所の {i} 番目",
   item: "全 {n} 件の {i} 番目",
   back: "前の検索に戻る",
+}
+
+export const interfaceText = {
+  resume: '検索を続ける',
+  examples: '検索例',
+  more: 'ほか {n} 件',
+  general: '一般',
+  appearance: '外観',
+  search: '検索と質問',
+  models: 'モデルと API',
+  tools: 'ツールと情報',
+  unsaved: '未保存',
+  notices: 'お知らせを見る',
+  files: '件',
+  samples: [
+    ['高温 電解液', '両方の語を含む'],
+    ['高温 OR 低温', 'どちらかを含む'],
+    ['電解液 -下書き', '指定語を除外'],
+    ['"サイクル寿命"', '完全一致'],
+  ],
 }

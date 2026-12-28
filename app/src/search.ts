@@ -148,6 +148,24 @@ export function useSearch() {
   // 窗口重新加载时仍能区分后台尚未结束的旧请求。
   let sequence = Date.now() * 1000
   const issued = ref<number>()
+  // 已发出的请求和画面所属请求独立。只有首批可见数据到达才交接。
+  const shown = ref<number>()
+  const stale = ref(false)
+  const dimmed = ref(false)
+  let dimTimer: ReturnType<typeof setTimeout>
+  let origin: { project: Status['projectId'], generation: number, session?: number } | undefined
+
+  function clearDisplay() {
+    clearTimeout(dimTimer)
+    stale.value = dimmed.value = false
+    shown.value = undefined
+    snippets.clear()
+    hits.value = []
+    position.value = 0
+    facets.value = undefined
+    approxBest.value = bestScore.value = exactCount.value = 0
+    origin = undefined
+  }
   const snippets = shallowReactive(new Map<number, Snippet>())
   let visible: number[] = []
   let loading = false
@@ -166,7 +184,7 @@ export function useSearch() {
   // 只保留一组在途请求。快速滚动时直接跳到最后一屏。
   async function loadVisible(ids: number[]) {
     visible = ids
-    if (loading || issued.value == null) return
+    if (stale.value || loading || issued.value == null) return
     const missing = ids.filter(id => !snippets.has(id))
     if (!missing.length) return
     const queryId = issued.value
@@ -207,7 +225,7 @@ export function useSearch() {
   }
 
   async function reorder(next: SortOrder) {
-    if (!status.value || pending.value || approximating.value || sorting.value || composing.value || !hits.value.length) return
+    if (stale.value || !status.value || pending.value || approximating.value || sorting.value || composing.value || !hits.value.length) return
     const queryId = sequence
     sorting.value = true
     problem.value = ''
@@ -229,6 +247,7 @@ export function useSearch() {
   let recorded = false
 
   function remember() {
+    if (stale.value) return
     interacted = true
     if (guiding.value || adhoc.value || !searchPreferences.history || recorded || !currentSpec.value || !status.value || pending.value) return
     recorded = true
@@ -236,7 +255,7 @@ export function useSearch() {
     void backend.historyRecord(currentSpec.value, exactCount.value, status.value.generation).catch(() => {})
   }
 
-  function cancel() {
+  function cancel(preserve = false) {
     clearTimeout(historyTimer)
     currentSpec.value = undefined
     recorded = interacted = false
@@ -252,12 +271,13 @@ export function useSearch() {
     issued.value = undefined
     visible = []
     loading = false
-    snippets.clear()
+    if (!preserve) clearDisplay()
+    else if (!stale.value) {
+      stale.value = true
+      dimTimer = setTimeout(() => { dimmed.value = true }, 200)
+    }
     candidates.value = undefined
     approximating.value = false
-    approxBest.value = 0
-    exactCount.value = 0
-    facets.value = undefined
     limited.value = false
     verified.value = ranked.value = matched.value = 0
     knownTotal.value = undefined
@@ -266,18 +286,18 @@ export function useSearch() {
   }
 
   function schedule() {
-    cancel()
-    if (composing.value) return
     const text = options.regex ? query.value : query.value.trim()
+    const snapshot = status.value
+    const available = !!snapshot && !!(snapshot.indexed || snapshot.failed.length)
+    cancel(!!text && available && !!hits.value.length && !!origin && origin.project === snapshot.projectId
+      && origin.generation === snapshot.generation && origin.session === adhoc.value)
     chosen = false
-    position.value = 0
-    bestScore.value = 0
-    hits.value = []
     elapsed.value = undefined
     problem.value = ''
-    if (!text || !status.value || (!status.value.indexed && !status.value.failed.length)) return
+    if (composing.value || !text || !available) return
     const filter = compileFilters(filters.value)
     if (typeof filter === 'string') {
+      clearDisplay()
       problem.value = filter
       return
     }
@@ -288,6 +308,14 @@ export function useSearch() {
         issued.value = queryId
         const spec: SearchSpec = { ...options, filter, text, hideSimilar: filters.value.hideSimilar, within: within.value, approximate: searchPreferences.approximate, synonyms: searchPreferences.synonyms }
         let buffered: Hit[] | undefined
+        let nextFacets: Facets | undefined
+        function present() {
+          if (shown.value === queryId) return
+          clearDisplay()
+          origin = { project: snapshot!.projectId, generation: snapshot!.generation, session: adhoc.value }
+          facets.value = nextFacets
+          shown.value = queryId
+        }
         await backend.search({ ...spec, ...order.value, queryId, adhoc: adhoc.value }, message => {
           if (sequence !== queryId) return
           if (approximating.value) {
@@ -315,6 +343,7 @@ export function useSearch() {
             if (message.data.ranking) buffered = []
           } else if (message.event === 'ranked') {
             const { order, scores, total } = message.data
+            present()
             applyOrder(order, scores, buffered ?? hits.value)
             buffered = undefined
             verified.value = message.data.verified
@@ -329,16 +358,18 @@ export function useSearch() {
             if (!ranked.value) verified.value = message.data.verified
             if (buffered) buffered.push(...message.data.hits)
             else if (message.data.hits.length) {
+              present()
               hits.value.push(...message.data.hits)
               triggerRef(hits)
             }
           } else if (message.event === 'facets') {
-            facets.value = message.data
+            nextFacets = message.data
+            if (shown.value === queryId) facets.value = nextFacets
           } else if (message.event === 'failed') {
             cancel()
-            hits.value = []
             problem.value = message.data.message
           } else if (message.event === 'done') {
+            present()
             if (buffered) hits.value = buffered
             applyOrder(message.data.order, message.data.scores)
             ranked.value = 0
@@ -356,7 +387,6 @@ export function useSearch() {
       } catch (error) {
         if (sequence !== queryId) return
         cancel()
-        hits.value = []
         problem.value = typeof error === 'string' ? error : t.searchFailed
       }
     }, 150)
@@ -405,7 +435,7 @@ export function useSearch() {
   watch([query, options, status, composing, filters, within, adhoc, () => searchPreferences.approximate, () => searchPreferences.synonyms, () => searchPreferences.nearDefault], schedule, { flush: 'sync' })
   onScopeDispose(() => { turn++; cancel() })
   return {
-    adhoc, guiding, within, layerCounts, restore, narrow, back, schedule,
+    shown, stale, dimmed, adhoc, guiding, within, layerCounts, restore, narrow, back, schedule,
     interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
     status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
     approxBest, approximating, exactCount, facets, limited, remember, currentSpec, issued, order, sorting, reorder, bestScore, crossLine, ranked, matched, knownTotal, verified, candidates, snippets, loadVisible,

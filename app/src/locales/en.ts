@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 function count(n: number, noun: string, plural = noun + 's') {
-  return n + ' ' + (n === 1 ? noun : plural)
+  return n.toLocaleString('en-US') + ' ' + (n === 1 ? noun : plural)
 }
 function pages(values: number[]) {
   return (values.length === 1 ? 'Page ' : 'Pages ') + values.map(n => n + 1).join(', ')
@@ -18,7 +18,7 @@ export const evidenceText = {
   confirm: 'Confirm deletion',
   clear: 'Delete all',
   clearTitle: 'Clear evidence?',
-  clearScope: (project: string, n: number) => 'This will delete ' + (n === 1 ? 'the excerpt' : 'all ' + n + ' excerpts') + ' and any notes in “' + project + '”.',
+  clearScope: (project: string, n: number) => 'This will delete ' + (n === 1 ? 'the excerpt' : 'all ' + n.toLocaleString('en-US') + ' excerpts') + ' and any notes in “' + project + '”.',
   clearHint: 'Source files will be kept. This action cannot be undone.',
   changed: 'The evidence list has changed. Review it before deleting.',
   paths: 'Include relative paths',
@@ -164,7 +164,7 @@ export const failureText = {
 }
 
 export const searchText = {
-  ranked: (n: number) => `Top ${n} ranked`,
+  ranked: (n: number) => `Top ${n.toLocaleString('en-US')} ranked`,
   counting: 'Counting matches',
   desktop: 'Open this in the RabSou desktop app.', searching: 'Searching…', verified: 'Checked',
   regularName: 'Search file names with a regular expression', regularContent: 'Search file names and contents with a regular expression',
@@ -235,8 +235,8 @@ export const folderText = {
   offline: (n: number) => 'Can’t access ' + count(n, 'folder') + '. You can still search the last saved index.',
   unreadable: (n: number) => 'Skipped ' + count(n, 'item'),
   unreadableHint: 'Some files or subfolders are unreadable. RabSou keeps their existing index entries and updates them when access returns.',
-  indexed: (n: number) => 'Indexed ' + n, failedCount: (n: number) => 'Not indexed ' + n,
-  partial: (n: number) => 'Partial ' + n, number: (id: number) => 'ID ' + id,
+  indexed: (n: number) => 'Indexed ' + n.toLocaleString('en-US'), failedCount: (n: number) => 'Not indexed ' + n.toLocaleString('en-US'),
+  partial: (n: number) => 'Partial ' + n.toLocaleString('en-US'), number: (id: number) => 'ID ' + id,
 }
 
 export const previewText = {
@@ -271,7 +271,7 @@ export const mcpText = {
   expire: 'The old token will expire immediately.',
   rotated: 'Token updated. Copy it again.',
   title: 'MCP settings', loading: 'Loading MCP settings…',
-  enable: 'Enable MCP', project: 'Projects clients can read', selected: (n: number) => n + ' selected',
+  enable: 'Enable MCP', project: 'Projects clients can read', selected: (n: number) => n.toLocaleString('en-US') + ' selected',
   pick: 'Select at least one project or turn off MCP.',
   hint: 'Let AI clients on this computer search indexed files and read the original text and source locations.',
   empty: 'Create a project before enabling MCP.', missing: 'MCP executable missing. Install the full version of RabSou.',
@@ -385,11 +385,11 @@ export const vectorText = {
   confirm: 'Send all text in this folder?', yes: 'Enable embeddings',
   warning: 'All searchable text in this folder, including future additions and edits, will be sent in batches to the model below. The provider may charge fees. Verify the folder and destination.',
   paused: 'Paused', changed: 'Model changed. Confirm again to continue.', waiting: 'Waiting', off: 'Off',
-  progress: (done: number, total: number, parts: number) => done + ' / ' + count(total, 'document') + ' · ' + count(parts, 'passage'),
+  progress: (done: number, total: number, parts: number) => done.toLocaleString('en-US') + ' / ' + count(total, 'document') + ' · ' + count(parts, 'passage'),
 }
 
 export const modelText = {
-  building: (done: number, total: number) => 'Embedding ' + done + '/' + total,
+  building: (done: number, total: number) => 'Embedding ' + done.toLocaleString('en-US') + '/' + total.toLocaleString('en-US'),
   pending: 'Images or scanned pages are waiting for OCR. Check the local model.', manage: 'Manage models',
   high: 'High accuracy', light: 'Lightweight',
   get: 'Download model', cancel: 'Stop', retry: 'Download again',
@@ -625,7 +625,7 @@ export const guideText = {
   saveFailed: "Could not save tour progress.",
   chooseFailed: "Could not select a folder. Try again.",
   createFailed: "Could not create the project. Check its name or folder permissions.",
-  progress: (done: number, total: number) => `${done} / ${total} indexed. More results will appear.`,
+  progress: (done: number, total: number) => `${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')} indexed. More results will appear.`,
 }
 
 export const keyboardText = {
@@ -644,4 +644,24 @@ export const keyboardText = {
   hit: "Match {i} of {n}",
   item: "Item {i} of {n}",
   back: "Return to the previous search",
+}
+
+export const interfaceText = {
+  resume: 'Continue searching',
+  examples: 'Try a search',
+  more: '{n} more',
+  general: 'General',
+  appearance: 'Appearance',
+  search: 'Search and Q&A',
+  models: 'Models and APIs',
+  tools: 'Tools and about',
+  unsaved: 'Unsaved',
+  notices: 'View notices',
+  files: 'files',
+  samples: [
+    ['cell voltage', 'Both words'],
+    ['hot OR cold', 'Either word'],
+    ['cell -draft', 'Exclude a word'],
+    ['"cycle life"', 'Exact phrase'],
+  ],
 }

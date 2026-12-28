@@ -11,7 +11,7 @@ export const evidenceText = {
   confirm: '確認刪除',
   clear: '全部刪除',
   clearTitle: '清空證據包？',
-  clearScope: (project: string, n: number) => '將刪除「' + project + '」中的全部 ' + n + ' 則摘錄及備註。',
+  clearScope: (project: string, n: number) => '將刪除「' + project + '」中的全部 ' + n.toLocaleString('en-US') + ' 則摘錄及備註。',
   clearHint: '原始檔案會保留。刪除後無法復原。',
   changed: '證據包內容已更新，請確認後再刪除。',
   paths: '寫入相對路徑',
@@ -71,7 +71,7 @@ export const answerText = {
   checkFailed: '複核未完成，已保留本機核對結果。',
   noEvidence: '沒有找到依據', run: '資料問答', hint: '有搜尋結果時，直接摘要符合條件的檔案。若查無結果，會在目前的專案中尋找依據。問題與相關段落會依對外傳送規則送出。',
   results: '從本次結果中按相關性選取最多 50 份資料，摘取最多 8 段總結', reused: '沿用上次的回答，本次未傳送任何資料', regenerate: '重新產生',
-  blockedFiles: (n: number) => '根據對外傳送設定，已排除 ' + n + ' 個檔案。',
+  blockedFiles: (n: number) => '根據對外傳送設定，已排除 ' + n.toLocaleString('en-US') + ' 個檔案。',
   rewriting: '正在擷取搜尋條件…', searching: '正在尋找資料…', embedding: '正在搜尋相關段落…',
   answering: '正在核對資料並產生回答…', cancel: '停止', retry: '重新提問', close: '關閉',
   keywords: '關鍵字搜尋', combined: '關鍵字與向量搜尋', sources: '出處', unsupported: '無依據',
@@ -156,7 +156,7 @@ export const failureText = {
 }
 
 export const searchText = {
-  ranked: (n: number) => `前 ${n} 筆已排定`,
+  ranked: (n: number) => `前 ${n.toLocaleString('en-US')} 筆已排定`,
   counting: '正在統計總數',
   desktop: '請在兔搜桌面應用程式中開啟',
   searching: '正在搜尋…',
@@ -197,10 +197,10 @@ export const searchText = {
   sortFailed: '排序失敗，請重試',
   searchFailed: '搜尋失敗，請重試',
   openFailed: '無法開啟原始檔案',
-  found: (count: number) => `找到 ${count} 個檔案`,
+  found: (count: number) => `找到 ${count.toLocaleString('en-US')} 個檔案`,
   elapsed: (ms: number) => `耗時 ${ms} 毫秒`,
-  matches: (count: number) => `內文 ${count} 次`,
-  ready: (count: number) => `可以搜尋 ${count} 個檔案了`,
+  matches: (count: number) => `內文 ${count.toLocaleString('en-US')} 次`,
+  ready: (count: number) => `可以搜尋 ${count.toLocaleString('en-US')} 個檔案了`,
 }
 
 export const folderText = {
@@ -223,12 +223,12 @@ export const folderText = {
   chooseFailed: '無法開啟檔案選擇視窗，請直接填寫路徑',
   paths: '資料夾路徑',
   pathHint: '每行填寫一個完整路徑，可貼上多行',
-  pathCount: (n: number) => n + ' 個路徑',
+  pathCount: (n: number) => n.toLocaleString('en-US') + ' 個路徑',
   duplicate: '這些資料夾已在專案中',
   multiple: '可多選，也可直接輸入路徑',
   noFolders: '這個專案還沒有資料夾',
   allMissing: '請開啟專案，選擇這台電腦上的對應資料夾。', repair: '修正路徑', missing: '路徑不可用', missingHint: '請選擇或輸入這台電腦上的對應資料夾。原有排除規則會保留。',
-  unresolved: (n: number) => '待修正 ' + n, single: '請選擇一個資料夾', missingCount: (n: number) => '有 ' + n + ' 個資料夾的路徑不可用。',
+  unresolved: (n: number) => '待修正 ' + n, single: '請選擇一個資料夾', missingCount: (n: number) => '有 ' + n.toLocaleString('en-US') + ' 個資料夾的路徑不可用。',
   shared: '多個專案共用',
   sharedHint: '其他專案也索引了這個資料夾。修改排除規則會對所有使用此資料夾的專案生效。',
   offlineLabel: '離線',
@@ -247,7 +247,7 @@ export const folderText = {
   retryHint: '重試所有分頁中的線上檔案，跳過離線檔案。',
   rebuildHint: '重新索引本專案的線上資料夾，共用資料夾同步更新。保留原始檔案，圖片和掃描檔需重新確認進階文字辨識。',
   deepHint: '按目前 OCR 和對外傳送設定處理，雲端服務可能收費。',
-  deepCount: (images: number, scans: number) => [images ? images + ' 張圖片' : '', scans ? scans + ' 份含掃描頁面的 PDF' : ''].filter(Boolean).join('、'),
+  deepCount: (images: number, scans: number) => [images ? images.toLocaleString('en-US') + ' 張圖片' : '', scans ? scans.toLocaleString('en-US') + ' 份含掃描頁面的 PDF' : ''].filter(Boolean).join('、'),
   deepQuestion: '初次索引已完成。要辨識圖片和掃描頁的文字嗎？', pendingTitle: '還有檔案等待進階文字辨識',
   pendingHint: '按一下下方的「未索引」，可重試待辨識檔案。',
   removable: '外接硬碟', network: '網路磁碟機',
@@ -277,12 +277,12 @@ export const folderText = {
   unindexed: '未索引的檔案',
   parseFailed: '解析失敗',
   close: '關閉',
-  offline: (count: number) => `${count} 個資料夾暫時無法讀取，仍可搜尋上次儲存的內容。`,
-  unreadable: (n: number) => `略過 ${n} 項`,
+  offline: (count: number) => `${count.toLocaleString('en-US')} 個資料夾暫時無法讀取，仍可搜尋上次儲存的內容。`,
+  unreadable: (n: number) => `略過 ${n.toLocaleString('en-US')} 項`,
   unreadableHint: '部分檔案或子資料夾暫時無法讀取，已保留原有索引。恢復存取後會自動更新。',
-  indexed: (count: number) => `已索引 ${count}`,
-  failedCount: (count: number) => `未索引 ${count}`,
-  partial: (count: number) => `部分索引 ${count}`,
+  indexed: (count: number) => `已索引 ${count.toLocaleString('en-US')}`,
+  failedCount: (count: number) => `未索引 ${count.toLocaleString('en-US')}`,
+  partial: (count: number) => `部分索引 ${count.toLocaleString('en-US')}`,
   number: (id: number) => `編號 ${id}`,
 }
 
@@ -319,7 +319,7 @@ export const mcpText = {
   expire: '舊權杖將立即失效。',
   rotated: '權杖已更新，請重新複製。',
   title: 'MCP設定', loading: '正在讀取 MCP 設定…',
-  enable: '開啟 MCP', project: '允許讀取的專案', selected: (n: number) => '已選 ' + n + ' 個',
+  enable: '開啟 MCP', project: '允許讀取的專案', selected: (n: number) => '已選 ' + n.toLocaleString('en-US') + ' 個',
   pick: '請選擇至少一個專案，或關閉 MCP。',
   hint: '讓本機 AI 用戶端搜尋已索引的資料，讀取原文和出處。',
   empty: '請先建立專案，再開啟 MCP。', missing: '未找到 MCP 程式，請安裝完整的兔搜。',
@@ -412,7 +412,7 @@ export const privacyText = {
   success: '成功', failure: '未成功', confirm: '確認傳送內容', deny: '不傳送', allow: '僅允許這一次',
   purpose: { query: '語意搜尋問題', pdf: '整份 PDF 解析', ocr: '文字辨識', chat: '對話模型', embedding: '全文向量化' },
   embedding: '向量服務會收到資料夾中的全文。請核對目的地網址。',
-  counts: (pages: number, chars: number) => pages ? pages + ' 頁' : chars + ' 字',
+  counts: (pages: number, chars: number) => pages ? pages.toLocaleString('en-US') + ' 頁' : chars.toLocaleString('en-US') + ' 字',
   pages: (pages: number[]) => '第 ' + pages.map(n => n + 1).join('、') + ' 頁',
   once: '關閉或跳過本次確認後，這些內容不會傳送。',
   insecure: 'HTTP 連線未加密，請確認目的地網址和網路環境。',
@@ -433,11 +433,11 @@ export const vectorText = {
   confirm: '確認傳送資料夾全文', yes: '確認啟用',
   warning: '這個資料夾目前及後續新增、更新的可搜尋內文都會分批傳送到以下模型，服務供應商可能收費。請確認資料夾及目的地網址。',
   paused: '已暫停', changed: '模型已更改，需要重新確認', waiting: '等待處理', off: '未啟用',
-  progress: (done: number, total: number, parts: number) => done + ' / ' + total + ' 份內文 · ' + parts + ' 段',
+  progress: (done: number, total: number, parts: number) => done.toLocaleString('en-US') + ' / ' + total.toLocaleString('en-US') + ' 份內文 · ' + parts.toLocaleString('en-US') + ' 段',
 }
 
 export const modelText = {
-  building: (done: number, total: number) => '向量化 ' + done + '/' + total,
+  building: (done: number, total: number) => '向量化 ' + done.toLocaleString('en-US') + '/' + total.toLocaleString('en-US'),
   pending: '部分圖片或掃描頁等待辨識，請檢查本機模型。', manage: '管理模型', high: '高精度', light: '輕量',
   get: '下載模型', cancel: '停止', retry: '重新下載',
   loading: '正在驗證本機模型…', stop: '正在停止…',
@@ -672,7 +672,7 @@ export const guideText = {
   saveFailed: "儲存引導進度失敗",
   chooseFailed: "無法選擇資料夾，請重試。",
   createFailed: "無法建立專案，請檢查名稱或資料夾權限。",
-  progress: (done: number, total: number) => `已完成 ${done} / ${total}，結果還會增加。`,
+  progress: (done: number, total: number) => `已完成 ${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}，結果還會增加。`,
 }
 
 export const keyboardText = {
@@ -691,4 +691,24 @@ export const keyboardText = {
   hit: "第 {i} 處，共 {n} 處",
   item: "第 {i} 筆，共 {n} 筆",
   back: "返回上一層搜尋",
+}
+
+export const interfaceText = {
+  resume: '繼續搜尋',
+  examples: '試試這些寫法',
+  more: '還有 {n} 則',
+  general: '一般',
+  appearance: '外觀',
+  search: '搜尋與問答',
+  models: '模型與介面',
+  tools: '工具與關於',
+  unsaved: '尚未儲存',
+  notices: '檢視提示',
+  files: '個檔案',
+  samples: [
+    ['高溫 電解液', '包含兩個詞'],
+    ['高溫 OR 低溫', '包含任一詞'],
+    ['電解液 -草稿', '排除含指定詞的檔案'],
+    ['"循環壽命"', '完整詞組'],
+  ],
 }

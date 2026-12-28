@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { nextTick, ref, shallowRef, watch } from 'vue'
-import { backend, type HistoryRecord, type SearchSpec } from './backend'
+import { backend, searchPreferences, type HistoryRecord, type SearchSpec } from './backend'
 import { toolsText as t, settingsText } from './messages'
 import { feedback } from './locales/feedback'
 
 const props = defineProps<{ text: string, spec?: SearchSpec, generation: number }>()
-const emit = defineEmits<{ run: [row: HistoryRecord], remember: [], error: [message: string] }>()
-const dialog = ref<HTMLDialogElement>()
+const emit = defineEmits<{ changed: [], run: [row: HistoryRecord], remember: [], error: [message: string] }>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const field = ref<HTMLInputElement>()
 const menu = ref<HTMLElement>()
 const rows = shallowRef<HistoryRecord[]>([])
@@ -25,7 +26,7 @@ async function load(manage = false) {
   try {
     const items = await backend.historyList(manage ? 100 : 10, manage ? '' : props.text)
     if (id !== token) return
-    rows.value = items
+    rows.value = items.filter(row => row.name || searchPreferences.history)
     selected.value = -1
   } catch (e) {
     if (id === token) { close(); emit('error', String(e)) }
@@ -34,7 +35,8 @@ async function load(manage = false) {
 function show() {
   if (!props.text && !open.value) { open.value = true; rows.value = []; void load() }
 }
-watch(() => props.text, () => { if (open.value) void load() })
+watch(() => props.text, close, { flush: 'sync' })
+watch(() => searchPreferences.history, close)
 watch(() => props.generation, () => { close(); dialog.value?.close() })
 function run(row: HistoryRecord) {
   close()
@@ -57,6 +59,7 @@ async function change(action: () => Promise<unknown>) {
   error.value = ''
   try {
     await action()
+    emit('changed')
     if (mode.value === 'saveSearch' && dialog.value?.open) dialog.value.close()
     else { mode.value = 'manage'; await load(!open.value) }
   } catch (e) {
@@ -110,20 +113,20 @@ defineExpose({ show, close, key, edit })
       <strong v-if="!i || !!row.name !== !!rows[i-1].name">{{ row.name ? t.saved : t.recent }}</strong>
       <button class="record" :class="{ picked: selected === i }" @click="run(row)" @pointermove="selected = i">
         <span>{{ row.name || row.spec.text }}</span><small v-if="row.name">{{ row.spec.text }}</small>
-        <small>{{ row.lastTotal }}</small>
+        <small>{{ row.lastTotal?.toLocaleString('en-US') }}</small>
       </button>
     </template>
     <button class="manage" @click="manage">{{ t.manage }}</button>
   </div>
   <Teleport to="body">
-    <dialog ref="dialog" class="sheet records" aria-labelledby="library-title">
-      <div class="heading"><h2 id="library-title">{{ t[mode] }}</h2></div>
+    <Sheet size="form" ref="dialog" class="records" label="library-title">
+    <template #title>{{ t[mode] }}</template>
       <div class="scroll">
         <template v-if="mode === 'manage'">
           <p v-if="!rows.length">{{ t.empty }}</p>
           <div v-for="row of rows" :key="row.id" class="line">
             <button class="record" @click="run(row)"><span>{{ row.name || row.spec.text }}</span>
-              <small v-if="row.name">{{ row.spec.text }}</small><small>{{ row.lastTotal }}</small></button>
+              <small v-if="row.name">{{ row.spec.text }}</small><small>{{ row.lastTotal?.toLocaleString('en-US') }}</small></button>
             <button v-if="row.name" @click="edit(row)">{{ t.rename }}</button>
             <button :disabled="busy" @click="remove(row)">{{ t.remove }}</button>
           </div>
@@ -132,20 +135,20 @@ defineExpose({ show, close, key, edit })
       </div>
       <p v-if="error" role="alert">{{ feedback(error) }}</p>
       <div class="actions">
-        <button v-if="mode === 'manage'" :disabled="busy" @click="change(backend.historyClear)">{{ settingsText.clearHistory }}</button>
+        <button v-if="mode === 'manage'" class="danger" :disabled="busy" @click="change(backend.historyClear)">{{ settingsText.clearHistory }}</button>
         <button @click="dialog?.close()">{{ t.close }}</button>
         <button v-if="mode !== 'manage'" class="primary" :disabled="busy || !name.trim()" @click="save">{{ t.save }}</button>
       </div>
-    </dialog>
+    </Sheet>
   </Teleport>
 </template>
 
 <style scoped>
-.star { font-size: 23px; line-height: 1; }
+.star { font-size: var(--text-2xl); line-height: 1; }
 .star:disabled { opacity: .45; }
-.library { z-index: 20; position: absolute; inset: calc(100% + 5px) 0 auto; border-radius: 10px; border: 1px solid var(--line); background: var(--paper); box-shadow: 0 8px 28px #061a2024; max-height: 58vh; overflow: auto; padding: 6px; }
-.library strong { display: block; color: var(--muted); font-size: 12px; padding: 6px 10px; }
-.library button, .record { padding: 6px 10px; text-align: left; width: 100%; border-radius: 6px; }
+.library { z-index: var(--z-menu); position: absolute; inset: calc(100% + 5px) 0 auto; border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--paper); box-shadow: var(--shadow-pop); max-height: 58vh; overflow: auto; padding: 6px; }
+.library strong { display: block; color: var(--muted); font-size: var(--text-sm); padding: 6px 10px; }
+.library button, .record { padding: 6px 10px; text-align: left; width: 100%; border-radius: var(--radius-md); }
 .library button:hover, .picked { background: var(--active); }
 .record { display: flex; flex: 1; min-width: 0; gap: 10px; align-items: center; color: var(--ink); }
 .record span, .record small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

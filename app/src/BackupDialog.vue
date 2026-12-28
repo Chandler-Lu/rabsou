@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { feedback } from './locales/feedback'
 import { computed, nextTick, ref } from 'vue'
 import { backend, type BackupPreview } from './backend'
 import { backupText as t, folderText, privacyText, settingsText } from './messages'
 
 const emit = defineEmits<{ completed: [text: () => string, imported: boolean], failed: [message: string] }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const exporting = ref(false)
 const preview = ref<BackupPreview>()
 const password = ref('')
@@ -79,11 +80,9 @@ defineExpose({ show })
 </script>
 
 <template>
-  <dialog ref="dialog" class="sheet backup" aria-labelledby="backup-title" @close="closed"
+  <Sheet page size="form" ref="dialog" class="backup" label="backup-title" @close="closed"
     @cancel="busy && $event.preventDefault()">
-    <div class="heading">
-      <h2 id="backup-title" tabindex="-1">{{ exporting ? settingsText.export : settingsText.import }}</h2>
-    </div>
+    <template #title>{{ exporting ? settingsText.export : settingsText.import }}</template>
     <form id="backup-form" class="scroll" @submit.prevent="submit" @input="error = ''">
       <template v-if="preview">
         <div class="stack">
@@ -140,13 +139,13 @@ defineExpose({ show })
         {{ busy ? t.working : exporting ? settingsText.export : preview ? t.apply : t.preview }}
       </button>
     </div>
-  </dialog>
+  </Sheet>
 </template>
 
 <style scoped>
 .backup h2 { outline: none; }
 .backup input[type=password] { width: var(--field-width); }
-.backup .cross { color: var(--green); background: var(--active); border-radius: 7px; padding: 8px 10px; }
+.backup .cross { color: var(--green); background: var(--active); border-radius: var(--radius-md); padding: 8px 10px; }
 .backup details { overflow-wrap: anywhere; }
 .backup details div + div { margin-top: 8px; }
 </style>

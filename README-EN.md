@@ -10,7 +10,7 @@ Suppose you remember reading a report about electrolytes at high temperatures bu
 
 ## Your first search
 
-Choose **Try sample files first** to try six built-in Chinese documents. Search for `高温 电解液`, press F3 to jump to the next match, then press Enter to open the original. To repeat the tour, go to **Settings → Tools and help → Restart tour**.
+Choose **Try sample files first** to try six built-in Chinese documents. Search for `高温 电解液`, press F3 to jump to the next match, then press Enter to open the original. To repeat the tour, go to **Settings → Tools and about → Restart tour**.
 
 To search your own folders, follow these steps.
 
@@ -78,7 +78,7 @@ A temporary search keeps up to 20,000 of the most recently modified files and up
 
 ### File handling and local OCR
 
-**Custom file types.** Open **Settings → Formats** to see unrecognized extensions in the current project, sorted by file count. For example, treat `.nfo` as text or ignore `.log`. Rules apply to all projects. Saving them triggers a rescan and leaves the original files intact.
+**Custom file types.** Open **Settings → Search and Q&A → Formats** to see unrecognized extensions in the current project, sorted by file count. For example, treat `.nfo` as text or ignore `.log`. Rules apply to all projects. Saving them triggers a rescan and leaves the original files intact.
 
 **HEIC and HEIF** use the system decoder. If Windows reports a missing decoder, install **HEIF Image Extensions** and **HEVC Video Extensions** from the Microsoft Store, then retry the affected files.
 
@@ -94,7 +94,7 @@ For example, after OCR finishes, search for `"Sample ID"`, select the image of t
 
 ### OCR API settings
 
-In **Settings → API settings → Images & PDFs**, choose an OCR service or model separately for **Image files** (such as PNG and JPEG) and **Office images**. Options include a local OCR model, **Baidu General OCR**, **Tencent General OCR**, **DeepSeek OCR**, **OCR.Space**, **Custom HTTP**, and **Vision model**.
+In **Settings → Models and APIs → API settings → Images & PDFs**, choose an OCR service or model separately for **Image files** (such as PNG and JPEG) and **Office images**. Options include a local OCR model, **Baidu General OCR**, **Tencent General OCR**, **DeepSeek OCR**, **OCR.Space**, **Custom HTTP**, and **Vision model**.
 
 - [Tencent General OCR](https://cloud.tencent.com/document/product/866/34937) uses the high-accuracy service. Enter your Tencent Cloud `SecretId` and `SecretKey`.
 - [DeepSeek OCR](https://api-docs.deepseek.com/api/ocr/) requires an API key. You can save separate keys for image files, Office images, and entire PDFs. DeepSeek accepts [up to 100 MiB and 1,000 pages per PDF](https://api-docs.deepseek.com/guides/ocr/).
@@ -102,7 +102,7 @@ In **Settings → API settings → Images & PDFs**, choose an OCR service or mod
 
 ## Smart search and Ask AI
 
-In **Settings → API settings**, enter the endpoint URL and API key. Click **List models** or enter a model name manually, then click **Save and test**. Chat models can use Chat Completions or Responses. Embedding models use the Embeddings API. Your provider may charge for usage.
+In **Settings → Models and APIs → API settings**, enter the endpoint URL and API key. Click **List models** or enter a model name manually, then click **Save and test**. Chat models can use Chat Completions or Responses. Embedding models use the Embeddings API. Your provider may charge for usage.
 
 | Feature | How it works | What the selected service receives |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ To compare two groups of samples, clear the filters, enter “How did the two gr
 
 RabSou includes a read-only Model Context Protocol (MCP) server. It’s off by default. Move the app to its permanent location and create a project for the files you want to share.
 
-1. In **Settings → MCP settings**, select **Enable MCP**. Under **Projects clients can read**, select one or more projects.
+1. In **Settings → Models and APIs → MCP settings**, select **Enable MCP**. Under **Projects clients can read**, select one or more projects.
 2. Expand **Connect a client**. For [Codex CLI](https://learn.chatgpt.com/docs/extend/mcp?surface=cli), copy the **Codex command**. For other clients that support stdio, copy the **JSON configuration**.
 3. Click **Save** in RabSou. Run the copied command in a terminal or merge the JSON into your client’s configuration. Reconnect the client to use the three tools below.
 
@@ -153,14 +153,14 @@ Cite the source using `projects`, `relative`, and `location`. Use `rootId` to di
 
 ### Local HTTP access
 
-In **Settings → MCP settings**, authorize the projects, select **Enable local HTTP access** and save. This read-only API is off by default and listens on the loopback interface only while RabSou is running. Copy the token and curl example from settings. Use `GET /v1/projects` to list projects and `POST /v1/search`, `POST /v1/read` or `POST /v1/page` to search, read or fetch a PDF page. Requests require a bearer token. Regenerating it immediately invalidates the previous one.
+In **Settings → Models and APIs → MCP settings**, authorize the projects, select **Enable local HTTP access** and save. This read-only API is off by default and listens on the loopback interface only while RabSou is running. Copy the token and curl example from settings. Use `GET /v1/projects` to list projects and `POST /v1/search`, `POST /v1/read` or `POST /v1/page` to search, read or fetch a PDF page. Requests require a bearer token. Regenerating it immediately invalidates the previous one.
 
 ## Data and privacy
 
 - **Data sharing** has three settings — **Off**, **Ask every time**, and **Send automatically**. RabSou applies the stricter of the global and folder rules.
 - **External OCR** asks before sending by default. You can limit PDF OCR to scanned pages. Selecting DeepSeek OCR, OCR.Space, [MinerU](https://github.com/opendatalab/MinerU), or [UniParser](https://uniparser.dp.tech/) for PDF processing uploads the entire file, including pages that already have text.
 - **Office images** are processed only in folders where embedded image search is on. With an external service, **Send automatically** sends images as needed. **Ask every time** shows the source document and waits for confirmation. **Off** logs the blocked request. RabSou reuses OCR results for the same image and engine.
-- **Check for updates automatically** is on by default. You can turn it off in **Settings**, just above the backup controls. While running, RabSou checks GitHub for a stable release and compares versions locally. A dot on the Settings icon signals a new version. Open Settings and select the version notice to find the release link. Downloads and installation stay manual.
+- **Check for updates automatically** is on by default. You can turn it off in **Settings → Tools and about**. While running, RabSou checks GitHub for a stable release and compares versions locally. A dot on the Settings icon signals a new version. Open Settings and select the version notice to find the release link. Downloads and installation stay manual.
 - **Use system proxy** is off by default. Once you enable it and save, API requests, uploads, result retrieval, model downloads, and update checks use the system proxy. Connections to the local machine are always direct.
 - **Search history** is on by default and stores the last 100 searches locally. RabSou records a search if you stay on the results for 3 seconds after it completes, inspect a result, export, save the search, or search within the results. Turn off history in **Settings → Search and Q&A** or clear it in **Manage searches**. Saved searches are managed separately.
 - **Local index.** The index contains extracted text. RabSou leaves it unencrypted and stores API keys in the system credential store.
@@ -171,7 +171,7 @@ In **Settings → MCP settings**, authorize the projects, select **Enable local 
 
 When upgrading from v0.7, RabSou backs up the user database and rebuilds the search index from stored text. The old index stays searchable. Allow about three times the index size in free space. Interrupted builds resume on restart.
 
-Use **Settings → Tools and help → Index health** to check the databases, index and file changes. Review the estimated impact before selecting repairs. Rebuilding the source database requires a separate confirmation and rereads online files. For a local report, run `rabsou-cli check --report <file>`. Exit code 2 indicates findings.
+Use **Settings → Tools and about → Index health** to check the databases, index and file changes. Review the estimated impact before selecting repairs. Rebuilding the source database requires a separate confirmation and rereads online files. For a local report, run `rabsou-cli check --report <file>`. Exit code 2 indicates findings.
 
 ## Everyday use
 
@@ -183,6 +183,8 @@ Use **Settings → Tools and help → Index health** to check the databases, ind
 - **Move to another computer.** In **Settings**, export a password-encrypted `.rabsou` backup. You can include API keys, project and folder paths, saved searches, and synonyms. Backups exclude search history, original files, indexes, and model files. Keep the password safe. It can’t be recovered.
 
 ## System requirements and runtimes
+
+**Data compatibility.** The data format is frozen as of v1.0. Future database schema changes may only add to the existing schema.
 
 | System | Version and processor | Runtimes |
 | --- | --- | --- |

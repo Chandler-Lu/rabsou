@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import type { Appearance } from './appearance'
 import { folderText, searchText as t, type Language, type Locale } from './messages'
 
@@ -257,6 +257,13 @@ function core() {
   return window.__TAURI__.core
 }
 
+export const evidenceRevision = ref(0)
+async function evidenceChange<T>(operation: Promise<T>) {
+  const result = await operation
+  evidenceRevision.value++
+  return result
+}
+
 export const backend = {
   checkIndex: () => core().invoke<HealthReport>('check_start'),
   stopCheck: () => core().invoke<void>('check_stop'),
@@ -300,13 +307,13 @@ export const backend = {
     return core().invoke<Answer>(req.files.length === 2 ? 'compare_files' : 'summarize_file', { req, onProgress })
   },
   evidenceAdd: (generation: number, selections: Selection[], origin: EvidenceOrigin, question?: string) =>
-    core().invoke<void>('evidence_add', { generation, selections, origin, question }),
+    evidenceChange(core().invoke<void>('evidence_add', { generation, selections, origin, question })),
   evidenceList: (generation: number) => core().invoke<Evidence[]>('evidence_list', { generation }),
   evidenceContext: (generation: number, id: number) => core().invoke<string[]>('evidence_context', { generation, id }),
   evidenceUpdate: (generation: number, id: number, note?: string, order?: number[]) =>
     core().invoke<void>('evidence_update', { generation, id, note, order }),
-  evidenceDelete: (generation: number, id: number) => core().invoke<void>('evidence_delete', { generation, id }),
-  evidenceClear: (generation: number, ids: number[]) => core().invoke<boolean>('evidence_clear', { generation, ids }),
+  evidenceDelete: (generation: number, id: number) => evidenceChange(core().invoke<void>('evidence_delete', { generation, id })),
+  evidenceClear: (generation: number, ids: number[]) => evidenceChange(core().invoke<boolean>('evidence_clear', { generation, ids })),
   evidenceExport: (generation: number, output: EvidenceOutput) => core().invoke<boolean>('evidence_export', { generation, output }),
   closeConversation: (conversation: number) => core().invoke<void>('close_conversation', { conversation }),
   stopAnswer: (id: number) => core().invoke<void>('stop_answer', { id }),

@@ -394,8 +394,8 @@ function checkPreviewWidth() {
   const results = width('.workspace .result-list > .scroll')
   const preview = width('.workspace > .preview')
   const available = width('.workspace') - width('.splitter')
-  if (Math.abs(results - available * .6) > 1 || Math.abs(preview - available * .4) > 1 ||
-      document.querySelector('.splitter').getAttribute('aria-valuenow') !== '60') throw Error('默认分栏比例错误')
+  if (Math.abs(results - available * .65) > 1 || Math.abs(preview - available * .35) > 1 ||
+      document.querySelector('.splitter').getAttribute('aria-valuenow') !== '65') throw Error('默认分栏比例错误')
   for (const tools of document.querySelectorAll('.preview-head, .preview-tools, .pdf-tools')) {
     if (tools.scrollWidth > tools.clientWidth + 1) throw Error('预览工具栏溢出')
   }
@@ -444,7 +444,12 @@ window.checkPreview = async () => {
     await frames()
     assertFocus(1)
     if (!el('.reader [aria-level="1"]') || opened) throw Error('单击未预览标题')
+    const displayed = el('.preview-head strong').innerText
     await press('ArrowDown')
+    if (el('.preview-head strong').innerText !== displayed || !el('.reader [aria-level="1"]')) throw Error('预览替换过早')
+    if (el('.preview-head button:enabled') || !el('.preview[inert]')) throw Error('读取期间仍可操作旧文件')
+    await pause(165)
+    if (!el('.preview-wait') || el('.preview-head strong').innerText !== displayed || !el('.reader [aria-level="1"]')) throw Error('慢读取提示或预览内容错误')
     await press('ArrowDown')
     release()
     await frames()
@@ -736,13 +741,19 @@ window.checkDesktop = async () => {
     if (el('#hotkey').value || el('.settings .background input').checked || el('.proxy input').checked) throw Error('默认设置错误')
     const verify = '.search-settings .verify input'
     if (!el(verify).checked) throw Error('复核出处默认值错误')
+    await click('[data-group=search]')
     await click(verify)
+    await click('[data-group=models]')
     await click('.proxy input')
+    await click('[data-group=general]')
     await click('.settings .actions button')
     await click('.show-settings')
     if (el('.proxy input').checked || !el(verify).checked) throw Error('取消后代理或复核设置被覆盖')
+    await click('[data-group=search]')
     await click(verify)
+    await click('[data-group=models]')
     await click('.proxy input')
+    await click('[data-group=general]')
     const mac = navigator.platform.includes('Mac')
     if (!!el('.settings .dock') !== mac || !el('[value="color"]').checked) throw Error('图标默认值错误')
     await click('.settings .background input')
@@ -755,7 +766,9 @@ window.checkDesktop = async () => {
     await click('.show-settings')
     if (!el('[value="monochrome"]').checked || (mac && !el('.dock input').checked)) throw Error('图标设置丢失')
     if (!el('.proxy input').checked || el(verify).checked || saved.answers.verify !== false) throw Error('系统代理或复核设置丢失')
+    await click('[data-group=models]')
     await click('.proxy input')
+    await click('[data-group=general]')
     await record('KeyX', 'x')
     await click('.settings .primary')
     has('.settings [role=alert]', '快捷键已被占用')
@@ -826,7 +839,7 @@ window.checkPrivacy = async () => {
 function checkInsets(selector) {
   const dialog = document.querySelector(selector)
   const bounds = dialog.getBoundingClientRect()
-  const scroll = dialog.querySelector('.scroll')
+  const scroll = [...dialog.querySelectorAll('.scroll')].find(item => item.getClientRects().length)
   if (dialog.scrollWidth > dialog.clientWidth || scroll.scrollWidth > scroll.clientWidth
     || bounds.top < 0 || bounds.bottom > innerHeight) throw Error('设置页超出窗口 ' + selector)
   for (const item of dialog.querySelectorAll('button, select, textarea, input, code, progress')) {
@@ -913,6 +926,7 @@ window.checkModels = async () => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=models]')
     checkInsets('.settings')
     await click('.open-models')
     await click('.models summary')
@@ -1263,6 +1277,8 @@ window.checkDepth = async () => {
     if (el('.deep-prompt')) throw Error('首轮未完成')
     updateStatus(ready)
     await nextFrame()
+    el('.notices > button').click()
+    await nextFrame()
     const label = el('.deep-prompt').innerText
     if (!label.includes('4 张图片') || !label.includes('2 份')) throw Error('待识别数量错误')
     if (el('.deep-prompt button').textContent !== '不再提示') throw Error('提示按钮文案错误')
@@ -1331,6 +1347,7 @@ window.checkApis = async () => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=models]')
     checkInsets('.settings')
     await click('.open-api')
     if (el('#chat-protocol').value !== 'chat') throw Error('旧配置应默认使用对话补全')
@@ -1593,6 +1610,7 @@ window.checkSummary = async () => {
     if (requests !== 4 || el('.answers .reused')) throw Error('错误复用不同问题')
     await click('.answers .heading button')
     await click('.show-settings')
+    await click('[data-group=models]')
     await click('.settings .open-api')
     await click('.privacy .actions button')
     await click('.settings .actions button')
@@ -1664,6 +1682,7 @@ window.checkModelList = async () => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=models]')
     await click('.open-api')
     await set('#api-endpoint', endpoint)
     await pause(230)
@@ -1746,6 +1765,7 @@ window.checkKeyTabs = async () => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=models]')
     await click('.open-api')
     await pause(240)
     expectHint(el('#api-key'), '已保存')
@@ -2013,6 +2033,7 @@ window.checkAppearance = async () => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=appearance]')
     checkInsets('.settings')
     if (root.dataset.themeColor !== 'default' || root.dataset.colorMode !== 'system') throw Error('旧版外观默认值错误')
     for (const style of ['system', 'light', 'dark']) {
@@ -2032,8 +2053,10 @@ window.checkAppearance = async () => {
     await click('.settings .actions button')
     if (writes || logo.src !== initial || root.dataset.colorMode !== 'system' || nativeMode !== 'system') throw Error('取消未恢复原外观')
     await click('.show-settings')
+    await click('[data-group=appearance]')
     await mode('dark')
     await choose('cyan')
+    await click('[data-group=general]')
     await click('.tray-style [value=monochrome]')
     fail = true
     await click('.settings .primary')
@@ -2042,6 +2065,7 @@ window.checkAppearance = async () => {
     await click('.settings .primary')
     if (saved.themeColor !== 'cyan' || saved.colorMode !== 'dark' || saved.trayStyle !== 'monochrome') throw Error('保存外观或黑白图标失败')
     await click('.show-settings')
+    await click('[data-group=appearance]')
     if (!el('.settings [value=cyan]').checked || !el('.settings [value=dark]').checked) throw Error('保存后外观回显错误')
     await choose('default')
     await mode('system')
@@ -2152,29 +2176,35 @@ window.checkSettingsEntries = async () => {
       throw Error('主设置仍包含旧入口或提前读取了 MCP 授权')
     }
     if (main.textContent.includes('复核会把回答')) throw Error('复核说明仍然显示')
-    const links = [...main.querySelectorAll('.links button')].map(item => item.textContent.replace('›', '').trim())
-    if (links.join() !== '接口设置,本地模型,格式,MCP设置') throw Error('设置入口顺序错误')
+    const links = [...main.querySelectorAll('[data-group]')].map(item => item.textContent.trim())
+    if (links.join() !== '通用,外观,检索与问答,模型与接口,工具与关于') throw Error('设置分组顺序错误')
+    const entries = selector => [...main.querySelector(selector).closest('.scroll').querySelectorAll('.links button')]
+      .map(item => item.textContent.replace('›', '').trim()).join()
+    if (entries('.proxy') !== '接口设置,本地模型,MCP设置' || entries('.verify') !== '编辑同义词表,格式') throw Error('设置入口顺序错误')
+    await click('[data-group=tools]')
     const tools = main.querySelector('.utilities')
     const labels = [...tools.querySelectorAll('button')].map(button => button.textContent.trim())
     if (labels.join() !== '索引体检,快捷键一览,重新开始引导'
       || main.querySelector('.about .show-shortcuts, .about .restart-guide')) throw Error('工具与帮助分组错误')
     const search = main.querySelector('.search-settings')
-    const network = tools.nextElementSibling
+    const network = main.querySelector('.network-settings')
     const switches = group => [...group.querySelectorAll('.switch')].map(item => item.textContent.trim()).join()
     if (search.querySelector('strong').textContent !== '检索问答' || switches(search) !== '记录搜索历史,回答后复核出处'
       || !search.querySelector('.switch + .verify')) throw Error('检索问答开关顺序错误')
-    if (!network.nextElementSibling.matches('.transfer') || switches(network) !== '使用系统代理,自动检查更新'
+    if (!main.querySelector('.language').closest('.scroll').querySelector('.transfer') || switches(network) !== '使用系统代理'
+      || switches(tools.parentElement) !== '自动检查更新'
       || main.querySelector('.about .auto-update') || !main.querySelector('.about .check-update')) throw Error('设置备份前的网络开关位置错误')
     // 模拟 WebKit 点击时焦点留在外层弹窗，覆盖点击图标的情况。
-    const scroll = main.querySelector('.scroll')
+    const scroll = tools.parentElement
     scroll.scrollTop = scroll.scrollHeight
     const offset = scroll.scrollTop
     main.focus({ preventScroll: true })
     if (getComputedStyle(main).outlineStyle !== 'none') throw Error('设置容器出现系统焦点框')
     el('.show-shortcuts svg').dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await nextFrame()
-    await click('.shortcuts .heading button')
+    await click('.settings .shortcuts .sheet-back')
     if (document.activeElement !== el('.show-shortcuts') || scroll.scrollTop !== offset) throw Error('关闭快捷键一览后焦点或滚动位置错误')
+    await click('[data-group=models]')
     await click('.open-api')
     if (el('#privacy-heading').textContent !== '接口设置' || !el('#chat-protocol')) throw Error('接口设置未打开对话模型')
     await click('.privacy .actions button')
@@ -2196,6 +2226,7 @@ window.checkSettingsEntries = async () => {
     if (ids.join() !== '1' || writes !== 1 || !main.open || !el('.settings .proxy input').checked) throw Error('MCP 独立保存失败')
     await click('.settings .actions button')
     await click('.show-settings')
+    await click('[data-group=models]')
     await click('.open-mcp')
     if (!el('.mcp-projects input:checked')) throw Error('取消主设置后丢失 MCP 授权')
     await click('.mcp .switch input')
@@ -2203,13 +2234,14 @@ window.checkSettingsEntries = async () => {
     await click('.settings .primary')
     if (writes !== 1 || ids.join() !== '1') throw Error('主设置保存覆盖了 MCP 授权')
     await click('.show-settings')
+    await click('[data-group=models]')
     await click('.open-mcp')
     await click('.mcp .switch input')
     await click('.mcp .primary')
     if (writes !== 2 || ids.length) throw Error('关闭 MCP 未撤销授权')
     return { links, reads, writes }
   } finally {
-    el('.mcp')?.close()
+    el('.mcp .sheet-back')?.click()
     el('.privacy')?.close()
     el('.settings').close()
     core.invoke = original
@@ -2242,6 +2274,7 @@ window.checkUpdates = async (keep = false) => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=tools]')
     const button = '.check-update'
     const notice = '.about .notice'
     const version = '.about .version small'
@@ -2259,11 +2292,13 @@ window.checkUpdates = async (keep = false) => {
     if (settings.autoUpdateChecks || checks) throw Error('取消后仍开启了更新检查')
     settings = { ...settings, disableUpdateChecks: true }
     await click('.show-settings')
+    await click('[data-group=tools]')
     if (!el(button).disabled || !el(automatic).disabled || el(automatic).checked) throw Error('关闭更新检查后仍可检查')
     await click('.settings .primary')
     if (!settings.disableUpdateChecks) throw Error('保存主设置改变了原先的更新偏好')
     settings = { ...settings, disableUpdateChecks: false }
     await click('.show-settings')
+    await click('[data-group=tools]')
     await click(button)
     await click(button)
     if (checks !== 1 || !el(button).disabled) throw Error('重复检查更新')
@@ -2320,10 +2355,12 @@ window.checkAutoUpdates = async () => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=tools]')
     if (!el('.auto-update input').checked) throw Error('缺少设置时自动检查应默认开启')
     await click('.auto-update input')
     await click('.settings .actions .primary')
     await click('.show-settings')
+    await click('[data-group=tools]')
     if (el('.auto-update input').checked || checks) throw Error('未保留手动关闭状态')
     await click('.auto-update input')
     await click('.settings .actions .primary')
@@ -2331,6 +2368,7 @@ window.checkAutoUpdates = async () => {
     for (let i = 0; i < 60 && !el('.show-settings.updated'); i++) await pause(100)
     if (checks !== 1 || opened || !el('.show-settings').title.includes('v0.10')) throw Error('新版本提示错误')
     await click('.show-settings')
+    await click('[data-group=tools]')
     await click('.update-available')
     if (!el('.about .notice').textContent.includes('v0.10') || !el('.auto-update input').checked
       || !el('.about .version a') || document.activeElement !== el('.check-update')) throw Error('无法查看自动检查的结果')
@@ -2617,6 +2655,7 @@ window.checkFormats = async (keep = false) => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=search]')
     await click('.settings .open-formats')
     const field = el('.formats form input')
     const type = async value => {
@@ -2780,6 +2819,7 @@ window.checkLocalHttp = async () => {
   }
   try {
     await click('.show-settings')
+    await click('[data-group=models]')
     await click('.open-mcp')
     if (el('.http .switch input').checked) throw Error('默认开启了本机接口')
     await click('.http .switch input')
@@ -2803,7 +2843,7 @@ window.checkLocalHttp = async () => {
     if (saves !== 1 || el('.mcp[open]')) throw Error('本机服务保存异常')
     return { saves, resets, randomPort: true }
   } finally {
-    el('.mcp')?.close()
+    el('.mcp .sheet-back')?.click()
     el('.settings').close()
     core.invoke = original
   }

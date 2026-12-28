@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Icon from './Icon.vue'
 import { onUnmounted, ref, useId } from 'vue'
 import type { Answer } from './backend'
 import { formatAnswer, type CopyFormat } from './answerCopy'
@@ -54,16 +55,16 @@ async function copy(format: CopyFormat) {
     <small v-if="status" role="status" :class="{ caution: status === 'copyFailed' }">{{ t[status] }}</small>
     <div class="tools">
       <button ref="trigger" class="copy-answer" :popovertarget="menuId">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7" y="7" width="10.5" height="11" rx="2"/><path d="M4 13H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1"/></svg>
+        <Icon name="copy" />
         {{ t.copy }}
-        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5"/></svg>
+        <Icon name="down" class="chevron" />
       </button>
       <div :id="menuId" ref="menu" class="copy-menu" popover="auto" @beforetoggle="toggle">
         <button v-for="format in [preferred, preferred === 'markdown' ? 'plain' as const : 'markdown' as const]" :key="format"
           :class="format" @click="copy(format)">{{ format === 'markdown' ? t.markdown : t.plain }}</button>
       </div>
       <button v-if="canRegenerate" class="regenerate" @click="emit('regenerate')">
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3v5h5M3.5 7.5A7 7 0 1 1 3.4 12"/></svg>
+        <Icon name="retry" />
         {{ t.regenerate }}
       </button>
     </div>
@@ -73,20 +74,20 @@ async function copy(format: CopyFormat) {
 <style scoped>
 .turn-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .tools {
-  display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px;
-  color: var(--green); font-size: 13px;
+  display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: var(--radius-md);
+  color: var(--green); font-size: var(--text-base);
 }
 .tools > button { display: flex; align-items: center; gap: 6px; padding: 0 11px; white-space: nowrap; }
-.tools:has(.regenerate) .copy-answer { border-radius: 7px 0 0 7px; }
-.tools .regenerate { border-radius: 0 7px 7px 0; border-left: 1px solid var(--line); }
+.tools:has(.regenerate) .copy-answer { border-radius: var(--radius-md) 0 0 var(--radius-md); }
+.tools .regenerate { border-radius: 0 var(--radius-md) var(--radius-md) 0; border-left: 1px solid var(--line); }
 svg { width: 15px; height: 15px; }
 .chevron { width: 12px; }
 .tools:has(:popover-open) .copy-answer { background: var(--active); }
 .tools:has(:popover-open) .chevron { transform: rotate(180deg); }
 .copy-menu {
   position: fixed; inset: auto; margin: 0; width: max-content; padding: 5px;
-  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 9px;
-  box-shadow: 0 8px 28px #061a2024, 0 2px 6px #061a200d;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius-md);
+  box-shadow: var(--shadow-pop);
 }
 .copy-menu button { display: block; text-align: start; width: 100%; padding: 6px 10px; }
 </style>

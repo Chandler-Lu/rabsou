@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Icon from './Icon.vue'
 import { nextTick, onUnmounted, ref } from 'vue'
 import { backend, type Project } from './backend'
 import { folderText as t, toolsText } from './messages'
@@ -61,8 +62,8 @@ async function select(id: number) {
     :title="active.name" aria-haspopup="menu" :aria-expanded="open" :disabled="busy"
     @click="open ? close() : show()" @keydown.down.prevent="show" @keydown.up.prevent="show"
     @keydown.esc="close(true)">
-    <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
-    <span>{{ active.name }}</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+    <Icon name="folder" />
+    <span>{{ active.name }}</span><Icon name="down" />
   </button>
   <div v-if="open" ref="menu" class="project-menu" role="menu" :aria-label="t.manage"
     @keydown="move" @keydown.esc.stop.prevent="close(true)" @keydown.tab="close(true)">
@@ -70,13 +71,13 @@ async function select(id: number) {
       <button v-for="item in projects" :key="item.id" role="menuitemradio" tabindex="-1"
         :title="item.name" :aria-checked="item.id === active.id" @click="select(item.id)">
         <span>{{ item.name }}</span>
-        <svg v-if="item.id === active.id" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+        <Icon name="check" v-if="item.id === active.id" />
       </button>
     </div>
     <button role="menuitem" tabindex="-1" @click="close(); emit('temporary')">{{ toolsText.temp }}</button>
     <button class="manage" role="menuitem" tabindex="-1" @click="close(true); emit('manage')">
       {{ t.manageProjects }}
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+      <Icon name="right" />
     </button>
   </div>
 </template>
@@ -85,15 +86,15 @@ async function select(id: number) {
 .folder[aria-expanded=true] { background: var(--active); }
 .folder[aria-expanded=true] svg:last-child { transform: rotate(180deg); }
 .project-menu {
-  position: absolute; top: calc(100% + 7px); right: 0; z-index: 10;
+  position: absolute; top: calc(100% + 7px); right: 0; z-index: var(--z-menu);
   width: min(265px, 85vw); padding: 5px; border: 1px solid var(--line);
-  border-radius: 10px; background: var(--paper); color: var(--ink);
-  box-shadow: 0 8px 28px #061a2024, 0 2px 6px #061a200d;
+  border-radius: var(--radius-md); background: var(--paper); color: var(--ink);
+  box-shadow: var(--shadow-pop);
 }
 .choices { max-height: min(36vh, 320px); overflow-y: auto; overscroll-behavior: contain; }
 .project-menu button {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
-  padding: 8px 11px; border-radius: 6px; gap: 12px; text-align: left;
+  padding: 8px 11px; border-radius: var(--radius-md); gap: 12px; text-align: left;
 }
 .project-menu button[aria-checked=true] { background: var(--active); color: var(--green); font-weight: 600; }
 .project-menu button:hover { background: var(--soft); }

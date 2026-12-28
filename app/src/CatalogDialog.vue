@@ -1,12 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
+import Icon from './Icon.vue'
 import { feedback } from './locales/feedback'
 import { computed, ref, watch } from 'vue'
 import { backend, type CatalogItem, type Status } from './backend'
 import { folderText as t, failureText, previewText } from './messages'
 
 const props = defineProps<{ status: Status, paused: boolean }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const list = ref<HTMLElement>()
 const failed = ref(false)
 const offset = ref(0)
@@ -77,18 +79,15 @@ defineExpose({ show })
 </script>
 
 <template>
-  <dialog ref="dialog" class="catalog" aria-labelledby="catalog-label">
-    <div class="heading">
-      <h2 id="catalog-label">{{ failed ? t.unindexed : t.list }} · {{ total }}</h2>
+  <Sheet size="content" ref="dialog" class="catalog" label="catalog-label">
+    <template #title>{{ failed ? t.unindexed : t.list }} · {{ total.toLocaleString('en-US') }}</template>
+    <template #tools>
       <button v-if="failed && total" class="retry-all" :disabled="busy || paused || waiting != null"
         :title="t.retryHint + ' ' + t.deepHint" @click="retry('all')">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
+        <Icon name="refresh" />
         {{ waiting === 'all' ? t.retrying : t.retryAll }}
       </button>
-      <button class="close" :aria-label="t.close" @click="dialog?.close()">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
-      </button>
-    </div>
+    </template>
     <p v-if="message" role="alert">{{ feedback(message) }}</p>
     <div ref="list" class="catalog-list" :aria-busy="busy">
       <p v-if="!items.length && !message">{{ busy ? previewText.loading : failed ? t.allDone : t.listEmpty }}</p>
@@ -108,10 +107,10 @@ defineExpose({ show })
     </div>
     <div v-if="total > 50" class="pages">
       <button :disabled="busy || !offset" @click="load(offset - 50)">{{ t.prev }}</button>
-      <span>{{ offset + 1 }} – {{ offset + items.length }} / {{ total }}</span>
+      <span>{{ offset + 1 }} – {{ offset + items.length }} / {{ total.toLocaleString('en-US') }}</span>
       <button :disabled="busy || offset + 50 >= total" @click="load(offset + 50)">{{ t.next }}</button>
     </div>
-  </dialog>
+  </Sheet>
 </template>
 
 <style scoped>
@@ -120,10 +119,10 @@ defineExpose({ show })
 .catalog[open] { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
 .heading { padding-bottom: 12px; border-bottom: 1px solid var(--line); gap: 8px; }
 .heading h2 { margin-right: auto; outline: none; }
-.heading button { display: flex; align-items: center; border-radius: 7px; flex: none; }
+.heading button { display: flex; align-items: center; border-radius: var(--radius-md); flex: none; }
 .close { color: var(--muted); padding: 5px; }
 .close:hover { background: var(--mist); }
-.retry-all { gap: 5px; color: var(--green); background: var(--active); font-size: 13px; padding: 6px 10px; }
+.retry-all { gap: 5px; color: var(--green); background: var(--active); font-size: var(--text-base); padding: 6px 10px; }
 .retry-all svg { width: 16px; }
 .retry-all:hover:enabled { background: var(--soft); }
 .catalog-list {
@@ -133,22 +132,22 @@ defineExpose({ show })
 }
 .catalog-list::-webkit-scrollbar { width: 6px; }
 .catalog-list::-webkit-scrollbar-track { background: transparent; }
-.catalog-list::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: 8px; }
+.catalog-list::-webkit-scrollbar-thumb { background: var(--thumb); border-radius: var(--radius-md); }
 .catalog-list::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 @supports not selector(::-webkit-scrollbar) {
   .catalog-list { scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 }
 article { padding: 11px 0; }
 article + article { border-top: 1px solid var(--line); }
-article > button { padding: 6px 8px; border-radius: 6px; }
+article > button { padding: 6px 8px; border-radius: var(--radius-md); }
 article > button:hover:enabled { background: var(--active); }
 article div { min-width: 0; }
 article strong, article div button { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-article div button { font-size: 12px; color: var(--muted); margin: 3px 0; text-align: left; }
+article div button { font-size: var(--text-sm); color: var(--muted); margin: 3px 0; text-align: left; }
 article div button:hover:enabled { text-decoration: underline; }
 article > button, .pages button { color: var(--green); flex: none; }
 article span + span::before { content: " · "; }
-article span, [role=alert] { color: var(--warning); font-size: 13px; }
-.pages { font-size: 13px; margin-top: 15px; }
+article span, [role=alert] { color: var(--warning); font-size: var(--text-base); }
+.pages { font-size: var(--text-base); margin-top: 15px; }
 button:disabled { opacity: .55; }
 </style>

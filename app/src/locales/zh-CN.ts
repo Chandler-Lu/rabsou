@@ -11,7 +11,7 @@ export const evidenceText = {
   confirm: '确定删除',
   clear: '删除全部',
   clearTitle: '清空证据包？',
-  clearScope: (project: string, n: number) => '将删除「' + project + '」中的全部 ' + n + ' 条摘录及备注。',
+  clearScope: (project: string, n: number) => '将删除「' + project + '」中的全部 ' + n.toLocaleString('en-US') + ' 条摘录及备注。',
   clearHint: '原文件会保留。删除后无法撤销。',
   changed: '证据包内容已更新，请核对后再删除。',
   paths: '写入相对路径',
@@ -71,7 +71,7 @@ export const answerText = {
   checkFailed: '复核未完成，已保留本机核对结果。',
   noEvidence: '没有找到依据', run: '资料问答', hint: '有搜索结果时直接总结命中文件，否则在当前项目中查找依据。按外发规则发送问题和相关段落。',
   results: '从本次结果中按相关性选取最多 50 份资料，摘取最多 8 段总结', reused: '已复用上次回答，本次未外发', regenerate: '重新生成',
-  blockedFiles: (n: number) => '根据外发设置，已排除 ' + n + ' 个文件。',
+  blockedFiles: (n: number) => '根据外发设置，已排除 ' + n.toLocaleString('en-US') + ' 个文件。',
   rewriting: '正在提取检索条件…', searching: '正在查找资料…', embedding: '正在检索相关段落…',
   answering: '正在核对资料并生成回答…', cancel: '停止', retry: '重新提问', close: '关闭',
   keywords: '关键词检索', combined: '关键词与向量检索', sources: '出处', unsupported: '无依据',
@@ -156,7 +156,7 @@ export const failureText = {
 }
 
 export const searchText = {
-  ranked: (n: number) => `前 ${n} 条已排定`,
+  ranked: (n: number) => `前 ${n.toLocaleString('en-US')} 条已排定`,
   counting: '正在统计总数',
   desktop: '请在兔搜桌面应用中打开',
   searching: '正在搜索…',
@@ -197,10 +197,10 @@ export const searchText = {
   sortFailed: '排序失败，请重试',
   searchFailed: '搜索失败，请重试',
   openFailed: '无法打开原文件',
-  found: (count: number) => `找到 ${count} 个文件`,
+  found: (count: number) => `找到 ${count.toLocaleString('en-US')} 个文件`,
   elapsed: (ms: number) => `用时 ${ms} 毫秒`,
-  matches: (count: number) => `正文 ${count} 次`,
-  ready: (count: number) => `可以搜索 ${count} 个文件了`,
+  matches: (count: number) => `正文 ${count.toLocaleString('en-US')} 次`,
+  ready: (count: number) => `可以搜索 ${count.toLocaleString('en-US')} 个文件了`,
 }
 
 export const folderText = {
@@ -223,12 +223,12 @@ export const folderText = {
   chooseFailed: '无法打开文件管理器，请直接填写路径',
   paths: '文件夹路径',
   pathHint: '每行填写一个完整路径，可粘贴多行',
-  pathCount: (n: number) => n + ' 个路径',
+  pathCount: (n: number) => n.toLocaleString('en-US') + ' 个路径',
   duplicate: '这些文件夹已在项目中',
   multiple: '可多选，也可直接输入路径',
   noFolders: '这个项目还没有文件夹',
   allMissing: '请打开项目，选择这台电脑上的对应文件夹。', repair: '修正路径', missing: '路径不可用', missingHint: '请选择或输入这台电脑上的对应文件夹。原有排除规则会保留。',
-  unresolved: (n: number) => '待修正 ' + n, single: '请选择一个文件夹', missingCount: (n: number) => '有 ' + n + ' 个文件夹的路径不可用。',
+  unresolved: (n: number) => '待修正 ' + n, single: '请选择一个文件夹', missingCount: (n: number) => '有 ' + n.toLocaleString('en-US') + ' 个文件夹的路径不可用。',
   shared: '多个项目共用',
   sharedHint: '其他项目也索引了这个文件夹。修改排除规则会对所有共用的项目生效。',
   offlineLabel: '离线',
@@ -247,7 +247,7 @@ export const folderText = {
   retryHint: '重试所有分页中的在线文件，跳过离线文件。',
   rebuildHint: '重新索引本项目的在线文件夹，共用文件夹同步更新。保留原文件，图片和扫描件需重新确认深度解析。',
   deepHint: '按当前 OCR 和外发设置处理，云端服务可能收费。',
-  deepCount: (images: number, scans: number) => [images ? images + ' 张图片' : '', scans ? scans + ' 份含扫描页的 PDF' : ''].filter(Boolean).join('、'),
+  deepCount: (images: number, scans: number) => [images ? images.toLocaleString('en-US') + ' 张图片' : '', scans ? scans.toLocaleString('en-US') + ' 份含扫描页的 PDF' : ''].filter(Boolean).join('、'),
   deepQuestion: '首轮索引完成，是否深度解析？', pendingTitle: '还有文件等待深度解析',
   pendingHint: '点击底部的“未索引”，可重试待识别文件。',
   removable: '移动硬盘', network: '网络盘',
@@ -277,12 +277,12 @@ export const folderText = {
   unindexed: '未索引的文件',
   parseFailed: '解析失败',
   close: '关闭',
-  offline: (count: number) => `${count} 个文件夹暂时无法读取，仍可检索上次保存的内容。`,
-  unreadable: (n: number) => `跳过 ${n} 项`,
+  offline: (count: number) => `${count.toLocaleString('en-US')} 个文件夹暂时无法读取，仍可检索上次保存的内容。`,
+  unreadable: (n: number) => `跳过 ${n.toLocaleString('en-US')} 项`,
   unreadableHint: '部分文件或子文件夹暂时无法读取，已有索引已保留。恢复访问后会自动更新。',
-  indexed: (count: number) => `已索引 ${count}`,
-  failedCount: (count: number) => `未索引 ${count}`,
-  partial: (count: number) => `部分索引 ${count}`,
+  indexed: (count: number) => `已索引 ${count.toLocaleString('en-US')}`,
+  failedCount: (count: number) => `未索引 ${count.toLocaleString('en-US')}`,
+  partial: (count: number) => `部分索引 ${count.toLocaleString('en-US')}`,
   number: (id: number) => `编号 ${id}`,
 }
 
@@ -319,7 +319,7 @@ export const mcpText = {
   expire: '旧令牌将立即失效。',
   rotated: '令牌已更新，请重新复制。',
   title: 'MCP设置', loading: '正在读取 MCP 设置…',
-  enable: '开启 MCP', project: '允许读取的项目', selected: (n: number) => '已选 ' + n + ' 个',
+  enable: '开启 MCP', project: '允许读取的项目', selected: (n: number) => '已选 ' + n.toLocaleString('en-US') + ' 个',
   pick: '请选择至少一个项目，或关闭 MCP。',
   hint: '让本机 AI 客户端搜索已索引的材料，读取原文和出处。',
   empty: '请先创建项目，再开启 MCP。', missing: '未找到 MCP 程序，请安装完整的兔搜。',
@@ -412,7 +412,7 @@ export const privacyText = {
   success: '成功', failure: '未成功', confirm: '确认发送内容', deny: '不发送', allow: '仅允许这一次',
   purpose: { query: '语义检索问题', pdf: '整份 PDF 解析', ocr: '文字识别', chat: '对话模型', embedding: '全文向量化' },
   embedding: '向量服务会收到文件夹中的全文。请核对目标地址。',
-  counts: (pages: number, chars: number) => pages ? pages + ' 页' : chars + ' 字',
+  counts: (pages: number, chars: number) => pages ? pages.toLocaleString('en-US') + ' 页' : chars.toLocaleString('en-US') + ' 字',
   pages: (pages: number[]) => '第 ' + pages.map(n => n + 1).join('、') + ' 页',
   once: '关闭或跳过本次确认后，这些内容不会发送。',
   insecure: 'HTTP 连接未加密，请确认目标地址和网络环境。',
@@ -433,11 +433,11 @@ export const vectorText = {
   confirm: '确认发送文件夹全文', yes: '确认启用',
   warning: '这个文件夹当前及后续新增、更新的可检索正文都会分批发送到以下模型，服务商可能收费。请确认文件夹及目标地址。',
   paused: '已暂停', changed: '模型已更改，需要重新确认', waiting: '等待处理', off: '未启用',
-  progress: (done: number, total: number, parts: number) => done + ' / ' + total + ' 份正文 · ' + parts + ' 段',
+  progress: (done: number, total: number, parts: number) => done.toLocaleString('en-US') + ' / ' + total.toLocaleString('en-US') + ' 份正文 · ' + parts.toLocaleString('en-US') + ' 段',
 }
 
 export const modelText = {
-  building: (done: number, total: number) => '向量化 ' + done + '/' + total,
+  building: (done: number, total: number) => '向量化 ' + done.toLocaleString('en-US') + '/' + total.toLocaleString('en-US'),
   pending: '部分图片或扫描页等待识别，请检查本地模型。', manage: '管理模型', high: '高精度', light: '轻量',
   get: '下载模型', cancel: '停止', retry: '重新下载',
   loading: '正在校验本地模型…', stop: '正在停止…',
@@ -672,7 +672,7 @@ export const guideText = {
   saveFailed: "保存引导进度失败",
   chooseFailed: "无法选择文件夹，请重试。",
   createFailed: "无法创建项目，请检查名称或文件夹权限。",
-  progress: (done: number, total: number) => `已完成 ${done} / ${total}，结果还会增加。`,
+  progress: (done: number, total: number) => `已完成 ${done.toLocaleString('en-US')} / ${total.toLocaleString('en-US')}，结果还会增加。`,
 }
 
 export const keyboardText = {
@@ -691,4 +691,24 @@ export const keyboardText = {
   hit: "第 {i} 处，共 {n} 处",
   item: "第 {i} 条，共 {n} 条",
   back: "返回上一层搜索",
+}
+
+export const interfaceText = {
+  resume: '接着搜',
+  examples: '可以这样写',
+  more: '还有 {n} 条',
+  general: '通用',
+  appearance: '外观',
+  search: '检索与问答',
+  models: '模型与接口',
+  tools: '工具与关于',
+  unsaved: '未保存',
+  notices: '查看提示',
+  files: '个文件',
+  samples: [
+    ['高温 电解液', '两个词都包含'],
+    ['高温 OR 低温', '包含任意一个'],
+    ['电解液 -草稿', '去掉含某词的文件'],
+    ['"循环寿命"', '完整短语'],
+  ],
 }

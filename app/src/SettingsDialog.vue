@@ -1,12 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
+import ShortcutsDialog from './ShortcutsDialog.vue'
+import { interfaceText as ui } from './messages'
+import Icon from './Icon.vue'
 import { feedback } from './locales/feedback'
 import FormatDialog from './FormatDialog.vue'
 import HealthDialog from './HealthDialog.vue'
 import AboutSection from './AboutSection.vue'
 import BackupDialog from './BackupDialog.vue'
 import ModelDialog from './ModelDialog.vue'
-import { onUnmounted, ref, watchEffect } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watchEffect } from 'vue'
 import { previewAppearance, readAppearance, savedAppearance, themeIcon } from './appearance'
 import AppearancePicker from './AppearancePicker.vue'
 import McpDialog from './McpDialog.vue'
@@ -18,12 +22,18 @@ import {
   privacyText, modelText, aboutText, formatsText, guideText, healthText, keyboardText, toolsText,
 } from './messages'
 
+const shortcuts = ref<InstanceType<typeof ShortcutsDialog>>()
+const groups = [
+  ['general', 'filter'], ['appearance', 'system'], ['search', 'search'], ['models', 'plug'], ['tools', 'pulse'],
+] as const
+type Group = typeof groups[number][0]
+const group = ref<Group>('general')
 const health = ref<InstanceType<typeof HealthDialog>>()
 const formatDialog = ref<InstanceType<typeof FormatDialog>>()
 const synonyms = ref<InstanceType<typeof SynonymDialog>>()
 defineProps<{ projects: Project[], activeId: number | null }>()
-const emit = defineEmits<{ guide: [], shortcuts: [], warning: [message: string], privacy: [tab: 'chat'], dictionary: [], imported: [], saved: [] }>()
-const dialog = ref<HTMLDialogElement>()
+const emit = defineEmits<{ guide: [], warning: [message: string], privacy: [tab: 'chat'], dictionary: [], imported: [], saved: [] }>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const models = ref<InstanceType<typeof ModelDialog>>()
 const saving = ref(false)
 const shown = ref(false)
@@ -47,6 +57,18 @@ const mcpOpen = ref(false)
 const login = ref<LoginStatus>()
 const autoStart = ref(false)
 const draft = ref<Settings>({ ...savedAppearance.value, answers: { verify: true }, search: { ...searchPreferences }, language: 'system', background: false, silentStart: false, shortcut: '', trayStyle: 'color', hideDock: false, systemProxy: false, disableUpdateChecks: false, autoUpdateChecks: true })
+// 分组只决定显示和改动标记，保存仍提交完整草稿。
+const snapshot = computed(() => {
+  const d = draft.value
+  return {
+    general: JSON.stringify([d.language, d.background, autoStart.value, d.silentStart, d.hideDock, d.trayStyle, d.shortcut]),
+    appearance: JSON.stringify([d.themeColor, d.colorMode]),
+    search: JSON.stringify([d.search, d.answers]),
+    models: String(d.systemProxy),
+    tools: String(d.autoUpdateChecks),
+  }
+})
+const initial = ref(snapshot.value)
 watchEffect(() => {
   previewAppearance.value = shown.value ? readAppearance(draft.value) : undefined
 })
@@ -72,10 +94,12 @@ async function load() {
     disableUpdateChecks: value.disableUpdateChecks ?? false,
     autoUpdateChecks: automaticEnabled(value),
   }
+  initial.value = snapshot.value
   return value.warning
 }
 
-async function show() {
+async function show(start: Group = 'general') {
+  group.value = start
   success.value = null
   try {
     message.value = await load() ?? ''
@@ -91,7 +115,9 @@ function focusAction(event: MouseEvent) {
   }
 }
 
-function showUpdate() {
+async function showUpdate() {
+  group.value = 'tools'
+  await nextTick()
   dialog.value?.querySelector<HTMLElement>('.check-update')?.focus()
   dialog.value?.querySelector('.about')?.scrollIntoView({ block: 'nearest' })
 }
@@ -139,126 +165,149 @@ async function save() {
   } finally { saving.value = false }
 }
 
-defineExpose({ show, health: () => health.value?.show(), formats: () => formatDialog.value?.show(), models: () => models.value?.show(), needModel: () => models.value?.need() })
+async function openPage(section: Group, open: () => void) {
+  if (!shown.value) await show(section)
+  if (shown.value) {
+    group.value = section
+    await nextTick()
+    open()
+  }
+}
+defineExpose({
+  show, health: () => openPage('tools', () => health.value?.show()),
+  formats: () => openPage('search', () => formatDialog.value?.show()),
+  models: () => openPage('models', () => models.value?.show()),
+  needModel: () => models.value?.need(),
+})
 </script>
 
 <template>
-  <HealthDialog ref="health" />
-  <FormatDialog ref="formatDialog" />
-  <SynonymDialog ref="synonyms" @changed="emit('dictionary')" />
-  <dialog class="settings sheet" ref="dialog" aria-labelledby="settings-heading" @close="shown = false"
+  <Sheet size="settings" class="settings" ref="dialog" label="settings-heading" @close="shown = false"
     @cancel="saving && $event.preventDefault()">
-    <div class="heading">
-      <h2 id="settings-heading">{{ t.title }}</h2>
+    <template #title>{{ t.title }}</template>
+    <template #tools>
       <button v-if="updates.available.value" type="button" class="link update-available" @click="showUpdate">
         {{ aboutText.available(updates.available.value) }} ↓
       </button>
-    </div>
-    <div class="scroll" @click.capture="focusAction">
-      <div class="stack">
-        <label class="line language">{{ t.language }}
-          <select id="language" autofocus v-model="draft.language" :disabled="saving">
-            <option value="system">{{ t.system }} · {{ languageNames[systemLocale] }}</option>
-            <option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option>
-          </select>
-        </label>
-        <AppearancePicker v-model:theme-color="draft.themeColor" v-model:color-mode="draft.colorMode" :disabled="saving" />
+    </template>
+    <div class="settings-layout" @click.capture="focusAction">
+      <div class="settings-groups" role="group" :aria-label="t.title">
+        <button v-for="[key, icon] in groups" :key="key" :data-group="key" :aria-pressed="group === key" @click="group = key">
+          <Icon :name="icon" />{{ ui[key] }}
+          <span v-if="initial[key] !== snapshot[key]" class="dirty" :aria-label="ui.unsaved" :title="ui.unsaved">●</span>
+        </button>
       </div>
-      <div class="stack divider">
-        <label class="line switch background">{{ t.background }}<input type="checkbox" v-model="draft.background" /></label>
-        <label class="line switch auto-start">{{ t.autoStart }}
-          <input type="checkbox" v-model="autoStart" :disabled="saving || !login" />
-        </label>
-        <p v-if="!login" class="caution">{{ t.loginUnavailable }}</p>
-        <p v-else-if="login === 'approval' && autoStart" class="caution">{{ t.loginApproval }}</p>
-        <label class="line switch silent-start">{{ t.silentStart }}
-          <input type="checkbox" v-model="draft.silentStart" :disabled="saving" />
-        </label>
-        <label v-if="mac" class="line switch dock">{{ t.hideDock }}<input type="checkbox" v-model="draft.hideDock" /></label>
-        <div class="line tray-style" role="group" :aria-label="mac ? t.menuIcon : t.trayIcon">
-          <strong>{{ mac ? t.menuIcon : t.trayIcon }}</strong>
-          <div class="choice segmented">
-            <label>
-              <input type="radio" name="tray-style" value="color" v-model="draft.trayStyle" />
-              <img :src="themeIcon(draft.themeColor)" width="19" height="19" alt="" />{{ t.color }}
-            </label>
-            <label>
-              <input type="radio" name="tray-style" value="monochrome" v-model="draft.trayStyle" />
-              <svg viewBox="0 0 128 128" aria-hidden="true">
-                <path d="M44 50C14 16 38 5 52 45M60 44C60 5 89 9 68 48M75 89l20 19"/>
-                <circle cx="56" cy="70" r="26"/><circle cx="66" cy="65" r="1"/>
-              </svg>{{ t.monochrome }}
-            </label>
+      <div v-show="group === 'general'" class="scroll" :aria-label="ui.general" role="group">
+        <div class="stack">
+          <label class="line language">{{ t.language }}
+            <select id="language" autofocus v-model="draft.language" :disabled="saving">
+              <option value="system">{{ t.system }} · {{ languageNames[systemLocale] }}</option>
+              <option v-for="(name, code) in languageNames" :key="code" :value="code" :lang="code">{{ name }}</option>
+            </select>
+          </label>
+        </div>
+        <div class="stack divider">
+          <label class="line switch background">{{ t.background }}<input type="checkbox" v-model="draft.background" /></label>
+          <label class="line switch auto-start">{{ t.autoStart }}
+            <input type="checkbox" v-model="autoStart" :disabled="saving || !login" />
+          </label>
+          <p v-if="!login" class="caution">{{ t.loginUnavailable }}</p>
+          <p v-else-if="login === 'approval' && autoStart" class="caution">{{ t.loginApproval }}</p>
+          <label class="line switch silent-start">{{ t.silentStart }}
+            <input type="checkbox" v-model="draft.silentStart" :disabled="saving" />
+          </label>
+          <label v-if="mac" class="line switch dock">{{ t.hideDock }}<input type="checkbox" v-model="draft.hideDock" /></label>
+          <div class="line tray-style" role="group" :aria-label="mac ? t.menuIcon : t.trayIcon">
+            <strong>{{ mac ? t.menuIcon : t.trayIcon }}</strong>
+            <div class="choice segmented">
+              <label>
+                <input type="radio" name="tray-style" value="color" v-model="draft.trayStyle" />
+                <img :src="themeIcon(draft.themeColor)" width="19" height="19" alt="" />{{ t.color }}
+              </label>
+              <label>
+                <input type="radio" name="tray-style" value="monochrome" v-model="draft.trayStyle" />
+                <Icon name="rabbit" />{{ t.monochrome }}
+              </label>
+            </div>
           </div>
         </div>
-        <!-- <p>{{ mac ? t.menu : t.tray }}</p> -->
-      </div>
-      <div class="stack divider search-settings">
-        <strong>{{ t.searchSettings }}</strong>
-        <label class="line switch">{{ t.history }}<input type="checkbox" v-model="draft.search.history" /></label>
-        <label class="line switch verify">{{ answerText.verify }}<input type="checkbox" v-model="draft.answers.verify" /></label>
-        <label class="line">{{ t.distance }}
-          <input type="number" min="1" max="100" v-model.number="draft.search.nearDefault" />
-        </label>
-        <button class="open-synonyms" @click="synonyms?.show()">{{ toolsText.edit }}</button>
-      </div>
-      <div class="stack divider">
-        <label for="hotkey">{{ t.shortcut }}</label>
-        <div class="line capture">
-          <input id="hotkey" readonly :placeholder="t.prompt" :value="display(draft.shortcut)" @keydown="record" />
-          <button :disabled="!draft.shortcut" @click="draft.shortcut = ''; message = ''">{{ t.clear }}</button>
+        <div class="stack divider">
+          <label for="hotkey">{{ t.shortcut }}</label>
+          <div class="line capture">
+            <input id="hotkey" readonly :placeholder="t.prompt" :value="display(draft.shortcut)" @keydown="record" />
+            <button :disabled="!draft.shortcut" @click="draft.shortcut = ''; message = ''">{{ t.clear }}</button>
+          </div>
         </div>
-        <!-- <p>{{ t.hint }}</p> -->
-      </div>
-      <div class="links divider">
-        <button type="button" class="open-api" @click="emit('privacy', 'chat')">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 3v-3a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2ZM8 9h8m-8 4h5"/></svg>
-          {{ privacyText.title }}<span aria-hidden="true">›</span>
-        </button>
-        <button type="button" class="open-models" @click="models?.show()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M8 9V8h8v1m-4 0v7m-2 0h4"/></svg>
-          {{ modelText.title }}<span aria-hidden="true">›</span>
-        </button>
-        <button type="button" class="open-formats" @click="formatDialog?.show()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v13H5ZM14 3v6h5M9 13h6m-6 4h4"/></svg>
-          {{ formatsText.title }}<span aria-hidden="true">›</span>
-        </button>
-        <button type="button" class="open-mcp" :disabled="saving" @click="mcpOpen = true">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8m-5 9v4"/></svg>
-          {{ m.title }}<span aria-hidden="true">›</span>
-        </button>
-      </div>
-      <section class="stack divider utilities" aria-labelledby="utilities-heading">
-        <h3 id="utilities-heading">{{ t.utilities }}</h3>
-        <div class="utility-buttons">
-          <button type="button" class="open-health" :disabled="saving" @click="health?.show()">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM2 12h5l2-4 4 8 2-4h7"/></svg>
-            {{ healthText.title }}
-          </button>
-          <button type="button" class="show-shortcuts" :disabled="saving" @click="emit('shortcuts')">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8"/></svg>
-            {{ keyboardText.title }}
-          </button>
-          <button type="button" class="restart-guide" :disabled="saving" @click="dialog?.close(); emit('guide')">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M11 8v5l3 2"/></svg>
-            {{ guideText.restart }}
-          </button>
-        </div>
-      </section>
-      <div class="stack divider network-settings">
-        <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" /></label>
-        <label class="line switch auto-update">{{ t.automatic }}
-          <input v-model="draft.autoUpdateChecks" type="checkbox" :disabled="draft.disableUpdateChecks || saving" />
-        </label>
-      </div>
-      <div class="line divider transfer">
-        <span>{{ t.backup }}</span>
-        <div>
-          <button class="link import" @click="backup?.show(false)">{{ t.import }}</button>
-          <button class="link export" @click="backup?.show(true)">{{ t.export }}</button>
+        <div class="line divider transfer">
+          <span>{{ t.backup }}</span>
+          <div>
+            <button class="link import" @click="backup?.show(false)">{{ t.import }}</button>
+            <button class="link export" @click="backup?.show(true)">{{ t.export }}</button>
+          </div>
         </div>
       </div>
-      <AboutSection v-if="shown" :disabled="draft.disableUpdateChecks" />
+      <div v-show="group === 'appearance'" class="scroll" :aria-label="ui.appearance" role="group">
+          <AppearancePicker v-model:theme-color="draft.themeColor" v-model:color-mode="draft.colorMode" :disabled="saving" />
+      </div>
+      <div v-show="group === 'search'" class="scroll" :aria-label="ui.search" role="group">
+        <div class="stack search-settings">
+          <strong>{{ t.searchSettings }}</strong>
+          <label class="line switch">{{ t.history }}<input type="checkbox" v-model="draft.search.history" /></label>
+          <label class="line switch verify">{{ answerText.verify }}<input type="checkbox" v-model="draft.answers.verify" /></label>
+          <label class="line">{{ t.distance }}
+            <input type="number" min="1" max="100" v-model.number="draft.search.nearDefault" />
+          </label>
+        </div>
+        <div class="links divider">
+          <button class="open-synonyms" @click="synonyms?.show()">{{ toolsText.edit }}</button>
+          <button type="button" class="open-formats" @click="formatDialog?.show()">
+            <Icon name="document" />
+            {{ formatsText.title }}<span aria-hidden="true">›</span>
+          </button>
+        </div>
+      </div>
+      <div v-show="group === 'models'" class="scroll" :aria-label="ui.models" role="group">
+        <div class="links">
+          <button type="button" class="open-api" @click="emit('privacy', 'chat')">
+            <Icon name="chat" />
+            {{ privacyText.title }}<span aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="open-models" @click="models?.show()">
+            <Icon name="ocr" />
+            {{ modelText.title }}<span aria-hidden="true">›</span>
+          </button>
+          <button type="button" class="open-mcp" :disabled="saving" @click="mcpOpen = true">
+            <Icon name="plug" />
+            {{ m.title }}<span aria-hidden="true">›</span>
+          </button>
+        </div>
+        <div class="stack divider network-settings">
+          <label class="line switch proxy">{{ t.proxy }}<input type="checkbox" v-model="draft.systemProxy" /></label>
+        </div>
+      </div>
+      <div v-show="group === 'tools'" class="scroll" :aria-label="ui.tools" role="group">
+        <section class="stack utilities" aria-labelledby="utilities-heading">
+          <h3 id="utilities-heading">{{ t.utilities }}</h3>
+          <div class="utility-buttons">
+            <button type="button" class="open-health" :disabled="saving" @click="health?.show()">
+              <Icon name="pulse" />
+              {{ healthText.title }}
+            </button>
+            <button type="button" class="show-shortcuts" :disabled="saving" @click="shortcuts?.show()">
+              <Icon name="keyboard" />
+              {{ keyboardText.title }}
+            </button>
+            <button type="button" class="restart-guide" :disabled="saving" @click="dialog?.close(); emit('guide')">
+              <Icon name="history" />
+              {{ guideText.restart }}
+            </button>
+          </div>
+        </section>
+          <label class="line switch auto-update">{{ t.automatic }}
+            <input v-model="draft.autoUpdateChecks" type="checkbox" :disabled="draft.disableUpdateChecks || saving" />
+          </label>
+        <AboutSection v-if="shown" :disabled="draft.disableUpdateChecks" />
+      </div>
     </div>
     <p v-if="success" role="status">{{ success() }}</p>
     <p v-if="message" role="alert">{{ feedback(message) }}</p>
@@ -266,10 +315,14 @@ defineExpose({ show, health: () => health.value?.show(), formats: () => formatDi
       <button :disabled="saving" @click="dialog?.close()">{{ f.cancel }}</button>
       <button class="primary" :disabled="saving" @click="save">{{ f.save }}</button>
     </div>
-  </dialog>
-  <McpDialog v-if="mcpOpen" :projects="projects" :active-id="activeId" @close="mcpOpen = false" />
-  <ModelDialog ref="models" />
-  <BackupDialog ref="backup" @completed="completed" @failed="message = $event; success = null" />
+    <HealthDialog ref="health" />
+    <FormatDialog ref="formatDialog" />
+    <SynonymDialog ref="synonyms" @changed="emit('dictionary')" />
+    <McpDialog v-if="mcpOpen" :projects="projects" :active-id="activeId" @close="mcpOpen = false" />
+    <ModelDialog ref="models" />
+    <BackupDialog ref="backup" @completed="completed" @failed="message = $event; success = null" />
+    <ShortcutsDialog v-if="shown" ref="shortcuts" embedded />
+  </Sheet>
 </template>
 
 <style scoped>
@@ -286,9 +339,9 @@ dialog.settings:focus { outline: none; }
 .capture input { flex: 1; }
 .capture button { color: var(--green); padding-inline: 10px; }
 .links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--row-gap); }
-:is(.links, .utility-buttons) button { display: flex; gap: 8px; align-items: center; min-height: var(--control); padding: 7px 10px; background: var(--mist); font-size: 13px; }
+:is(.links, .utility-buttons) button { display: flex; gap: 8px; align-items: center; min-height: var(--control); padding: 7px 10px; background: var(--mist); font-size: var(--text-base); }
 :is(.links, .utility-buttons) svg { width: 18px; flex-shrink: 0; color: var(--green); }
-.utilities h3 { margin: 0; font-size: 14px; }
+.utilities h3 { margin: 0; font-size: var(--text-base); }
 .utility-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--row-gap); }
 .utility-buttons button { justify-content: center; text-wrap: balance; }
 .utility-buttons:is(:lang(en), :lang(ja)) button { flex-direction: column; gap: 4px; }
@@ -296,7 +349,20 @@ dialog.settings:focus { outline: none; }
   .utility-buttons { grid-template-columns: 1fr; }
   .utilities .utility-buttons button { flex-direction: row; gap: 8px; justify-content: flex-start; }
 }
-.links span { margin-left: auto; color: var(--muted); font-size: 20px; line-height: 1; }
+.links span { margin-left: auto; color: var(--muted); font-size: var(--text-2xl); line-height: 1; }
 @media (max-width: 475px) { .links { grid-template-columns: 1fr; } }
 @media (max-width: 360px) { .tray-style { flex-wrap: wrap; } }
+.settings-layout { display: grid; grid-template-columns: 158px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; flex: 1; }
+.settings-groups { padding: var(--space-3); overflow: auto; background: var(--mist); border-right: 1px solid var(--line); }
+.settings-groups button { width: 100%; display: flex; align-items: center; padding: var(--space-2); gap: var(--space-2); text-align: left; }
+.settings-groups button[aria-pressed=true] { background: var(--active); color: var(--green); font-weight: 650; }
+.settings-groups svg { width: 16px; }
+.dirty { margin-left: auto; font-size: var(--text-xs); color: var(--green); }
+.settings .utilities { flex: none; }
+@media (max-width: 559px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-groups { display: flex; padding: var(--space-1) var(--space-3); border-right: 0; }
+  .settings-groups button { width: auto; flex: none; white-space: nowrap; }
+  .settings-groups svg { display: none; }
+}
 </style>

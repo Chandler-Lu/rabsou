@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { backend, sizeLabel, type VectorUsage, type Folder, type Privacy, type VectorAction, type VectorProgress } from './backend'
 import { vectorText as t, folderText, privacyText } from './messages'
@@ -11,7 +12,7 @@ const props = defineProps<{
   local?: Privacy['localEmbedding'], model?: string | null, disabled: boolean
 }>()
 const emit = defineEmits<{ changed: [id: number, grant: Rule['vectors']], warning: [message: string] }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const pending = ref<Row>()
 const busy = ref(false)
 const usage = ref<VectorUsage[]>([])
@@ -108,8 +109,8 @@ async function change(row: Row, action: VectorAction) {
     </template>
   </div>
   <Teleport to="body">
-    <dialog ref="dialog" class="sheet vector-confirm" aria-labelledby="vector-heading">
-      <div class="heading"><h2 id="vector-heading">{{ clearing ? t.clearConfirm : t.confirm }}</h2></div>
+    <Sheet size="confirm" ref="dialog" class="vector-confirm" label="vector-heading">
+    <template #title>{{ clearing ? t.clearConfirm : t.confirm }}</template>
       <div v-if="pending" class="scroll">
         <bdi>{{ pending.folder.path }}</bdi>
         <p class="caution">{{ t.warning }}</p>
@@ -121,10 +122,10 @@ async function change(row: Row, action: VectorAction) {
       </div>
       <div class="actions">
         <button autofocus @click="dialog?.close()">{{ folderText.cancel }}</button>
-        <button v-if="clearing" class="primary" :disabled="busy" @click="clear(clearing)">{{ t.clear }}</button>
+        <button v-if="clearing" class="primary danger" :disabled="busy" @click="clear(clearing)">{{ t.clear }}</button>
         <button v-if="pending" class="primary" :disabled="disabled || busy" @click="change(pending, 'enable')">{{ t.yes }}</button>
       </div>
-    </dialog>
+    </Sheet>
   </Teleport>
 </template>
 

@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, ref } from 'vue'
 import { backend, type Formats } from './backend'
 import { formatsText as t, folderText as f } from './messages'
 import { feedback } from './locales/feedback'
 
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const data = ref<Formats>()
 const draft = ref(new Map<string,string>())
 const previous = new Map<string,string>()
@@ -95,8 +96,11 @@ async function save() {
 defineExpose({ show })
 </script>
 <template>
-  <dialog class="sheet formats" ref="dialog" aria-labelledby="formats-title">
-    <div class="heading"><h2 id="formats-title">{{ t.title }}</h2><small>{{ draft.size }} / 200</small></div>
+  <Sheet page size="content" class="sheet formats" ref="dialog" label="formats-title">
+    <template #title>{{ t.title }}</template>
+    <template #tools>
+      <small>{{ draft.size }} / 200</small>
+    </template>
     <div class="scroll">
       <p>{{ t.hint }}</p>
       <div class="segmented">
@@ -143,10 +147,10 @@ defineExpose({ show })
       <button @click="dialog?.close()">{{ f.cancel }}</button>
       <button class="primary" :disabled="busy || !data" @click="save">{{ f.save }}</button>
     </div>
-  </dialog>
+  </Sheet>
 </template>
 <style scoped>
-dialog.formats { width: min(570px, calc(100vw - 32px)); }
+
 .segmented label { text-align: center; cursor: pointer; overflow-wrap: anywhere; }
 .rule { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .rule bdi { overflow-wrap: anywhere; }

@@ -8,7 +8,7 @@
 .result-more {
   max-height: 35px;
   position: absolute; right: 14px; padding: 3px 10px; opacity: 0; pointer-events: none;
-  border-radius: 6px; background: var(--accent); color: var(--contrast);
+  border-radius: var(--radius-md); background: var(--accent); color: var(--contrast);
 }
 .result-more:focus, .result-list:has(.current:focus-visible) .result-more { opacity: 1; pointer-events: auto; }
 .result-list:has(.result-more:focus, .current:focus-visible) .current .rank { visibility: hidden; }

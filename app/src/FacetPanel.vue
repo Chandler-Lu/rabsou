@@ -42,17 +42,17 @@ function select(kind: 'types' | 'folders' | 'years', row: Bucket) {
         <template v-for="row of data?.[kind]" :key="row.key">
           <details v-if="kind === 'types' && row.children?.length">
             <summary>
-              <span :title="category(row.key)">{{ category(row.key) }}</span><small>{{ row.count }}</small>
+              <span :title="category(row.key)">{{ category(row.key) }}</span><small>{{ row.count.toLocaleString('en-US') }}</small>
             </summary>
             <button v-if="row.children.length > 1 && !row.children.some(b => b.key === '*')" @click="select(kind,row)">
-              <span :title="category(row.key)">{{ category(row.key) }}</span><small>{{ row.count }}</small>
+              <span :title="category(row.key)">{{ category(row.key) }}</span><small>{{ row.count.toLocaleString('en-US') }}</small>
             </button>
             <button v-for="child of row.children" :key="child.key" :disabled="child.key === '*'" @click="select(kind,child)">
-              <span :title="extension(child.key)">{{ extension(child.key) }}</span><small>{{ child.count }}</small>
+              <span :title="extension(child.key)">{{ extension(child.key) }}</span><small>{{ child.count.toLocaleString('en-US') }}</small>
             </button>
           </details>
           <button v-else :disabled="row.key === '*'" :title="row.label" @click="select(kind,row)">
-            <span>{{ row.key === '*' ? t.other : row.label }}</span><small>{{ row.count }}</small>
+            <span>{{ row.key === '*' ? t.other : row.label }}</span><small>{{ row.count.toLocaleString('en-US') }}</small>
           </button>
         </template>
       </template>
@@ -66,21 +66,21 @@ function select(kind: 'types' | 'folders' | 'years', row: Bucket) {
   </div>
 </template>
 <style scoped>
-.tally { margin: 5px 0; color: var(--green); font-size: 12px; overflow-wrap: anywhere; }
+.tally { margin: 5px 0; color: var(--green); font-size: var(--text-sm); overflow-wrap: anywhere; }
 .facets {
   flex: 0 0 clamp(148px, 19vw, 200px); min-width: 0; display: flex; flex-direction: column;
-  background: var(--paper); border-right: 1px solid var(--line); font-size: 13px;
+  background: var(--paper); border-right: 1px solid var(--line); font-size: var(--text-base);
 }
 .hide-similar { display: flex; align-items: center; gap: 8px; padding: 11px 16px; border-top: 1px solid var(--line); }
 .buckets { flex: 1; overflow: auto; padding: 4px 10px 12px; }
-h3, p { font-size: 12px; color: var(--muted); margin: 12px 6px 4px; }
+h3, p { font-size: var(--text-sm); color: var(--muted); margin: 12px 6px 4px; }
 @media (max-width: 830px) {
   .buckets { padding-inline: 5px; }
   .hide-similar { padding-inline: 11px; }
 }
 summary, button {
   display: flex; align-items: center; gap: 4px; width: 100%; padding: 5px 6px;
-  border-radius: 5px; cursor: pointer; text-align: start;
+  border-radius: var(--radius-sm); cursor: pointer; text-align: start;
 }
 summary::-webkit-details-marker { display: none; }
 summary::before {

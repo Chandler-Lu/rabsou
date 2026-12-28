@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { backend, type HttpStatus, type McpSettings, type Project } from './backend'
 import { feedback } from './locales/feedback'
@@ -8,7 +9,7 @@ import { folderText as f, mcpText as m, settingsText } from './messages'
 
 const props = defineProps<{ projects: Project[], activeId: number | null }>()
 const emit = defineEmits<{ close: [] }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const loading = ref(true)
 const saving = ref(false)
 const message = ref('')
@@ -97,9 +98,9 @@ async function save() {
 </script>
 
 <template>
-  <dialog ref="dialog" class="mcp sheet" aria-labelledby="mcp-heading" @close="emit('close')"
+  <Sheet page size="content" ref="dialog" class="mcp" label="mcp-heading" @close="emit('close')"
     @cancel="saving && $event.preventDefault()">
-    <div class="heading"><h2 id="mcp-heading">{{ m.title }}</h2></div>
+    <template #title>{{ m.title }}</template>
     <div class="scroll" @input="message = ''">
       <label class="line switch">{{ m.enable }}
         <input type="checkbox" v-model="enabled" aria-describedby="mcp-hint"
@@ -164,18 +165,18 @@ async function save() {
       <button :disabled="saving" @click="dialog?.close()">{{ f.cancel }}</button>
       <button class="primary" :disabled="!canSave" @click="save">{{ f.save }}</button>
     </div>
-  </dialog>
+  </Sheet>
 </template>
 
 <style scoped>
-.mcp-projects legend { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-.mcp-projects > div { max-height: 150px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.mcp-projects legend { font-size: var(--text-base); color: var(--muted); margin-bottom: 6px; }
+.mcp-projects > div { max-height: 150px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .mcp-projects label { display: flex; align-items: center; gap: 9px; padding: 7px 10px; }
 .mcp-projects label:hover { background: var(--mist); }
 .mcp-projects label:has(:checked) { color: var(--green); background: var(--active); }
 .mcp-projects span { overflow-wrap: anywhere; }
 .http input[type=number] { width: 135px; }
 .http .line { flex-wrap: wrap; gap: 6px; }
-.mcp textarea { font: 12px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; user-select: text; }
+.mcp textarea { font: var(--text-sm)/1.5 ui-monospace, monospace; overflow-wrap: anywhere; user-select: text; }
 .mcp .link { background: var(--mist); padding-inline: 14px; }
 </style>

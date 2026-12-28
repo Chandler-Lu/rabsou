@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, nextTick, ref, shallowRef } from 'vue'
 import { backend, sizeLabel, type HealthItem, type HealthReport } from './backend'
 import { folderText as f, healthText as t } from './messages'
 
-const dialog = ref<HTMLDialogElement>()
-const confirm = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
+const confirm = ref<InstanceType<typeof Sheet>>()
 const report = shallowRef<HealthReport>()
 const selected = ref<HealthItem[]>([])
 const busy = ref<'checking' | 'running'>()
@@ -80,8 +81,8 @@ defineExpose({ show })
 </script>
 
 <template>
-  <dialog ref="dialog" class="sheet health" aria-labelledby="health-heading" @cancel.prevent="close">
-    <div class="heading"><h2 id="health-heading">{{ t.title }}</h2></div>
+  <Sheet page size="content" ref="dialog" class="health" label="health-heading" @cancel.prevent="close">
+    <template #title>{{ t.title }}</template>
     <div class="scroll">
       <p role="status">{{ busy ? t[busy] : message ? t[message] : groups.length === 1 && groups[0].status === 'normal' ? t.clean : t.readonly }}</p>
       <section v-for="group of groups" :key="group.status">
@@ -110,23 +111,23 @@ defineExpose({ show })
       </template>
       <button :disabled="busy === 'running'" @click="close">{{ f.close }}</button>
     </div>
-  </dialog>
-  <dialog ref="confirm" class="sheet" aria-labelledby="rebuild-title" aria-describedby="rebuild-info">
-    <div class="heading"><h2 id="rebuild-title">{{ t.confirm }}</h2></div>
+  </Sheet>
+  <Sheet size="confirm" ref="confirm" label="rebuild-title" aria-describedby="rebuild-info">
+    <template #title>{{ t.confirm }}</template>
     <p id="rebuild-info" class="scroll">{{ t.warning }}</p>
     <div class="actions">
       <button @click="confirm?.close()">{{ f.cancel }}</button>
       <button class="primary" @click="repair(true)">{{ t.confirm }}</button>
     </div>
-  </dialog>
+  </Sheet>
 </template>
 
 <style scoped>
 .health { width: min(580px, 94vw); }
-.health h3 { margin: 18px 0 4px; color: var(--green); font-size: 13px; }
+.health h3 { margin: 18px 0 4px; color: var(--green); font-size: var(--text-base); }
 .health label { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .health strong { margin-left: auto; text-align: end; }
-.health small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.health small { display: block; color: var(--muted); font-size: var(--text-sm); font-weight: 400; }
 .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding: 12px var(--inset); }
 .actions button { padding: 6px 10px; }
 </style>

@@ -100,3 +100,23 @@ export function quoteParts({ body, quotes }: Pick<Answer['sources'][number], 'bo
   }
   return parts
 }
+
+// 相邻出处共用一个行内标记。保留原句和已核对的编号，复制和导出继续使用原数据。
+export function groupCitations(parts: Sentence['parts']) {
+  const grouped: (string | { indexes: number[], punctuation: string })[] = []
+  for (const [index, part] of parts.entries()) {
+    const last = grouped.at(-1)
+    const group = typeof last === 'object' && !last.punctuation ? last : undefined
+    if (typeof part === 'number') {
+      if (!group) grouped.push({ indexes: [part], punctuation: '' })
+      else if (!group.indexes.includes(part)) group.indexes.push(part)
+      continue
+    }
+    if (group && typeof parts[index + 1] === 'number' && /^[ \t]*$/.test(part)) continue
+    // 句号随标记一起换行，防止标点独占下一行。
+    if (group) group.punctuation = part.match(/^[，。！？；：、,.!?;:]+/u)?.[0] ?? ''
+    const text = part.slice(group?.punctuation.length ?? 0)
+    if (text) grouped.push(text)
+  }
+  return grouped
+}

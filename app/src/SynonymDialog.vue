@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { ref } from 'vue'
 import { toolsText as t } from './messages'
 import { backend, type SynonymGroup } from './backend'
 import { feedback } from './locales/feedback'
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const rows = ref<{ words: string, note: string, enabled: boolean }[]>([])
 const error = ref('')
 const busy = ref(false)
@@ -39,8 +40,8 @@ async function action(kind: 'load' | 'save' | 'import' | 'export') {
 defineExpose({ show: () => action('load') })
 </script>
 <template>
-  <dialog ref="dialog" class="sheet" aria-labelledby="syn-title">
-    <div class="heading"><h2 id="syn-title">{{ t.edit }}</h2></div>
+  <Sheet page size="form" ref="dialog" label="syn-title">
+    <template #title>{{ t.edit }}</template>
     <div class="scroll">
       <p>{{ t.group }}</p>
       <div class="line" v-for="(row,i) of rows" :key="i">
@@ -60,5 +61,5 @@ defineExpose({ show: () => action('load') })
       <button @click="dialog?.close()">{{ t.cancel }}</button>
       <button :disabled="busy" class="primary" @click="action('save')">{{ t.save }}</button>
     </div>
-  </dialog>
+  </Sheet>
 </template>

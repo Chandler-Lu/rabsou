@@ -3,7 +3,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { updates } from './updates'
 import { version } from '../package.json'
-import companions from './settings-companions.png'
+import companions from './settings-companions.webp'
 import { backend, type ReleaseCheck } from './backend'
 import { aboutText as t, displayName } from './messages'
 
@@ -77,14 +77,14 @@ async function check() {
 
 <style scoped>
 .about { display: grid; grid-template-columns: 34% 1fr; gap: 10px 18px; align-items: center; }
-.about h3 { grid-column: 1 / -1; margin: 0; font-size: 14px; }
+.about h3 { grid-column: 1 / -1; margin: 0; font-size: var(--text-base); }
 .about img { width: 100%; height: auto; }
-.details { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+.details { display: grid; gap: 5px; font-size: var(--text-base); color: var(--muted); }
 .details .line { flex-wrap: wrap; gap: 6px; }
 .version { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; }
 .version small.available { color: var(--warning); font-weight: 600; }
-.details strong { color: var(--ink); font-size: 17px; }
-.details small { font-size: 13px; font-weight: 400; }
+.details strong { color: var(--ink); font-size: var(--text-xl); }
+.details small { font-size: var(--text-base); font-weight: 400; }
 .check-update { padding-inline: 12px; background: var(--mist); }
 .about a { margin-left: 4px; color: var(--green); text-decoration: underline; text-underline-offset: 3px; }
 .about a:hover { text-decoration-thickness: 2px; }

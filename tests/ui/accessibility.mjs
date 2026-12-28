@@ -47,13 +47,18 @@ export async function verifyAccessibility(page) {
   let count = 0
   async function scan(selector) {
     await page.locator(selector).first().waitFor({ state: 'visible' })
+    // 在过渡结束的稳定画面检查实际对比度，动画中断单独回归。
+    await page.evaluate(async () => {
+      await new Promise(requestAnimationFrame)
+      await Promise.allSettled(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished))
+    })
     const result = await page.evaluate(async selector => {
       const root = document.querySelector(selector)
       const focus = document.activeElement
       const issues = (await window.axe.run(root.matches('main') ? document : root)).violations
         .filter(v => ['critical', 'serious'].includes(v.impact))
         .map(v => [v.id, v.nodes.length, v.nodes.slice(0,3).map(n=>n.target), v.nodes[0].failureSummary])
-      if (root.matches('dialog') && (!root.contains(focus) || focus === root || focus.tabIndex < 0)) {
+      if (root.matches('dialog,.sheet-page') && (!root.contains(focus) || focus === root || focus.tabIndex < 0)) {
         issues.push(['focus', focus.tagName, focus.className])
       }
       return issues
@@ -63,7 +68,7 @@ export async function verifyAccessibility(page) {
     if (result.length) failures.push(selector)
   }
   async function dialog(trigger, name, action) {
-    const selector = 'dialog[open][aria-labelledby="' + name + '"]'
+    const selector = '.sheet[open][aria-labelledby="' + name + '"]'
     if (trigger) await activate(trigger)
     await scan(selector)
     if (action) await action()
@@ -137,18 +142,30 @@ export async function verifyAccessibility(page) {
     await dialog('.evidence .clear-all', 'clear-title')
   })
   await dialog('.show-settings', 'settings-heading', async () => {
-    await dialog('.show-shortcuts', 'shortcut-title')
+    const group = async key => {
+      await activate('[data-group=' + key + ']')
+      await scan('.settings-layout')
+    }
+    await group('appearance')
+    await group('tools')
+    await dialog('.show-shortcuts', 'shortcut-page-title')
     assert(await page.locator('.show-shortcuts').evaluate(button =>
       button.matches(':focus-visible') && getComputedStyle(button).outlineStyle === 'solid'
     ), '键盘返回设置后应标明入口按钮的焦点')
+    await group('search')
     await dialog('.open-synonyms', 'syn-title')
+    await group('general')
     await dialog('.settings .transfer .export', 'backup-title')
+    await group('models')
     await dialog('.open-models', 'models-heading')
+    await group('search')
     await dialog('.open-formats', 'formats-title')
+    await group('tools')
     await dialog('.open-health', 'health-heading', async () => {
       await page.locator('.health input').first().check()
       await dialog('.health .primary', 'rebuild-title')
     })
+    await group('models')
     await dialog('.open-mcp', 'mcp-heading')
     await dialog('.open-api', 'privacy-heading', async () => {
       await page.locator('.api-tabs [value=embedding]').check({ force: true })
@@ -158,6 +175,8 @@ export async function verifyAccessibility(page) {
       await scan('dialog[open][aria-labelledby="privacy-heading"]')
       await press('PageDown')
       await page.waitForFunction(() => document.querySelector('.privacy .scroll').scrollTop > 0)
+      await press('Shift+Tab')
+      await focused('.privacy .sheet-close')
       await press('Shift+Tab')
       await focused('.privacy .heading button')
       await press('Enter')
@@ -196,4 +215,74 @@ export async function verifyAccessibility(page) {
   await scan('[role=dialog][aria-labelledby=guide-title]')
   assert.deepEqual(failures, [])
   console.log('axe-core 检查', count, '严重或重要问题 0')
+}
+
+// 在进入动画刚开始时关闭，覆盖独立对话框、确认框与设置中的二级页。
+export async function verifyDismiss(page) {
+  await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'no-preference', colorScheme: 'light' })
+  await page.setViewportSize({ width: 960, height: 640 })
+  await page.reload()
+  await page.waitForSelector('.show-settings')
+  await fixtures(page)
+  await page.evaluate(() => { rows.length = 28 })
+  await page.fill('.searchbox input', '预算')
+  await page.waitForSelector('.reader mark.focus')
+  const checked = new Set()
+  const activate = async selector => {
+    const target = page.locator(selector).first()
+    await target.focus()
+    await page.keyboard.press('Enter')
+  }
+  async function dismiss(trigger, name) {
+    if (trigger) await activate(trigger)
+    const sheet = page.locator('.sheet[open][aria-labelledby="' + name + '"]')
+    await sheet.waitFor({ state: 'visible', timeout: 3000 })
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'hidden', timeout: 1000 })
+    checked.add(name)
+  }
+  await page.locator('.reader').focus()
+  await page.keyboard.press('?')
+  await dismiss(null, 'shortcut-title')
+  for (const [trigger, name] of [
+    ['.filter-toggle', 'filter-title'], ['.star', 'library-title'], ['.ask', 'answer-title'],
+    ['.summary .export', 'tool-title'], ['footer > button:first-child', 'catalog-label'],
+    ['footer > button:nth-child(2)', 'dupe-title'], ['.show-evidence', 'evidence-title'],
+    ['.show-settings', 'settings-heading'],
+  ]) await dismiss(trigger, name)
+  await activate('.show-evidence')
+  await dismiss('.evidence .clear-all', 'clear-title')
+  await dismiss(null, 'evidence-title')
+  await activate('.show-settings')
+  for (const [group, trigger, name] of [
+    ['general', '.transfer .export', 'backup-title'], ['search', '.open-synonyms', 'syn-title'],
+    ['search', '.open-formats', 'formats-title'], ['models', '.open-models', 'models-heading'],
+    ['models', '.open-mcp', 'mcp-heading'], ['tools', '.show-shortcuts', 'shortcut-page-title'],
+    ['tools', '.open-health', 'health-heading'],
+  ]) {
+    await activate('[data-group=' + group + ']')
+    await dismiss(trigger, name)
+    assert.equal(await page.locator('.settings[open]').count(), 1)
+  }
+  await activate('.open-health')
+  await page.locator('.health input').first().check()
+  await dismiss('.health .primary', 'rebuild-title')
+  await dismiss(null, 'health-heading')
+  await activate('[data-group=models]')
+  await dismiss('.open-api', 'privacy-heading')
+  await activate('.open-api')
+  await page.locator('.privacy[open] .api-tabs [value=embedding]').focus()
+  await page.keyboard.press('Space')
+  await dismiss('.clear-model', 'vector-heading')
+  await dismiss(null, 'privacy-heading')
+  await dismiss(null, 'settings-heading')
+  await page.evaluate(() => pushNotice({ requestId: 2, endpoint: 'https://mock.external.test', purpose: 'ocr',
+    files: [{ name: '样本', pages: [1], text: null }] }))
+  await dismiss(null, 'consent-heading')
+  await activate('.folder')
+  await dismiss('.project-menu .manage', 'projects-title')
+  // 快捷键同时保留独立窗口和设置页入口。
+  assert.equal(checked.size, 22)
+  assert.equal(await page.locator('.sheet[open]').count(), 0)
+  console.log('打开后立即关闭', checked.size)
 }

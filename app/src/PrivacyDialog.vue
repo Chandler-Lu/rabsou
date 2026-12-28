@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { sourceLabel } from './preview'
 import { feedback } from './locales/feedback'
 import { detectProtocol, protocolEndpoint, type Protocol } from './protocol'
@@ -14,8 +15,8 @@ import { locale, folderText as f, modelText, answerText, privacyText as t } from
 
 const props = defineProps<{ status?: Status | null, progress: Record<number, VectorProgress> }>()
 const emit = defineEmits<{ warning: [message: string], editing: [] }>()
-const sheet = ref<HTMLDialogElement>()
-const consent = ref<HTMLDialogElement>()
+const sheet = ref<InstanceType<typeof Sheet>>()
+const consent = ref<InstanceType<typeof Sheet>>()
 const rules = ref<Privacy>()
 const chatProtocol = ref<Protocol>('chat')
 const visionProtocol = ref<Record<ImageSlot, Protocol>>({ image: 'chat', embedded: 'chat' })
@@ -360,12 +361,12 @@ defineExpose({ show, refresh })
 <template>
   <button class="local" :class="{ automatic: mode === 'auto' }" :title="t.title" @click="show()"><i></i>{{ label }}</button>
   <Teleport to="body">
-    <dialog class="privacy sheet" ref="sheet" @close="opened = false; keys = emptyKeys()" aria-labelledby="privacy-heading">
-      <div class="line heading">
-        <h2 id="privacy-heading">{{ history ? t.logs : t.title }}</h2>
-        <button v-if="history" @click="closeLogs">{{ t.settings }}</button>
+    <Sheet size="content" class="privacy sheet" ref="sheet" @close="opened = false; keys = emptyKeys()" label="privacy-heading">
+    <template #title>{{ history ? t.logs : t.title }}</template>
+    <template #tools>
+      <button v-if="history" @click="closeLogs">{{ t.settings }}</button>
         <button v-else :disabled="busy" @click="logs">{{ t.logs }} ›</button>
-      </div>
+    </template>
       <div v-if="history" class="scroll" role="region" aria-labelledby="privacy-heading" tabindex="0">
         <p v-if="!history.length">{{ t.noRecords }}</p>
         <article v-for="log in history" :key="log.id">
@@ -553,10 +554,10 @@ defineExpose({ show, refresh })
         <button @click="sheet?.close()">{{ history ? t.close : f.cancel }}</button>
         <button v-if="!history" class="primary" :disabled="busy" @click="save()">{{ f.save }}</button>
       </div>
-    </dialog>
-    <dialog ref="consent" class="consent sheet" aria-labelledby="consent-heading" @cancel.prevent="answer(false)">
+    </Sheet>
+    <Sheet size="confirm" ref="consent" class="consent" label="consent-heading" @cancel.prevent="answer(false)">
+    <template #title>{{ t.confirm }} · {{ first?.probe ? t.probeTitle : first ? t.purpose[first.purpose] : '' }}</template>
       <template v-if="first" :key="first.requestId">
-        <div class="heading"><h2 id="consent-heading">{{ t.confirm }} · {{ first.probe ? t.probeTitle : t.purpose[first.purpose] }}</h2></div>
         <div class="scroll" role="region" aria-labelledby="consent-heading" tabindex="0">
           <bdi class="target">{{ first.endpoint }}</bdi>
           <p v-if="first.verify" class="caution">{{ answerText.confirmReview }}</p>
@@ -573,7 +574,7 @@ defineExpose({ show, refresh })
           <button class="primary" @click="answer(true)">{{ t.allow }}</button>
         </div>
       </template>
-    </dialog>
+    </Sheet>
   </Teleport>
 </template>
 
@@ -590,7 +591,7 @@ defineExpose({ show, refresh })
 .remove { flex: none; }
 .probe { background: var(--mist); padding-inline: 14px; font-weight: 550; }
 .connected { color: var(--green); }
-.remove { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.remove { display: flex; gap: 6px; align-items: center; font-size: var(--text-sm); color: var(--muted); }
 .remove:has(:checked) { color: var(--warning); }
 .rule span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rule select { flex: none; }
@@ -598,5 +599,5 @@ details textarea { margin-top: 8px; }
 article { padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 article p { white-space: pre-wrap; }
 article span { flex-shrink: 0; }
-.target { display: block; background: var(--mist); padding: 10px; border-radius: 7px; overflow-wrap: anywhere; }
+.target { display: block; background: var(--mist); padding: 10px; border-radius: var(--radius-md); overflow-wrap: anywhere; }
 </style>

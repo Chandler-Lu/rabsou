@@ -3,9 +3,9 @@ import { useVirtualizer } from '@tanstack/vue-virtual'
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import type { Hit } from './backend'
 
-export function useResultWindow(hits: Ref<Hit[]>, selected: Ref<number>, load: (ids: number[]) => void) {
+export function useResultWindow(hits: Ref<Hit[]>, selected: Ref<number>, load: (ids: number[]) => void, shown: Ref<number | undefined>) {
   const viewport = ref<HTMLElement>()
-  const rowHeight = 94
+  const rowHeight = ref(76)
   const count = ref(hits.value.length)
   let resizeFrame = 0
   // 首批和最终排序立即生效。其余相邻批次合并到一帧，减少长列表的重复测量。
@@ -26,7 +26,7 @@ export function useResultWindow(hits: Ref<Hit[]>, selected: Ref<number>, load: (
     count: count.value,
     enabled: !!viewport.value,
     getScrollElement: () => viewport.value ?? null,
-    estimateSize: () => rowHeight,
+    estimateSize: () => rowHeight.value,
     overscan: 5,
   })))
   const windowRows = computed(() => {
@@ -41,11 +41,11 @@ export function useResultWindow(hits: Ref<Hit[]>, selected: Ref<number>, load: (
 
   // 预先挂载的行只显示元数据。最终排序可能同时改变选中项和滚动位置。
   let frame = 0
-  watch(() => {
+  watch([shown, () => {
     const range = list.value.calculateRange()
     return range ? hits.value.slice(range.startIndex, range.endIndex + 1).map(row => row.fileId) : []
-  }, (ids, previous) => {
-    if (ids.length === previous.length && ids.every((id, i) => id === previous[i])) return
+  }], ([id, ids], [oldId, previous]) => {
+    if (id === oldId && ids.length === previous.length && ids.every((id, i) => id === previous[i])) return
     if (frame) cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => load(ids))
   }, { flush: 'post' })
@@ -61,10 +61,20 @@ export function useResultWindow(hits: Ref<Hit[]>, selected: Ref<number>, load: (
     if (!element) return
     let height = element.clientHeight
     const observer = new ResizeObserver(() => {
-      const top = selected.value * rowHeight - element.scrollTop
-      // 窗口变矮时保留原本可见的选中项，不干扰已滚到其他位置的用户。
-      if (element.clientHeight < height && top >= 0 && top < height && top + rowHeight > element.clientHeight) reveal()
-      height = element.clientHeight
+      const nextHeight = element.clientHeight
+      if (!nextHeight) return
+      const previous = rowHeight.value
+      const top = selected.value * previous - element.scrollTop
+      // 有空间显示六行时加大留白。改变行高后按原来的首行和偏移恢复位置。
+      const size = nextHeight >= 6 * 86 ? 86 : 76
+      if (size !== previous) {
+        const offset = element.scrollTop / previous
+        rowHeight.value = size
+        list.value.measure()
+        list.value.scrollToOffset(offset * size)
+      }
+      if (top >= 0 && top < height && (top + previous) * size / previous > nextHeight) reveal()
+      height = nextHeight
     })
     observer.observe(element)
     cleanup(() => observer.disconnect())

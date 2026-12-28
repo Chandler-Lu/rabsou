@@ -1,12 +1,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { ref } from 'vue'
 import { feedback } from './locales/feedback'
 import { backend, type CustomModel, type LocalModel, type ModelKind, type ModelProgress, type Models } from './backend'
 import { modelText as t, privacyText } from './messages'
 import CustomModelForm from './CustomModelForm.vue'
 
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const status = ref<Models>()
 const progress = ref<ModelProgress>()
 const error = ref('')
@@ -70,11 +71,8 @@ defineExpose({ show, need })
 </script>
 
 <template>
-  <dialog ref="dialog" class="models sheet" aria-labelledby="models-heading" @close="adding = undefined">
-    <div class="heading">
-      <h2 id="models-heading">{{ adding ? t.groups[adding] : t.title }}</h2>
-      <button @click="dialog?.close()">{{ privacyText.close }}</button>
-    </div>
+  <Sheet page size="content" ref="dialog" class="models" label="models-heading" @close="adding = undefined">
+    <template #title>{{ adding ? t.groups[adding] : t.title }}</template>
     <div :key="adding || 'list'" class="scroll">
       <p v-if="!status && !error">{{ t.loading }}</p>
       <CustomModelForm v-if="status && adding" :kind="adding" :models="status.models" :busy="busy"
@@ -124,13 +122,13 @@ defineExpose({ show, need })
     <div v-else-if="!adding" class="actions">
       <button :disabled="busy" @click="update(backend.models)">{{ busy ? t.verifying : t.refresh }}</button>
     </div>
-  </dialog>
+  </Sheet>
 </template>
 
 <style scoped>
 .models { width: min(570px, calc(100vw - 32px)); }
 legend { font-weight: 600; padding: 0 0 6px; }
-.entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; }
+.entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-md); }
 .option, .transfer div, .confirm small { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .option small { margin-inline-start: 6px; }
 .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; }

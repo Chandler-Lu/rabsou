@@ -1,11 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Icon from './Icon.vue'
 import { feedback } from './locales/feedback'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { appearance, themeIcon } from './appearance'
+import ProgressMeter from './ProgressMeter.vue'
+import NoticeBar from './NoticeBar.vue'
+import HomePanel from './HomePanel.vue'
 import FolderArt from './FolderArt.vue'
 import { displayName, locale, modelText, naturalText, answerText, regexHelp, filterText, settingsText, searchText as t, folderText as f, previewText as pt } from './messages'
-import { backend, percent, sizeLabel, type SortKey, type Counts, type VectorProgress } from './backend'
+import { backend, evidenceRevision, percent, sizeLabel, type SortKey, type Counts, type VectorProgress } from './backend'
 import DuplicatesDialog from './DuplicatesDialog.vue'
 import SearchLibrary from './SearchLibrary.vue'
 import SearchDialog from './SearchDialog.vue'
@@ -37,18 +41,24 @@ import TextPreview from './TextPreview.vue'
 import './style.css'
 import './settings.css'
 import './preview.css'
+import './motion.css'
 import './accessibility.css'
+import { animate, slideRows } from './motion'
 
+const homeVersion = ref(0)
 const search = useSearch()
 const {
-  within, currentSpec, facets, exactCount, restore,
+  stale, shown, dimmed, within, currentSpec, facets, exactCount, restore,
   interpret, undoInterpret, previous, fallback, dismissFallback, interpreting, expansionNote,
   status, query, composing, options, filters, labels, hits, elapsed, problem, pending, selected,
   approxBest, approximating, limited, remember, issued, order, sorting, reorder, bestScore, crossLine, ranked, matched, knownTotal, verified, candidates, snippets, loadVisible,
 } = search
-const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible)
+const { viewport, windowRows, reveal, rowHeight } = useResultWindow(hits, selected, loadVisible, shown)
 const picking = ref(false)
 const picked = ref<number[]>([])
+const evidenceCount = ref<number>()
+const increased = ref(false)
+watch(evidenceCount, (n, previous) => { increased.value = previous != null && n != null && n > previous })
 const evidenceDialog = ref<InstanceType<typeof EvidenceDialog>>()
 function togglePick(id: number) {
   if (picked.value.includes(id)) picked.value = picked.value.filter(v => v !== id)
@@ -61,7 +71,7 @@ watch([issued, () => status.value?.generation], () => {
 const duplicates = ref<InstanceType<typeof DuplicatesDialog>>()
 const preview = ref<InstanceType<typeof TextPreview>>()
 const previewShown = ref(true)
-const defaultShare = 60
+const defaultShare = 65
 const share = ref(defaultShare)
 const dividerWidth = 9
 const workspace = ref<HTMLElement>()
@@ -88,9 +98,14 @@ const progress = computed(() => {
 })
 
 async function changeOrder(sort: SortKey, desc: boolean) {
+  const id = shown.value
+  const slide = slideRows(viewport.value)
   await reorder({ sort, desc })
   await nextTick()
+  if (!id || shown.value !== id || stale.value || problem.value) return
   reveal()
+  await nextTick()
+  slide()
 }
 
 function selectSort(event: Event) {
@@ -108,11 +123,20 @@ const input = ref<HTMLInputElement>()
 const filterDialog = ref<InstanceType<typeof FilterDialog>>()
 const projects = ref<InstanceType<typeof ProjectDialog>>()
 const active = computed(() => status.value?.projects.find(p => p.id === status.value?.projectId))
+watch([() => status.value?.generation, () => active.value?.id, () => search.adhoc.value != null, evidenceRevision], async ([generation, project, temp], old, cleanup) => {
+  let cancelled = false
+  cleanup(() => { cancelled = true })
+  if (generation !== old?.[0] || project !== old?.[1] || temp) evidenceCount.value = undefined
+  if (generation == null || project == null || temp) return
+  const rows = await backend.evidenceList(generation).catch(() => undefined)
+  if (!cancelled) evidenceCount.value = rows?.length
+})
 const catalog = ref<InstanceType<typeof CatalogDialog>>()
 const settings = ref<InstanceType<typeof SettingsDialog>>()
 const answers = ref<InstanceType<typeof AnswerDialog>>()
 const fileMenu = ref<HTMLButtonElement>()
 const menuFile = ref(0)
+watch(stale, value => { if (value) menuFile.value = 0 }, { flush: 'sync' })
 const shortcuts = ref<InstanceType<typeof ShortcutsDialog>>()
 const scrollTop = ref(0)
 let returnTo: HTMLElement | undefined
@@ -122,12 +146,13 @@ function closeMenu() {
   else focusResult()
 }
 function showSummary() {
+  if (stale.value || !menuFile.value) return
   const id = menuFile.value
   closeMenu()
   void answers.value?.showFiles([id])
 }
 async function context(event: MouseEvent | undefined, id: number) {
-  if (temporary.value || pending.value) return
+  if (temporary.value || stale.value || pending.value) return
   returnTo = document.activeElement as HTMLElement
   menuFile.value = id
   await nextTick()
@@ -149,7 +174,7 @@ const recognitionLabel = computed(() => {
   if (!recognition.value) return ''
   const [done, total, eta, stopped] = recognition.value
   const remaining = stopped ? f.recognitionPaused : eta ? f.recognitionEta(Math.ceil(eta / 60)) : ''
-  return [f.recognizing, done + ' / ' + total, remaining].filter(Boolean).join(' · ')
+  return [f.recognizing, done.toLocaleString('en-US') + ' / ' + total.toLocaleString('en-US'), remaining].filter(Boolean).join(' · ')
 })
 async function toggleRecognition() {
   try { await backend.pauseRecognition(!recognition.value?.[3]) }
@@ -179,7 +204,7 @@ function showFiles(event: Event) {
   const target = event.currentTarget as HTMLElement
   const rect = target.getBoundingClientRect()
   const bar = target.previousElementSibling
-  const top = bar instanceof HTMLProgressElement && bar.offsetHeight
+  const top = bar instanceof HTMLElement && bar.matches('progress, .meter') && bar.offsetHeight
     ? Math.min(rect.top, bar.getBoundingClientRect().top) : rect.top
   tooltipPosition.value = {
     left: Math.max(8, Math.min(rect.left, innerWidth - 448)) + 'px',
@@ -224,6 +249,14 @@ const settingsLabel = computed(() => updates.available.value
   ? settingsText.title + ' · ' + aboutText.available(updates.available.value) : settingsText.title)
 const { library, tools, expanded, temporary, parsing, reading, dragging, enter, exit, replay, publish,
   changeOption, layerLabel, refine, pop, toggleFacets, output, handleShortcut } = useWorkspace(search, input, projects, notice)
+watch([expanded, previewShown], async ([facets, preview], [oldFacets, oldPreview]) => {
+  if (!hits.value.length || stale.value) return
+  await nextTick()
+  for (const selector of [facets && !oldFacets && '.facets', preview && !oldPreview && '.preview']) {
+    const panel = selector && document.querySelector(selector)
+    if (panel) animate(panel, [{ opacity: 0 }, { opacity: 1 }])
+  }
+})
 function clearForGuide() {
   query.value = ''
   within.value = []
@@ -280,6 +313,24 @@ async function deep(allow: boolean) {
   } catch (e) { notice.value = typeof e === 'string' ? e : f.controlFailed }
   finally { deepBusy.value = false }
 }
+// 顺序即优先级。摘要始终在工具行，展开后可以访问每条消息的完整内容和操作。
+const notices = computed(() => {
+  const items: { key: string, text: string }[] = []
+  const add = (key: string, text: string) => items.push({ key, text })
+  const info = [evidenceText.added, pt.copyOpened].includes(notice.value)
+  if (problem.value && hits.value.length) add('problem', feedback(problem.value))
+  if (notice.value && !info) add('notice', feedback(notice.value))
+  if (active.value?.missing?.length && status.value?.roots.length) add('missing', f.missingCount(active.value.missing.length))
+  if (checkSuggested.value) add('health', healthText.suggest)
+  if (waiting.value.length && !indexing.value.running) add('deep', f.deepQuestion)
+  if (needsModel.value) add('model', modelText.pending)
+  if (upgrading.value) add('upgrade', f.upgrading)
+  if (status.value && indexing.value.running && (status.value.indexed || status.value.failed.length)) add('adding', f.adding)
+  if (limited.value) add('limited', feedback('同义词展开超过 64 个词，本次只搜索原词'))
+  if (status.value?.offline) add('offline', f.offline(status.value.offline))
+  if (notice.value && info) add('notice', notice.value)
+  return items
+})
 const shortcut = ref('⌘ F')
 const date = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium' }))
 
@@ -361,7 +412,7 @@ async function monitor() {
 
 async function open(index: number) {
   const hit = hits.value[index]
-  if (!hit || !status.value) return
+  if (stale.value || !hit || !status.value) return
   remember()
   selected.value = index
   notice.value = ''
@@ -395,7 +446,7 @@ watch(issued, id => {
   announcement.value = ''
   if (id != null) announce(t.searching)
 }, { flush: 'sync' })
-watch(() => hits.value.length > 0, any => { if (any && issued.value != null) announce(keys.first) }, { flush: 'sync' })
+watch(() => !stale.value && hits.value.length > 0, any => { if (any && issued.value != null) announce(keys.first) }, { flush: 'sync' })
 watch(() => pending.value || approximating.value, running => {
   if (!running && issued.value != null) announce(t.found(hits.value.length))
 })
@@ -418,6 +469,7 @@ function focusResult() {
 const cycle = useRegions(focusResult)
 
 function jump(delta: number) {
+  if (stale.value) return
   remember()
   previewShown.value = true
   void nextTick(() => preview.value?.jump(delta))
@@ -450,6 +502,7 @@ function keyboard(event: KeyboardEvent) {
     input.value?.focus()
     return
   }
+  if (stale.value && event.key !== 'Escape') return
   if (event.key === 'F3' && hits.value.length) {
     event.preventDefault()
     jump(event.shiftKey ? -1 : 1)
@@ -468,7 +521,7 @@ function keyboard(event: KeyboardEvent) {
     else void open(selected.value)
   }
   if (!hit || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return
-  const page = Math.max(1, Math.floor((viewport.value?.clientHeight ?? 0) / rowHeight))
+  const page = Math.max(1, Math.floor((viewport.value?.clientHeight ?? 0) / rowHeight.value))
   const index = selected.value
   const next: Record<string, number> = {
     ArrowDown: index + 1, ArrowUp: index - 1, PageDown: index + page, PageUp: index - page,
@@ -515,7 +568,7 @@ onUnmounted(() => {
     <div v-if="dragging" class="drop-target">{{ u.drop }}</div>
     <aside v-if="temporary" class="temp-bar">
       <b>{{ u.tempTitle }}</b><span>{{ temporary.status.roots[0].label }}</span>
-      <span>{{ parsing?.processed ?? 0 }} / {{ temporary.files }}</span>
+      <span>{{ (parsing?.processed ?? 0).toLocaleString('en-US') }} / {{ temporary.files.toLocaleString('en-US') }}</span>
       <span v-if="parsing?.failed">{{ f.failedCount(parsing.failed) }}</span>
       <span v-if="parsing?.unrecognized">{{ u.skipped.replace('{n}', String(parsing.unrecognized)) }}</span>
       <span v-if="unreadable">{{ f.unreadable(unreadable) }}</span>
@@ -527,21 +580,21 @@ onUnmounted(() => {
     <header>
       <img :src="themeIcon(appearance.themeColor)" width="34" height="34" :alt="displayName" />
       <div class="searchbox">
-        <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+        <Icon name="search" />
         <input data-guide="search" ref="input" v-model="query" :placeholder="prompt" :aria-label="prompt"
-          spellcheck="false" autocomplete="off" @compositionstart="composing = true" @compositionend="composing = false"
+          spellcheck="false" autocomplete="off" @compositionstart="composing = true; library?.close()" @compositionend="composing = false"
           @click="library?.show()" @blur="library?.close()" @change="composing = false" />
         <button v-if="query" class="clear" :aria-label="t.clear" @click="query = ''; input?.focus()">×</button>
         <kbd v-else>{{ shortcut }}</kbd>
         <SearchLibrary v-if="active && status" ref="library" :text="query" :spec="currentSpec" :generation="status.generation"
-          @error="notice = $event" @run="replay" @remember="remember" />
+          @changed="homeVersion++" @error="notice = $event" @run="replay" @remember="remember" />
         <button v-if="active && query.trim()" class="interpret" :title="naturalText.hint"
           :disabled="interpreting" @click="interpret()">
-          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3ZM15 2v5m-2.5-2.5h5"/></svg>
+          <Icon name="spark" />
           {{ interpreting ? naturalText.pending : naturalText.run }}
         </button>
         <button v-if="active && query.trim()" class="ask" :title="answerText.hint"
-          :disabled="interpreting || composing" @click="answers?.show(previous?.question ?? query, filters)">{{ answerText.run }}</button>
+          :disabled="stale || interpreting || composing" @click="answers?.show(previous?.question ?? query, filters)">{{ answerText.run }}</button>
       </div>
       <nav :aria-label="t.options">
         <label :title="regexHelp.hint"><input v-model="options.regex" type="checkbox" />{{ t.regex }}</label>
@@ -556,7 +609,7 @@ onUnmounted(() => {
         </label>
         <button v-if="(active || temporary) && status?.roots.length" class="filter-toggle" :class="{ active: labels.length }" aria-haspopup="dialog"
           :aria-label="filterText.open" @click="filterDialog?.show()">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg>
+          <Icon name="filter" />
           {{ filterText.open }}<span v-if="labels.length">{{ labels.length }}</span>
         </button>
         <ProjectMenu v-if="active && status" :active="active" :projects="status.projects"
@@ -579,7 +632,7 @@ onUnmounted(() => {
       <div v-if="labels.length" class="applied" role="group" :aria-label="filterText.active">
         <button v-for="label in labels" :key="label.group" :aria-label="filterText.remove + ' ' + label.text"
           :title="label.text" @click="applyFilters(clearGroup(filters, label.group))">
-          <span>{{ label.text }}</span><svg viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></svg>
+          <span>{{ label.text }}</span><Icon name="close" />
         </button>
         <button class="reset" @click="applyFilters(emptyFilters())">{{ filterText.clear }}</button>
       </div>
@@ -588,40 +641,50 @@ onUnmounted(() => {
       @rebuilding="rebuilding = status.projectId" @closed="restoreProjectFocus" />
     <FilterDialog v-if="status && (active || temporary)" ref="filterDialog" :generation="status.generation" :within="within" :roots="status.roots" :value="filters" @apply="applyFilters" />
 
-    <aside v-if="checkSuggested" role="status">{{ healthText.suggest }}
-      <button @click="settings?.health(); checkSuggested = false">{{ healthText.title }}</button>
-      <button @click="checkSuggested = false">{{ f.dismiss }}</button>
-    </aside>
-    <aside v-if="upgrading" role="status">
-      {{ f.upgrading }}
-      <progress :max="upgrading[1]" :value="upgrading[0]" :aria-label="f.upgrading" />
-      {{ upgrading[0] }} / {{ upgrading[1] }}
-    </aside>
-    <aside v-if="notice" role="alert">{{ feedback(notice) }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
-    <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
-    <aside v-if="waiting.length && !indexing.running" class="deep-prompt" role="status">
-      <div><strong>{{ f.deepQuestion }}</strong><span>{{ waitingText }} · {{ f.deepHint }}</span></div>
-      <button :disabled="deepBusy" @click="deep(false)">{{ f.dontAskAgain }}</button>
-      <button class="primary" :disabled="deepBusy || paused" @click="deep(true)">{{ f.deep }}</button>
-    </aside>
-    <aside v-if="limited" role="status">{{ feedback('同义词展开超过 64 个词，本次只搜索原词') }}</aside>
-    <aside v-if="needsModel" role="status">{{ modelText.pending }}<button @click="settings?.models()">{{ modelText.manage }}</button></aside>
-    <aside v-if="active?.missing?.length && status?.roots.length" role="status">
-      {{ f.missingCount(active.missing.length) }}<button @click="projects?.show('list')">{{ f.repair }}</button>
-    </aside>
-    <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
-    <section v-if="hits.length" class="results" :aria-label="t.results">
-      <div class="summary">
-        {{ t.found(knownTotal ?? (ranked ? matched : hits.length)) }} <span v-if="pending">{{ progress }}</span>
-        <span v-else-if="elapsed != null">{{ t.elapsed(elapsed) }}</span>
-        <span v-if="problem" role="alert">{{ feedback(problem) }}</span>
-        <button class="tool narrow" :disabled="pending || approximating || within.length >= 4" @click="refine">{{ u.within }}</button>
-        <template v-if="!temporary && issued">
-          <button class="tool pick" :disabled="pending || approximating" :aria-pressed="picking" @click="picking = !picking; picked = []">{{ picking ? f.cancel + ' · ' + picked.length + '/2' : answerText.pickCompare }}</button>
-          <button v-if="picking && picked.length === 2" class="tool compare" @click="answers?.showFiles([...picked])">{{ answerText.compare }}</button>
+    <div v-if="hits.length || notices.length" class="summary">
+      <div v-if="hits.length" class="summary-meta">
+        <span v-if="stale">{{ t.searching }}</span>
+        <span v-else>{{ t.found(knownTotal ?? (ranked ? matched : hits.length)) }}</span>
+        <template v-if="!notices.length && !stale">
+          <span v-if="pending" :title="progress">{{ progress }}</span>
+          <span v-else-if="elapsed != null">{{ t.elapsed(elapsed) }}</span>
         </template>
-        <button class="tool export" :disabled="(pending && !ranked) || approximating" @click="output">{{ u.export }}</button>
+      </div>
+      <template v-if="hits.length">
+        <button class="tool narrow" :disabled="stale || pending || approximating || within.length >= 4" @click="refine">{{ u.within }}</button>
+        <template v-if="!temporary && shown">
+          <button class="tool pick" :disabled="stale || pending || approximating" :aria-pressed="picking" @click="picking = !picking; picked = []">{{ picking ? f.cancel + ' · ' + picked.length + '/2' : answerText.pickCompare }}</button>
+          <button v-if="picking && picked.length === 2" class="tool compare" :disabled="stale" @click="answers?.showFiles([...picked])">{{ answerText.compare }}</button>
+        </template>
+        <button class="tool export" :disabled="stale || (pending && !ranked) || approximating" @click="output">{{ u.export }}</button>
         <span v-if="approximating">{{ u.searching }}</span>
+      </template>
+      <NoticeBar v-if="notices.length" :items="notices">
+        <aside v-if="problem && hits.length" role="alert">{{ feedback(problem) }}</aside>
+        <aside v-if="checkSuggested" role="status">{{ healthText.suggest }}
+          <button @click="settings?.health(); checkSuggested = false">{{ healthText.title }}</button>
+          <button @click="checkSuggested = false">{{ f.dismiss }}</button>
+        </aside>
+        <aside v-if="upgrading" role="status">
+          {{ f.upgrading }}
+          <ProgressMeter :max="upgrading[1]" :value="upgrading[0]" :aria-label="f.upgrading" />
+          {{ upgrading[0].toLocaleString('en-US') }} / {{ upgrading[1].toLocaleString('en-US') }}
+        </aside>
+        <aside v-if="notice" role="alert">{{ feedback(notice) }}<button v-if="stopped" @click="monitor">{{ f.retry }}</button><button v-else @click="notice = ''">{{ f.dismiss }}</button></aside>
+        <aside v-if="status && indexing.running && (status.indexed || status.failed.length)" role="status">{{ f.adding }}</aside>
+        <aside v-if="waiting.length && !indexing.running" class="deep-prompt" role="status">
+          <div><strong>{{ f.deepQuestion }}</strong><span>{{ waitingText }} · {{ f.deepHint }}</span></div>
+          <button :disabled="deepBusy" @click="deep(false)">{{ f.dontAskAgain }}</button>
+          <button class="primary" :disabled="deepBusy || paused" @click="deep(true)">{{ f.deep }}</button>
+        </aside>
+        <aside v-if="limited" role="status">{{ feedback('同义词展开超过 64 个词，本次只搜索原词') }}</aside>
+        <aside v-if="needsModel" role="status">{{ modelText.pending }}<button @click="settings?.models()">{{ modelText.manage }}</button></aside>
+        <aside v-if="active?.missing?.length && status?.roots.length" role="status">
+          {{ f.missingCount(active.missing.length) }}<button @click="projects?.show('list')">{{ f.repair }}</button>
+        </aside>
+        <aside v-if="status?.offline" role="status">{{ f.offline(status.offline) }}</aside>
+      </NoticeBar>
+      <template v-if="hits.length">
         <div class="ordering">
           <select :value="order.sort" :aria-label="t.sort" :disabled="pending || approximating || sorting || composing" @change="selectSort">
             <option value="score">{{ t.score }}</option>
@@ -631,18 +694,18 @@ onUnmounted(() => {
           </select>
           <button :disabled="pending || approximating || sorting || composing" :aria-label="order.desc ? t.desc + ' · ' + t.ascend : t.asc + ' · ' + t.descend"
             @click="changeOrder(order.sort, !order.desc)">
-            <svg viewBox="0 0 16 16" aria-hidden="true" :class="{ ascending: !order.desc }">
-              <path d="M3 3h10M3 8h7M3 13h4"/>
-            </svg>
+            <Icon name="sort" :class="{ ascending: !order.desc }" />
             {{ order.desc ? t.desc : t.asc }}
           </button>
           <ColumnMenu :facets="expanded" :preview="previewShown" @toggle-facets="toggleFacets"
             @toggle-preview="previewShown = !previewShown; if (previewShown) remember()" />
         </div>
-      </div>
-      <div class="with-facets">
+      </template>
+    </div>
+    <section v-if="hits.length" class="results" :aria-busy="stale" :class="{ dimmed }" :aria-label="t.results">
+      <div class="with-facets" :inert="stale">
       <FacetPanel v-if="expanded" :progress="ranked && knownTotal == null ? t.counting + ' ' + tally : undefined" :data="facets" :filters="filters" @apply="applyFilters" />
-      <div ref="workspace" class="workspace" :class="{ split: previewShown && issued }"
+      <div ref="workspace" class="workspace" :class="{ split: previewShown && shown }"
         :style="{ '--results': share + 'fr', '--preview': (100 - share) + 'fr', '--divider': dividerWidth + 'px' }">
         <div class="result-list">
         <div ref="viewport" class="scroll" role="listbox" :aria-label="t.results" :aria-multiselectable="picking"
@@ -651,17 +714,17 @@ onUnmounted(() => {
           <button v-for="(hit, i) of windowRows.items" :key="hit.fileId" class="result" role="option"
             :aria-posinset="windowRows.start + i + 1" :aria-setsize="pending || approximating ? (knownTotal ?? -1) : hits.length"
             :aria-selected="picking ? picked.includes(hit.fileId) : selected === windowRows.start + i"
-            :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
+            :data-id="hit.fileId" :data-index="windowRows.start + i" :tabindex="selected === windowRows.start + i ? 0 : -1"
             :class="{ current: selected === windowRows.start + i, approximate: hit.approx }" :aria-current="selected === windowRows.start + i"
             @contextmenu.prevent="context($event, hit.fileId)"
-            :disabled="picking && picked.length === 2 && !picked.includes(hit.fileId)"
+            :disabled="stale || (picking && picked.length === 2 && !picked.includes(hit.fileId))"
             :data-picking="picking || undefined"
             @click="selected = windowRows.start + i; if (picking) togglePick(hit.fileId); else if (previewShown) remember()" @dblclick="!picking && open(windowRows.start + i)"
             @focus="selected = windowRows.start + i">
             <span class="sr-only">{{ [hit.name, hit.count ? t.matches(hit.count) : t.nameHit, keys.located + ' ' + (hit.container?.name ?? hit.dir), keys.modified + ' ' + date.format(hit.mtime), hit.approx ? (hit.pinyin ? u.pinyin : u.typo) : '', hit.recognizing ? f.recognizingText : '', hit.offline ? t.offline : ''].filter(Boolean).join(', ') }}</span>
             <span v-if="hit.approx && windowRows.start + i === exactCount" class="partition">{{ u.divider.replace('{n}', String(hits.length - exactCount)) }}</span>
             <span v-if="picking" class="pick-mark" aria-hidden="true">{{ picked.includes(hit.fileId) ? '✓' : '' }}</span>
-            <svg v-else class="file-icon" :class="formatFamily(hit.ext)" aria-hidden="true" viewBox="0 0 32 38"><path d="M5 1h14l10 10v23a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Z"/><path d="M19 1v11h10"/><text x="15.5" y="28" text-anchor="middle">{{ formatBadge(hit.ext) }}</text></svg>
+            <Icon name="file" v-else class="file-icon" :class="formatFamily(hit.ext)" :label="formatBadge(hit.ext)" />
             <div class="details" aria-hidden="true">
               <div class="filename">
                 <strong :title="hit.name"><SnippetText v-if="!hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /><template v-else>{{ hit.name }}</template></strong>
@@ -669,16 +732,16 @@ onUnmounted(() => {
                 <span v-if="hit.approx" class="kind">{{ hit.pinyin ? u.pinyin : u.typo }}</span>
                 <span v-else-if="hit.nameHit">{{ t.nameHit }}</span>
               </div>
-              <span class="snippet" v-if="hit.count && snippets.has(hit.fileId)"><SnippetText :item="snippets.get(hit.fileId)!" /></span>
+              <span class="snippet"><SnippetText v-if="hit.count && snippets.has(hit.fileId)" :item="snippets.get(hit.fileId)!" /></span>
               <div class="location">
-                <svg v-if="hit.container" class="archive-icon" aria-hidden="true" viewBox="0 0 20 20"><path d="M2 3h16v4H2zM3.5 7v10h13V7M8 10h4"/></svg>
+                <Icon name="archive" v-if="hit.container" class="archive-icon" />
                 <span :title="hit.dir">{{ hit.container ? [hit.container.name, ...hit.memberDir.split('/')].filter(Boolean).join(' › ') : hit.dir }}</span>
                 <span class="compact-meta">{{ sizeLabel(hit.size) }} · {{ date.format(hit.mtime) }}</span>
               </div>
             </div>
             <div class="details meta" aria-hidden="true"><span>{{ sizeLabel(hit.size) }}</span><span>{{ date.format(hit.mtime) }}</span></div>
             <div class="details rank" aria-hidden="true" :title="t.scoreHint">
-              <strong v-if="(!pending || (windowRows.start + i < ranked && order.sort === 'score' && order.desc)) && !(hit.approx && approximating)">{{ percent(hit.score, hit.approx ? approxBest : bestScore) }}%</strong>
+              <strong v-if="(stale || !pending || (windowRows.start + i < ranked && order.sort === 'score' && order.desc)) && !(hit.approx && approximating)">{{ percent(hit.score, hit.approx ? approxBest : bestScore) }}%</strong>
               <strong v-else>{{ t.verifying }}</strong>
               <span>{{ hit.offline ? t.offline : hit.count ? t.matches(hit.count) : hit.ext.toUpperCase() }}</span>
             </div>
@@ -691,13 +754,13 @@ onUnmounted(() => {
           @click="context(undefined, hits[selected].fileId)">•••</button>
         </div>
         <button class="why" v-if="!temporary && currentSpec && !windowRows.after" @click="tools?.show('diagnose')">{{ u.why }}</button>
-        <template v-if="previewShown && issued && hits[selected]">
+        <template v-if="previewShown && shown && hits[selected]">
           <div role="separator" tabindex="0" aria-orientation="vertical" class="splitter"
             :aria-label="pt.resize" :aria-valuenow="Math.round(share)" aria-valuemin="25" aria-valuemax="75"
             @pointerdown.prevent="drag" @pointermove="drag" @dblclick="share = defaultShare"
             @keydown.left.prevent="resize(share - 3)" @keydown.right.prevent="resize(share + 3)" />
-          <TextPreview :class="{ approximate: hits[selected].approx }" ref="preview" :key="issued + '-' + hits[selected].fileId"
-            :query-id="issued" :generation="status!.generation" :hit="hits[selected]"
+          <TextPreview :class="{ approximate: hits[selected].approx }" ref="preview" :stale="stale"
+            :query-id="shown" :generation="status!.generation" :hit="hits[selected]"
             :can-summarize="!temporary && !pending" @summarize="answers?.showFiles([hits[selected].fileId])"
             @moved="guide.send('moved')" @open="open(selected)" @notice="notice = $event" />
         </template>
@@ -706,14 +769,14 @@ onUnmounted(() => {
     </section>
     <section v-else class="empty" :role="problem ? 'alert' : undefined">
       <template v-if="status && indexing.running && !status.indexed && !status.failed.length">
-        <progress v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="f.indexing" />
+        <ProgressMeter v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="f.indexing" />
         <progress v-else :aria-label="f.indexing" />
         <h2 tabindex="0" @mouseenter="showFiles" @mouseleave="hideFiles" @focus="showFiles" @blur="hideFiles">{{ indexing.label }}</h2>
-        <p v-if="indexing.total">{{ indexing.done }} / {{ indexing.total }}</p>
+        <p v-if="indexing.total">{{ indexing.done.toLocaleString('en-US') }} / {{ indexing.total.toLocaleString('en-US') }}</p>
         <p>{{ f.queryHint }}</p>
       </template>
       <template v-else-if="!status || (!active && !temporary)">
-        <FolderArt width="215" height="127" />
+        <FolderArt home :loading="!status" width="215" height="127" />
         <h2>{{ f.start }}</h2>
         <p>{{ f.formats }}</p>
         <button class="primary" :disabled="!status" @click="projects?.show('new')">{{ f.create }}</button>
@@ -746,11 +809,8 @@ onUnmounted(() => {
         <button v-if="!temporary && currentSpec" class="secondary" @click="tools?.show('diagnose')">{{ u.diagnose }}</button>
       </template>
       <template v-else>
-        <FolderArt width="168" height="99" />
-        <h2>{{ t.ready(status.indexed) }}</h2>
-        <p v-if="options.regex">{{ t.regexGuide }}</p>
-        <p v-else-if="options.nameOnly">{{ t.nameGuide }}</p>
-        <p v-else>{{ t.textGuide }} <span>{{ u.near }}</span></p>
+        <HomePanel :indexed="status.indexed" :generation="status.generation" :temporary="!!temporary"
+          :regex="options.regex" :name-only="options.nameOnly" :refresh="homeVersion" @run="replay" @example="tryWord" />
       </template>
     </section>
     <footer>
@@ -764,26 +824,27 @@ onUnmounted(() => {
         :title="f.deep">{{ f.partial(status.partial) }}</button>
       <span v-else-if="status?.partial">{{ f.partial(status.partial) }}</span>
       <div v-if="indexing.running || paused" class="index-progress">
-        <progress v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="indexing.label" />
-        <span tabindex="0" @mouseenter="showFiles" @mouseleave="hideFiles" @focus="showFiles" @blur="hideFiles">{{ indexing.label }}<template v-if="indexing.total"> {{ indexing.done }}/{{ indexing.total }}</template></span>
+        <ProgressMeter v-if="indexing.total" :value="indexing.done" :max="indexing.total" :aria-label="indexing.label" />
+        <span tabindex="0" @mouseenter="showFiles" @mouseleave="hideFiles" @focus="showFiles" @blur="hideFiles">{{ indexing.label }}<template v-if="indexing.total"> {{ indexing.done.toLocaleString('en-US') }}/{{ indexing.total.toLocaleString('en-US') }}</template></span>
         <button :title="paused ? f.resume : f.pause" :aria-label="paused ? f.resume : f.pause" @click="toggleIndex">
-          <svg viewBox="0 0 20 20"><path v-if="paused" d="M6 4l9 6-9 6Z"/><path v-else d="M7 4v12M13 4v12"/></svg>
+          <Icon :name="paused ? 'play' : 'pause'" />
         </button>
       </div>
       <div v-if="recognition" class="index-progress recognition">
+        <ProgressMeter :value="recognition[0]" :max="recognition[1]" aria-hidden="true" />
         <span :title="recognitionLabel" role="progressbar" :aria-label="f.recognizing" :aria-valuenow="recognition[0]"
           :aria-valuemax="recognition[1]" :aria-valuetext="recognitionLabel">{{ recognitionLabel }}</span>
         <button :title="recognition[3] ? f.resumeRecognition : f.pauseRecognition"
           :aria-label="recognition[3] ? f.resumeRecognition : f.pauseRecognition" @click="toggleRecognition">
-          <svg viewBox="0 0 20 20"><path v-if="recognition[3]" d="M6 4l9 6-9 6Z"/><path v-else d="M7 4v12M13 4v12"/></svg>
+          <Icon :name="recognition[3] ? 'play' : 'pause'" />
         </button>
       </div>
       <button v-if="building" class="vector-state" @click="privacy?.show('embedding')">{{ modelText.building(building.done, building.total) }}</button>
       </template>
       <PrivacyDialog ref="privacy" :status="status" :progress="vectorProgress" @editing="answers?.forget()" @warning="notice = $event" />
-      <button v-if="!temporary && status?.projectId != null" class="show-evidence" @click="evidenceDialog?.show()">{{ evidenceText.title }}</button>
+      <button v-if="!temporary && status?.projectId != null" class="show-evidence" @click="evidenceDialog?.show()">{{ evidenceText.title }} <b v-if="evidenceCount != null" :key="evidenceCount" :class="{ increased }">{{ evidenceCount.toLocaleString('en-US') }}</b></button>
       <button v-if="!temporary" class="show-settings" :class="{ updated: updates.available.value }" :aria-label="settingsLabel" :title="settingsLabel" @click="settings?.show()">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M10 3h4l.7 2.1 2 .9 2-.9 2 3.5-1.6 1.6v3.6l1.6 1.6-2 3.5-2-.9-2 .9L14 21h-4l-.7-2.1-2-.9-2 .9-2-3.5 1.6-1.6v-3.6L3.3 8.6l2-3.5 2 .9 2-.9Z"/></svg>
+        <Icon name="settings" />
       </button>
     </footer>
   </main>
@@ -792,7 +853,7 @@ onUnmounted(() => {
       @formats="settings?.formats()" @apply="restore" @remember="remember" @project="(page, id) => projects?.show(page, '', id)" />
 
   <CatalogDialog v-if="status" ref="catalog" :status="status" :paused="paused || indexing.running" />
-  <AnswerDialog v-if="status" ref="answers" :status="status" :query-id="issued" :pending="pending" :matched="hits.length > 0"
+  <AnswerDialog v-if="status" ref="answers" :status="status" :query-id="issued" :pending="pending || stale" :matched="!stale && hits.length > 0"
     @settings="privacy?.show('chat')" />
   <button v-if="menuFile" ref="fileMenu" class="file-menu" @blur="menuFile = 0" @keydown.esc.stop.prevent="closeMenu"
     @click="showSummary">{{ answerText.summarize }}</button>
@@ -803,5 +864,5 @@ onUnmounted(() => {
     :indexing="indexing.running" :done="indexing.done" :total="indexing.total"
     @search="tryWord" @jump="jump(1)" @open="open(selected)" />
   <ShortcutsDialog ref="shortcuts" />
-  <SettingsDialog ref="settings" @shortcuts="shortcuts?.show()" @guide="guide.send('restart')" @saved="answers?.forget()" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
+  <SettingsDialog ref="settings" @guide="guide.send('restart')" @saved="answers?.forget(); homeVersion++" @dictionary="searchPreferences.synonyms && search.schedule()" :projects="status?.projects ?? []" :active-id="status?.projectId ?? null" @privacy="privacy?.show($event)" @imported="answers?.forget(); privacy?.refresh()" @warning="notice = $event" />
 </template>

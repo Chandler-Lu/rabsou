@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { verifyDesktop, verifyTour } from './regression.mjs'
-import { verifyAccessibility } from './accessibility.mjs'
+import { verifyAccessibility, verifyDismiss } from './accessibility.mjs'
 
 const require = createRequire(new URL('../../app/package.json', import.meta.url))
 const { chromium } = require('playwright-core')
@@ -36,6 +36,7 @@ try {
   }
   await verifyAccessibility(page)
   await verifyTour(page)
+  await verifyDismiss(page)
   if (errors.length) throw new Error(errors.join(', '))
 } finally {
   await browser?.close()

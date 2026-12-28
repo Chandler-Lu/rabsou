@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { backend, type Evidence } from './backend'
 import { keyboardText as keys, evidenceText as t, answerText, folderText } from './messages'
@@ -8,8 +9,8 @@ import { sourceLabel } from './preview'
 import { evidenceOutput, grouped, timestamp } from './evidence'
 
 const props = defineProps<{ generation: number, projectName: string }>()
-const dialog = ref<HTMLDialogElement>()
-const confirmation = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
+const confirmation = ref<InstanceType<typeof Sheet>>()
 const rows = ref<Evidence[]>([])
 const groups = computed(() => grouped(rows.value))
 const paths = ref(false)
@@ -32,6 +33,12 @@ function reset() {
   paths.value = false
   dragging = undefined
 }
+function cancel(event: Event, fromButton: boolean) {
+  event.preventDefault()
+  if (selected.value && !fromButton) selected.value = undefined
+  else close()
+}
+
 function close() {
   confirmation.value?.close()
   dialog.value?.close()
@@ -138,11 +145,11 @@ defineExpose({ show })
 </script>
 
 <template>
-  <dialog ref="dialog" class="sheet evidence" aria-labelledby="evidence-title" @cancel.prevent="selected ? selected = undefined : close()">
-    <div class="heading">
-      <h2 id="evidence-title">{{ t.title }} · {{ rows.length }}</h2>
-      <button @click="selected ? selected = undefined : close()">{{ selected ? t.back : t.close }}</button>
-    </div>
+  <Sheet size="content" ref="dialog" class="evidence" label="evidence-title" @cancel="cancel">
+    <template #title>{{ t.title }} · {{ rows.length }}</template>
+    <template #tools>
+      <button v-if="selected" @click="selected = undefined">{{ t.back }}</button>
+    </template>
     <div class="scroll" :aria-busy="busy">
       <template v-if="selected">
         <strong>{{ selected.name }} · {{ sourceLabel(selected.location) }}</strong>
@@ -170,7 +177,7 @@ defineExpose({ show })
               <button @click="editing = 0">{{ t.back }}</button>
             </div>
             <p v-else-if="row.note" class="context">{{ row.note }}</p>
-            <div class="line">
+            <div class="line row-tools">
               <button :disabled="busy || index === 0" :aria-label="t.up" @click="move(row, group[index - 1])">↑</button>
               <button :disabled="busy || index === group.length - 1" :aria-label="t.down" @click="move(row, group[index + 1])">↓</button>
               <button class="edit" :disabled="busy" @click="editing = row.id; note = row.note ?? ''; removing = 0">{{ t.note }}</button>
@@ -188,27 +195,31 @@ defineExpose({ show })
       <button class="markdown" :disabled="busy || !!editing" @click="download(false)">Markdown</button>
       <button class="primary docx" :disabled="busy || !!editing" @click="download(true)">DOCX</button>
     </div>
-  </dialog>
-  <dialog ref="confirmation" class="sheet evidence-clear" aria-labelledby="clear-title" aria-describedby="clear-description">
-    <div class="heading"><h2 id="clear-title">{{ t.clearTitle }}</h2></div>
+  </Sheet>
+  <Sheet size="confirm" ref="confirmation" class="evidence-clear" label="clear-title" aria-describedby="clear-description">
+    <template #title>{{ t.clearTitle }}</template>
     <div id="clear-description" class="scroll stack">
       <strong>{{ t.clearScope(projectName, rows.length) }}</strong>
       <p>{{ t.clearHint }}</p>
     </div>
     <div class="actions">
       <button autofocus @click="confirmation?.close()">{{ folderText.cancel }}</button>
-      <button class="primary" :disabled="busy" @click="clearAll">{{ t.clear }}</button>
+      <button class="primary danger" :disabled="busy" @click="clearAll">{{ t.clear }}</button>
     </div>
-  </dialog>
+  </Sheet>
 </template>
 
 <style scoped>
 .evidence { width: min(670px, calc(100vw - 32px)); overflow-wrap: anywhere; }
 section + section { margin-top: 20px; }
-article { background: var(--mist); padding: 12px; border-radius: 9px; }
+article { background: var(--mist); padding: 12px; border-radius: var(--radius-md); }
 .quote, .context { white-space: pre-wrap; line-height: 1.7; text-align: start; }
 .quote { border-inline-start: 3px solid var(--green); border-radius: 0; padding: 3px 10px; overflow-wrap: anywhere; }
 .handle { cursor: grab; }
+.evidence .row-tools { justify-content: flex-start; flex-wrap: wrap; gap: var(--space-2); }
+.row-tools button { padding-inline: var(--space-2); }
+.row-tools .edit { margin-left: auto; }
+.row-tools .remove { color: var(--warning); }
 textarea { flex: 1; min-width: 0; }
 .evidence .actions .clear-all { color: var(--warning); padding-inline: 8px; margin-inline: -8px auto; }
 .evidence .actions .clear-all:enabled:hover { background: var(--warning-bg); color: var(--warning); }

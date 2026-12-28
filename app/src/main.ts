@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createPinia } from 'pinia'
 import { createApp, watch, watchEffect } from 'vue'
+import { fadeTheme, installMotion, windowShown } from './motion'
 import App from './App.vue'
 import { updates } from './updates'
 import { appearance, applyAppearance, readAppearance, savedAppearance } from './appearance'
@@ -19,6 +20,9 @@ function readSystemLanguage() {
 }
 
 async function start() {
+  // 读取设置期间也可能从托盘唤醒。先接收通知，静默启动时保留已收到的显示状态。
+  window.addEventListener('rabsou-show', () => { windowShown.value = true }, { once: true })
+  let silentStart = false
   readSystemLanguage()
   window.addEventListener('languagechange', readSystemLanguage)
   let warning = ''
@@ -27,6 +31,7 @@ async function start() {
   if (window.__TAURI__) {
     try {
       const settings = await backend.settings()
+      silentStart = settings.silentStart
       initialGuide = settings.guide
       updates.configure(settings)
       Object.assign(searchPreferences, settings.search)
@@ -39,8 +44,13 @@ async function start() {
   watch(() => appearance.value.colorMode, mode => {
     if (window.__TAURI__) void backend.previewColorMode(mode).catch(() => {})
   })
+  if (!silentStart) windowShown.value = true
+  installMotion()
+  applyAppearance(document.documentElement, appearance.value)
+  watch([() => appearance.value.colorMode, () => appearance.value.themeColor], () => {
+    fadeTheme(() => applyAppearance(document.documentElement, appearance.value))
+  })
   watchEffect(() => {
-    applyAppearance(document.documentElement, appearance.value)
     document.documentElement.lang = locale.value
     document.title = displayName.value
   })

@@ -19,7 +19,7 @@ export function useRegions(focusResult: () => void) {
       const i = (Math.max(current, reverse ? 0 : -1) + (reverse ? -n : n) + regions.length) % regions.length
       const selector = regions[i]
       const region = document.querySelector<HTMLElement>(selector)
-      if (!region?.getClientRects().length) continue
+      if (!region?.getClientRects().length || region.closest('[inert]')) continue
       const prior = last.get(selector)
       if (prior && region.contains(prior) && prior.tabIndex >= 0 && prior.getClientRects().length && !prior.matches(':disabled')) {
         prior.focus()

@@ -42,6 +42,7 @@ function section<K extends keyof Messages>(key: K): Messages[K] {
   return group
 }
 
+export const interfaceText = section('interfaceText')
 export const evidenceText = section('evidenceText')
 export const answerText = section('answerText')
 export const naturalText = section('naturalText')

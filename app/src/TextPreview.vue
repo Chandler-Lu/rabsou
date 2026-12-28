@@ -1,7 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import { moveToHit } from './motion'
+import Icon from './Icon.vue'
 import { feedback } from './locales/feedback'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { backend, type Hit, type Preview, type PreviewRequest } from './backend'
 import { selectedRange } from './evidence'
 import { keyboardText as keys, answerText, evidenceText, previewText as t } from './messages'
@@ -9,9 +11,27 @@ import { fullPath, locationLabel } from './preview'
 import PreviewPage from './PreviewPage.vue'
 import PdfView from './PdfView.vue'
 
-const props = defineProps<{ canSummarize?: boolean, hit: Hit, queryId: number, generation: number }>()
+const props = defineProps<{ stale: boolean, canSummarize?: boolean, hit: Hit, queryId: number, generation: number }>()
 const emit = defineEmits<{ moved: [], summarize: [], open: [], notice: [text: string] }>()
 const reader = ref<HTMLElement>()
+const displayed = shallowRef(props.hit)
+const displayedQuery = ref(props.queryId)
+const switching = ref(true)
+const slow = ref(false)
+let slowTimer: ReturnType<typeof setTimeout>
+const blocked = computed(() => props.stale || switching.value)
+function acceptFile() {
+  if (!switching.value) return
+  clearTimeout(slowTimer)
+  slow.value = switching.value = false
+  displayed.value = props.hit
+  displayedQuery.value = props.queryId
+  pages.value = []
+  original.value = copied.value = false
+  picture.value = undefined
+  current.value = 0
+  if (reader.value) reader.value.scrollTop = 0
+}
 const pages = shallowRef<Preview[]>([])
 const current = ref(0)
 const loading = ref(false)
@@ -20,8 +40,8 @@ const copied = ref(false)
 let copyTimer: ReturnType<typeof setTimeout>
 let requestId = 0
 let retry: PreviewRequest = {}
-const path = computed(() => fullPath(props.hit.dir, props.hit.name))
-const previewExt = computed(() => props.hit.previewExt ?? props.hit.ext)
+const path = computed(() => fullPath(displayed.value.dir, displayed.value.name))
+const previewExt = computed(() => displayed.value.previewExt ?? displayed.value.ext)
 const first = computed(() => pages.value[0])
 const last = computed(() => pages.value.at(-1))
 const original = ref(false)
@@ -36,24 +56,33 @@ const location = computed(() => {
     if (mark) return page.locs.find(loc => loc.start <= mark[0] && mark[0] < loc.end)
   }
 })
-const label = computed(() => props.hit.count ? locationLabel(location.value) : t.nameOnly)
+const label = computed(() => displayed.value.count ? locationLabel(location.value) : t.nameOnly)
 
-function center() {
+function center(smooth = false) {
   const box = reader.value
   const target = box?.querySelector<HTMLElement>('mark.focus')
   if (!box || !target) return
   const top = target.getBoundingClientRect().top - box.getBoundingClientRect().top
-  box.scrollTop += top - box.clientHeight * .36
+  const offset = top - box.clientHeight * .36
+  if (smooth) moveToHit(box, target, offset)
+  else box.scrollTop += offset
 }
 
 async function read(request: PreviewRequest = {}) {
+  if (props.stale) return
   const id = ++requestId
+  if (switching.value) {
+    clearTimeout(slowTimer)
+    slow.value = false
+    slowTimer = setTimeout(() => { slow.value = true }, 150)
+  }
   loading.value = true
   error.value = ''
   retry = request
   try {
     const page = await backend.preview(props.queryId, props.hit.fileId, request)
     if (id !== requestId || !reader.value) return
+    acceptFile()
     const box = reader.value
     if (!page?.text) {
       if (!request.direction) pages.value = []
@@ -62,7 +91,7 @@ async function read(request: PreviewRequest = {}) {
     if (!request.direction) {
       pages.value = [page]
       await nextTick()
-      if (id === requestId) center()
+      if (id === requestId) center(request.hitIndex != null)
       return
     }
     // 保留当前窗口及两侧内容。以原窗口在视口中的位置为锚点，向前续读时不跳动。
@@ -74,7 +103,10 @@ async function read(request: PreviewRequest = {}) {
     await nextTick()
     if (id === requestId && element && top != null) box.scrollTop += element.getBoundingClientRect().top - top
   } catch (reason) {
-    if (id === requestId) error.value = typeof reason === 'string' ? reason : t.readFailed
+    if (id === requestId) {
+      acceptFile()
+      error.value = typeof reason === 'string' ? reason : t.readFailed
+    }
   } finally {
     if (id === requestId) loading.value = false
   }
@@ -95,7 +127,7 @@ function scroll() {
 
 async function jump(delta: number) {
   const count = props.hit.count
-  if (!count) return
+  if (blocked.value || !count) return
   if (picture.value != null) {
     picture.value = undefined
     original.value = false
@@ -112,7 +144,7 @@ async function jump(delta: number) {
     requestId++
     loading.value = false
     error.value = ''
-    await nextTick(center)
+    await nextTick(() => center(true))
   } else await read({ hitIndex: current.value })
   if (current.value !== from && !error.value && location.value) emit('moved')
 }
@@ -138,6 +170,7 @@ function extend(event: KeyboardEvent) {
 }
 
 async function saveExcerpt() {
+  if (blocked.value) return
   const selection = document.getSelection()
   const box = reader.value
   if (!box) return
@@ -161,7 +194,9 @@ async function saveExcerpt() {
 
 async function copy() {
   try {
+    const id = requestId
     await navigator.clipboard.writeText(path.value)
+    if (id !== requestId) return
     copied.value = true
     clearTimeout(copyTimer)
     copyTimer = setTimeout(() => { copied.value = false }, 1700)
@@ -179,58 +214,69 @@ async function reveal() {
 }
 
 onMounted(() => void read())
-onBeforeUnmount(() => { requestId++; clearTimeout(copyTimer) })
+watch([() => props.hit.fileId, () => props.queryId, () => props.stale], () => {
+  if (props.stale) {
+    requestId++
+    clearTimeout(slowTimer)
+    slow.value = false
+    return
+  }
+  switching.value = true
+  void read()
+})
+onBeforeUnmount(() => { requestId++; clearTimeout(copyTimer); clearTimeout(slowTimer) })
 defineExpose({ jump })
 </script>
 
 <template>
-  <section data-guide="preview" class="preview" :aria-label="t.title">
-    <div class="sr-only" aria-live="polite" aria-atomic="true">{{ original && previewExt === 'pdf' ? keys.pdf : hit.count ? keys.hit.replace('{i}', String(current + 1)).replace('{n}', String(hit.count)) : '' }}</div>
+  <section data-guide="preview" class="preview" :inert="blocked" :aria-busy="switching" :aria-label="t.title">
+    <div class="sr-only" aria-live="polite" aria-atomic="true">{{ original && previewExt === 'pdf' ? keys.pdf : displayed.count ? keys.hit.replace('{i}', String(current + 1)).replace('{n}', String(displayed.count)) : '' }}</div>
     <div class="preview-head">
-      <strong :title="path || hit.name">{{ hit.name }}</strong>
-      <button v-if="canSummarize && !original" class="add-evidence" :title="evidenceText.add" :aria-label="evidenceText.add" @mousedown.prevent @click="saveExcerpt">
-        <svg viewBox="0 0 24 24"><path d="M5 3h14v18l-7-5-7 5ZM9 9h6m-3-3v6"/></svg>
+      <strong :title="path || displayed.name">{{ displayed.name }}</strong>
+      <button :disabled="blocked" v-if="canSummarize && !original" class="add-evidence" :title="evidenceText.add" :aria-label="evidenceText.add" @mousedown.prevent @click="saveExcerpt">
+        <Icon name="bookmark" />
       </button>
-      <button v-if="canSummarize" class="summarize" :title="answerText.summarize" :aria-label="answerText.summarize" @click="emit('summarize')">
-        <svg viewBox="0 0 24 24"><path d="M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h4" /></svg>
+      <button :disabled="blocked" v-if="canSummarize" class="summarize" :title="answerText.summarize" :aria-label="answerText.summarize" @click="emit('summarize')">
+        <Icon name="document" />
       </button>
-      <button data-guide="open" :title="t.open" :aria-label="t.open" :disabled="hit.offline" @click="emit('open')">
-        <svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4 10 14M11 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-6"/></svg>
+      <button data-guide="open" :title="t.open" :aria-label="t.open" :disabled="blocked || displayed.offline" @click="emit('open')">
+        <Icon name="open" />
       </button>
-      <button :title="t.reveal" :aria-label="t.reveal" :disabled="hit.offline" @click="reveal">
-        <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+      <button :title="t.reveal" :aria-label="t.reveal" :disabled="blocked || displayed.offline" @click="reveal">
+        <Icon name="folder" />
       </button>
-      <button :title="copied ? t.copied : t.copy" :aria-label="t.copy" :disabled="!path" @click="copy">
-        <svg viewBox="0 0 24 24"><path v-if="copied" d="m4 12 5 5L20 6"/><path v-else d="M8 8h12v13H8ZM4 16H3V3h12v1"/></svg>
+      <button :title="copied ? t.copied : t.copy" :aria-label="t.copy" :disabled="blocked || !path" @click="copy">
+        <Icon :name="copied ? 'check' : 'copy'" />
       </button>
     </div>
-    <div v-if="hit.container" class="member-notice">{{ t.memberNotice }}</div>
+    <div v-if="displayed.container" class="member-notice">{{ t.memberNotice }}</div>
     <div class="preview-tools">
       <div v-if="picture != null || location?.kind === 'embedded' || ['pdf','png','jpg','jpeg','bmp','webp','tif','tiff','heic','heif','hif'].includes(previewExt)" class="view-mode">
         <button :aria-pressed="!original" @click="original = false; picture = undefined; nextTick(center)">{{ t.text }}</button>
-        <button :aria-pressed="original" :disabled="hit.offline || (loading && !first)" @click="location?.kind === 'embedded' ? showPicture(location.page ?? 0) : original = true">{{ previewExt === 'pdf' ? t.pdf : t.picture }}</button>
+        <button :aria-pressed="original" :disabled="blocked || displayed.offline || (loading && !first)" @click="location?.kind === 'embedded' ? showPicture(location.page ?? 0) : original = true">{{ previewExt === 'pdf' ? t.pdf : t.picture }}</button>
       </div>
       <span :title="label">{{ original ? '' : label }}</span>
-      <small v-if="hit.offline">{{ t.offline }}</small>
+      <small v-if="displayed.offline">{{ t.offline }}</small>
       <small v-if="first?.partial">{{ t.partial }}</small>
-      <div v-if="hit.count" class="jump">
+      <div v-if="displayed.count" class="jump">
         <button :title="t.previous + ' (Shift+F3)'" :aria-label="t.previous" @click="jump(-1)">
-          <svg viewBox="0 0 20 20"><path d="m5 12 5-5 5 5"/></svg>
+          <Icon name="up" />
         </button>
-        <span aria-hidden="true">{{ current + 1 }} / {{ hit.count }}</span>
+        <span aria-hidden="true">{{ current + 1 }} / {{ displayed.count }}</span>
         <button data-guide="next" :title="t.next + ' (F3)'" :aria-label="t.next" @click="jump(1)">
-          <svg viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></svg>
+          <Icon name="down" />
         </button>
       </div>
     </div>
     <div v-if="first?.lowConfidence?.length" class="preview-error" role="status" :title="t.uncertainPages(first.lowConfidence)">{{ t.uncertain }}</div>
     <div v-if="error" class="preview-error" role="alert">{{ feedback(error) }} <button @click="read(retry)">{{ t.retry }}</button></div>
-    <PdfView v-if="original" :file-id="hit.fileId" :query-id="queryId" :current="current"
+    <p v-if="slow" role="status" class="preview-wait">{{ t.loading }}</p>
+    <PdfView v-if="original" :file-id="displayed.fileId" :query-id="displayedQuery" :current="current"
       :target="picture ?? location?.page" :embedded="picture != null" :loading="loading" />
     <div v-show="!original" ref="reader" class="reader" tabindex="0" role="region" :aria-label="t.title + ' · ' + keys.select" @keydown="extend" :aria-busy="loading" @scroll.passive="scroll">
-      <p v-if="!pages.length && !error">{{ loading ? t.loading : t.noText }}</p>
+      <p v-if="!pages.length && !error && !loading">{{ t.noText }}</p>
       <button v-if="first?.offset" class="more" :disabled="loading" @click="more('before')">{{ t.before }}</button>
-      <PreviewPage v-for="page in pages" :key="page.offset" :page="page" :current="current" :ext="previewExt" :offline="hit.offline" @picture="showPicture" />
+      <PreviewPage v-for="page in pages" :key="page.offset" :page="page" :current="current" :ext="previewExt" :offline="displayed.offline" @picture="showPicture" />
       <button v-if="last?.more" class="more" :disabled="loading" @click="more('after')">{{ t.after }}</button>
     </div>
   </section>

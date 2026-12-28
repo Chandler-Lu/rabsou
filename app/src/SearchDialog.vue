@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { nextTick, ref, shallowRef, watch } from 'vue'
 import { backend, type Diagnosis, type SearchSpec } from './backend'
 import { healthText, modelText, diagnosticText as d, formatsText, failureText, filterText, folderText, toolsText as t } from './messages'
@@ -7,7 +8,7 @@ import { feedback } from './locales/feedback'
 
 const props = defineProps<{ generation: number, spec?: SearchSpec, queryId?: number, counting?: boolean, paused?: boolean }>()
 const emit = defineEmits<{ health: [], formats: [], apply: [spec: SearchSpec], project: [mode: 'add' | 'folder' | 'list', root?: number], remember: [] }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const mode = ref<'diagnose' | 'export'>('diagnose')
 const issue = shallowRef<Diagnosis>()
 const error = ref('')
@@ -87,9 +88,9 @@ async function report() {
 defineExpose({ show, check })
 </script>
 <template>
-  <dialog ref="dialog" class="sheet search-tool" :class="{ 'export-dialog': mode === 'export' }"
-    aria-labelledby="tool-title" @cancel.prevent="close">
-    <div class="heading"><h2 id="tool-title">{{ t[mode] }}</h2></div>
+  <Sheet size="form" ref="dialog" class="search-tool" :class="{ 'export-dialog': mode === 'export' }"
+    label="tool-title" @cancel.prevent="close">
+    <template #title>{{ t[mode] }}</template>
     <div class="scroll">
       <template v-if="mode === 'export'">
         <div class="export-formats">
@@ -143,10 +144,10 @@ defineExpose({ show, check })
       <button v-if="issue" :disabled="busy" @click="run(report)">{{ d.report }}</button>
       <button @click="close">{{ busy ? t.cancel : t.close }}</button>
     </div>
-  </dialog>
+  </Sheet>
 </template>
 <style scoped>
-.export-dialog { max-width: 360px; }
+
 .export-formats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 ol { padding-left: 20px; margin: 0; }
 li { padding-block: 3px; }

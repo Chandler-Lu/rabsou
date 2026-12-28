@@ -45,7 +45,7 @@ test('设置底部显示随应用打包的插图、版本、作者和开源仓�
   const { version } = await import('../package.json')
   const render = (disabled: boolean) => renderToString(createSSRApp(AboutSection, { disabled }))
   const html = await render(false)
-  expect(html).toContain('settings-companions.png')
+  expect(html).toContain('settings-companions.webp')
   expect(html).toContain('v' + version)
   expect(html).toContain('href="https://www.yeslu.cn/"')
   expect(html).toContain('Chandler-Lu</a>')
@@ -57,10 +57,11 @@ test('设置底部显示随应用打包的插图、版本、作者和开源仓�
   expect(await render(true)).toMatch(/<button[^>]*disabled/)
 })
 
-test('检索问答和设置备份前的开关保持顺序，自动检查默认开启', async () => {
+test('五组设置均保留原有开关和备份入口，自动检查默认开启', async () => {
   const { default: SettingsDialog } = await import('./SettingsDialog.vue')
   const html = await renderToString(createSSRApp(SettingsDialog, { projects: [], activeId: null }))
-  expect(html).toMatch(/检索问答.*记录搜索历史.*回答后复核出处.*使用系统代理.*自动检查更新.*设置备份/s)
+  for (const label of ['通用','外观','检索与问答','模型与接口','工具与关于','记录搜索历史','回答后复核出处','使用系统代理','设置备份']) expect(html).toContain(label)
+  expect(html.match(/data-group=/g)).toHaveLength(5)
   expect(html).toMatch(/自动检查更新\s*<input(?=[^>]*type="checkbox")[^>]*\bchecked\b/)
   expect(html).not.toMatch(/24\s*小时/)
 })

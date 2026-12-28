@@ -258,7 +258,8 @@ test('排序失败保留原结果，过期排序不会覆盖新查询', async ()
   const inflight = state.reorder({ sort: 'mtime', desc: false })
   state.query.value = '修改'
   await inflight
-  expect(state.hits.value).toEqual([])
+  expect(state.stale.value).toBe(true)
+  expect(state.hits.value.map(h => h.fileId)).toEqual([5])
   expect(state.sorting.value).toBe(false)
   expect(state.order.value.sort).toBe('score')
   expect(state.problem.value).toBe('')
@@ -607,7 +608,8 @@ test('近似结果追加在精确结果之后，保留精确分数和历史条�
     expect(state.approxBest.value).toBe(9)
     state.query.value = 'changed'
     send({ event: 'approx', data: { hits: [row] } })
-    expect(state.hits.value).toEqual([])
+    expect(state.stale.value).toBe(true)
+    expect(state.hits.value.map(h => h.fileId)).toEqual([3, 1])
   } finally { searchPreferences.approximate = false }
 })
 
@@ -669,7 +671,41 @@ test('首屏排定后可翻页，后台计数与新查询隔离', async () => {
   expect(state.hits.value.slice(0, 500).map(h => h.fileId)).toEqual(order)
   state.query.value = '新查询'
   send({ event: 'ranked', data: { order, scores, verified: 1024, total: 1100 } })
-  expect(state.hits.value).toHaveLength(0)
+  expect(state.hits.value).toHaveLength(502)
+  expect(state.stale.value).toBe(true)
   expect(state.ranked.value).toBe(0)
   expect(state.knownTotal.value).toBeUndefined()
+})
+
+test('保留旧画面，先到的分布暂存，首批交接，同编号文件重新读摘要', async () => {
+  const state = setup()
+  const request = vi.spyOn(backend, 'search').mockResolvedValue()
+  vi.spyOn(backend, 'cancel').mockResolvedValue()
+  const row = { fileId: 2, name: '测试', ext: 'txt', dir: '', container: null, memberDir: '', size: 3, mtime: 0, count: 1, nameHit: true, offline: false, score: 0 }
+  const batch = { event: 'batch', data: { hits: [row], verified: 1 } } as const
+  state.query.value = '甲'
+  await vi.advanceTimersByTimeAsync(150)
+  const [first, send] = request.mock.calls[0]
+  send({ ...batch, data: { hits: [row], verified: 1 } })
+  send({ event: 'done', data: { total: 1, order: [2], scores: [1], elapsedMs: 4 } })
+  state.snippets.set(2, { fileId: 2, text: '甲', marks: [] })
+  state.query.value = '乙'
+  expect(state.shown.value).toBe(first.queryId)
+  await vi.advanceTimersByTimeAsync(199)
+  const [next, update] = request.mock.calls[1]
+  update({ event: 'facets', data: { types: [], folders: [], years: [], approx: 1 } })
+  expect(state.facets.value).toBeUndefined()
+  expect(state.snippets.get(2)?.text).toBe('甲')
+  expect(state.dimmed.value).toBe(false)
+  await vi.advanceTimersByTimeAsync(1)
+  expect(state.dimmed.value).toBe(true)
+  update({ event: 'batch', data: { hits: [row], verified: 1 } })
+  expect(state.shown.value).toBe(next.queryId)
+  expect(state.facets.value?.approx).toBe(1)
+  expect(state.stale.value || state.dimmed.value).toBe(false)
+  expect(state.snippets.size).toBe(0)
+  state.query.value = '丙'
+  state.status.value = { ...state.status.value!, generation: 2 }
+  expect(state.hits.value).toEqual([])
+  expect(state.shown.value).toBeUndefined()
 })

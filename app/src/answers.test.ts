@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, test } from 'vitest'
-import { citations, checkedRows, quoteParts } from './answers'
+import { citations, checkedRows, groupCitations, quoteParts } from './answers'
 
 test('只认可当前轮次的独立编号，孤立结论、越界编号与混用无效编号均标记', () => {
   const rows = citations('甲[1]。乙[2][3]。丙。丁[0]。戊[1][9]。没有找到依据。', 3)
@@ -40,4 +40,11 @@ test('原文高亮合并重叠引文，保留上下文中的标签和表情', ()
     { text: '<b>', mark: false }, { text: '合成😀片段', mark: true }, { text: '</b>', mark: false },
   ])
   expect(quoteParts({ body, quotes: [] })).toEqual([{ text: body, mark: true }])
+})
+
+test('仅合并相邻的有效引文，保留原顺序、换行、未核实的编号和句末标点', () => {
+  const parts = ['信息', 1, ' ', 3, 4, 1, '\t', 6, '。', 7, '\n', 8, '[99]', 9]
+  const group = (indexes: number[], punctuation = '') => ({ indexes, punctuation })
+  expect(groupCitations(parts)).toEqual(['信息', group([1, 3, 4, 6], '。'), group([7]), '\n', group([8]), '[99]', group([9])])
+  expect(parts).toHaveLength(14)
 })

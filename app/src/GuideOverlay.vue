@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { useGuide } from './guide'
+import { animate } from './motion'
 import FolderArt from './FolderArt.vue'
 import { guideText as t, previewText } from './messages'
 
@@ -10,6 +11,7 @@ const props = defineProps<{
   noResults: boolean, done: number, total: number, indexing: boolean
 }>()
 const emit = defineEmits<{ search: [word: string], open: [], jump: [] }>()
+const outline = ref<HTMLElement>()
 const card = ref<HTMLElement>()
 const step = computed(() => props.guide.step)
 const repeat = computed(() => step.value > 1 && props.count == null)
@@ -104,6 +106,7 @@ function keyboard(e: KeyboardEvent) {
   }
 }
 async function enter() {
+  const before = spot.value && outline.value?.getBoundingClientRect()
   await nextTick()
   observer?.disconnect()
   observed = null
@@ -111,6 +114,14 @@ async function enter() {
   observer?.observe(card.value)
   measure()
   card.value.focus({ preventScroll: true })
+  await nextTick()
+  if (before && spot.value && outline.value) {
+    const next = outline.value.getBoundingClientRect()
+    animate(outline.value, [
+      { transform: 'translate(' + (before.x - next.x) + 'px,' + (before.y - next.y) + 'px)' },
+      { transform: 'none' },
+    ], 'slow')
+  }
 }
 watch(() => props.guide.paths.length > 0, async naming => {
   await nextTick()
@@ -146,7 +157,7 @@ onUnmounted(() => {
       <span>{{ step }} / 4 · {{ title }}</span><strong>{{ t.continue }}</strong>
     </button>
     <div v-else class="guide-layer">
-      <div class="guide-spot" aria-hidden="true" :class="{ full: !spot }" :style="spot" />
+      <div ref="outline" class="guide-spot" aria-hidden="true" :class="{ full: !spot }" :style="spot" />
       <section ref="card" class="guide-card" :class="{ centered: !position, welcome: step === 1 }"
         :style="position" role="dialog" aria-labelledby="guide-title" aria-describedby="guide-copy" tabindex="-1">
         <div class="guide-heading">
@@ -203,25 +214,25 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
-.guide-layer { position: fixed; inset: 0; pointer-events: none; z-index: 120; }
-.guide-spot { position: absolute; border-radius: 9px; outline: 3px solid var(--green); box-shadow: 0 0 0 200vmax rgb(5 29 30 / 38%); }
+.guide-layer { position: fixed; inset: 0; pointer-events: none; z-index: var(--z-guide); }
+.guide-spot { position: absolute; border-radius: var(--radius-md); outline: 3px solid var(--green); box-shadow: var(--shadow-mask); }
 .guide-spot.full { inset: 0; background: rgb(5 29 30 / 38%); outline: none; }
-.guide-card, .guide-mini { pointer-events: auto; position: fixed; padding: 18px 20px; border: 1px solid var(--edge); border-radius: 14px; background: var(--paper); box-shadow: 0 12px 34px rgb(5 30 31 / 20%); }
+.guide-card, .guide-mini { pointer-events: auto; position: fixed; padding: 18px 20px; border: 1px solid var(--edge); border-radius: var(--radius-lg); background: var(--paper); box-shadow: var(--shadow-sheet); }
 .guide-card { width: min(310px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; outline: none; }
 .guide-card.welcome { width: min(435px, calc(100vw - 24px)); text-align: center; padding: 20px 26px 26px; }
 .centered { left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .guide-heading, .guide-buttons, .guide-mini { display: flex; align-items: center; gap: 6px; }
-.guide-heading { font-size: 12px; color: var(--muted); }
+.guide-heading { font-size: var(--text-sm); color: var(--muted); }
 .guide-heading span { margin-right: 3px; font-weight: 600; }
-.guide-heading i { height: 4px; border-radius: 4px; background: var(--line); width: 19px; }
+.guide-heading i { height: 4px; border-radius: var(--radius-sm); background: var(--line); width: 19px; }
 .guide-heading .filled { background: var(--green); }
 .guide-skip { margin-left: auto; padding: 3px 0 3px 8px; }
-.guide-card h2 { font-size: 1.17rem; margin: 9px 0 8px; line-height: 1.45; }
-.welcome h2 { font-size: 1.35rem; margin: 10px auto 20px; text-wrap: balance; }
+.guide-card h2 { font-size: var(--text-xl); margin: 9px 0 8px; line-height: 1.45; }
+.welcome h2 { font-size: var(--text-2xl); margin: 10px auto 20px; text-wrap: balance; }
 .guide-card :deep(svg) { margin: 8px auto; }
 .start-options { display: grid; gap: 10px; }
 .guide-card button { min-height: 27px; }
-.guide-card .primary, .guide-card .secondary { padding: 8px 12px; border-radius: 8px; }
+.guide-card .primary, .guide-card .secondary { padding: 8px 12px; border-radius: var(--radius-md); }
 .secondary { border: 1px solid var(--edge); color: var(--green); }
 .secondary:enabled:hover { background: var(--mist); }
 .guide-form-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 20px; }
@@ -231,10 +242,10 @@ onUnmounted(() => {
 .guide-buttons { flex-wrap: wrap; gap: 8px 15px; }
 .guide-buttons.finish { justify-content: flex-end; }
 .guide-card .link, .guide-mini strong { color: var(--green); }
-.suggest { background: var(--active); color: var(--green); font-weight: 600; padding: 4px 10px; border-radius: 7px; }
-.guide-card input { border: 1px solid var(--edge); width: 100%; padding: 7px 10px; border-radius: 7px; margin-top: 6px; }
+.suggest { background: var(--active); color: var(--green); font-weight: 600; padding: 4px 10px; border-radius: var(--radius-md); }
+.guide-card input { border: 1px solid var(--edge); width: 100%; padding: 7px 10px; border-radius: var(--radius-md); margin-top: 6px; }
 .guide-card label { text-align: left; display: block; }
-.guide-mini { z-index: 120; bottom: 55px; right: 16px; gap: 16px; padding: 10px 14px; max-width: calc(100vw - 32px); }
+.guide-mini { z-index: var(--z-guide); bottom: 55px; right: 16px; gap: 16px; padding: 10px 14px; max-width: calc(100vw - 32px); }
 .guide-mini span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .guide-mini strong { flex-shrink: 0; }
 </style>

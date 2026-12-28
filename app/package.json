@@ -1,7 +1,7 @@
 {
   "name": "rabsou",
   "private": true,
-  "version": "0.9.0",
+  "version": "1.0.0",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "test": "vitest run",
     "tauri": "tauri",
+    "test:ui": "npm run build && node ../tests/ui/run-accessibility.mjs tests/ui/pages && node ../tests/ui/v1.mjs",
     "test:a11y": "npm run build && node ../tests/ui/run-accessibility.mjs"
   },
   "dependencies": {

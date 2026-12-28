@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, ref, watch } from 'vue'
 import { backend, type Folder, type SearchSpec } from './backend'
 import { compileFilters, emptyFilters, extensions, folderLabels, formats, units, type Filters } from './filters'
@@ -7,7 +8,7 @@ import { filterText as t, folderText } from './messages'
 
 const props = defineProps<{ roots: Folder[], value: Filters, generation: number, within: SearchSpec[] }>()
 const emit = defineEmits<{ apply: [filters: Filters] }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const draft = ref(emptyFilters())
 const labels = computed(() => folderLabels(props.roots))
 const chosen = computed(() => extensions(draft.value.types))
@@ -79,14 +80,9 @@ defineExpose({ show })
 </script>
 
 <template>
-  <dialog ref="dialog" @close="opened = false" class="filters" aria-labelledby="filter-title">
+  <Sheet size="form" ref="dialog" @close="opened = false" class="filters" label="filter-title">
+    <template #title>{{ t.heading }}</template>
     <form @submit.prevent="apply">
-      <div class="filter-title">
-        <h2 id="filter-title">{{ t.heading }}</h2>
-        <button type="button" :aria-label="t.close" @click="dialog?.close()">
-          <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
-        </button>
-      </div>
       <div class="filter-fields">
         <fieldset>
           <legend>{{ t.folders }} <small>{{ t.all }}</small></legend>
@@ -135,5 +131,5 @@ defineExpose({ show })
         <button class="primary" :disabled="!!error">{{ t.apply }}</button>
       </div>
     </form>
-  </dialog>
+  </Sheet>
 </template>

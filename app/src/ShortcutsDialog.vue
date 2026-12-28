@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
 import { computed, ref } from 'vue'
 import { keyboardText as t, folderText, previewText, toolsText } from './messages'
 
-const dialog = ref<HTMLDialogElement>()
+defineProps<{ embedded?: boolean }>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const mod = navigator.platform.includes('Mac') ? '⌘' : 'Ctrl'
 const keys = computed(() => [
   ['F6', t.regions], [mod + ' + F', t.focus], [mod + ' + S', toolsText.saveSearch],
@@ -17,14 +19,12 @@ defineExpose({ show: () => dialog.value?.showModal() })
 </script>
 
 <template>
-  <dialog class="shortcuts sheet" ref="dialog" aria-labelledby="shortcut-title">
-    <div class="heading"><h2 id="shortcut-title">{{ t.title }}</h2>
-      <button @click="dialog?.close()">{{ folderText.close }}</button>
-    </div>
+  <Sheet size="form" class="shortcuts sheet" ref="dialog" :page="embedded" :label="embedded ? 'shortcut-page-title' : 'shortcut-title'" >
+    <template #title>{{ t.title }}</template>
     <dl class="scroll" tabindex="0">
       <template v-for="[key, label] in keys" :key="key"><dt><kbd>{{ key }}</kbd></dt><dd>{{ label }}</dd></template>
     </dl>
-  </dialog>
+  </Sheet>
 </template>
 
 <style scoped>

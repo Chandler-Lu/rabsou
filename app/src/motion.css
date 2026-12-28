@@ -1,0 +1,40 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+@keyframes appear { from { opacity: 0; } }
+@keyframes disappear { to { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+@keyframes leave { to { opacity: 0; transform: translateY(4px); } }
+@keyframes menu { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes forward { from { opacity: 0; transform: translateX(12px); } }
+@keyframes backward { from { opacity: 0; transform: translateX(-12px); } }
+@keyframes count { 50% { transform: scale(1.22); } }
+@keyframes peek {
+  from { transform: translateY(68px); }
+  72% { transform: translateY(-3px); }
+  to { transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.sheet[open] { animation: rise var(--t-base) var(--ease-out); }
+  dialog.sheet[open]::backdrop { animation: appear var(--t-base) var(--ease-out); }
+  dialog.sheet[open][data-closing] { animation: leave var(--t-fast) var(--ease-in) forwards; pointer-events: none; }
+  dialog.sheet[open][data-closing]::backdrop { animation: disappear var(--t-fast) var(--ease-in) forwards; }
+  .sheet-page[open] { animation: forward var(--t-base) var(--ease-out); }
+  .settings[data-returning] .settings-layout { animation: backward var(--t-base) var(--ease-out); }
+  .project-menu, #column-options, .library, .file-menu, .copy-menu:popover-open, #notice-list {
+    animation: menu var(--t-fast) var(--ease-out);
+  }
+  .notices > button > span, .streaming > span { animation: appear var(--t-base) var(--ease-out); }
+  .show-evidence b { display: inline-block; }
+  .show-evidence .increased { animation: count var(--t-base) var(--ease-out); }
+  .sheet .switch input::after { transition: transform var(--t-fast) var(--ease-out); }
+  .meter i { transition: transform var(--t-slow) var(--ease-out); }
+  .peek-wait { visibility: hidden; }
+  .peeking { animation: peek var(--t-rabbit) var(--ease-out); }
+  ::view-transition-group(root) { animation: none; }
+  ::view-transition-old(root) { animation: disappear var(--t-base) var(--ease-out) both; }
+  ::view-transition-new(root) { animation: appear var(--t-base) var(--ease-out) both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog::backdrop, ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation: none !important; }
+}
+.sheet .segmented label:has(.segment-slider) { background: transparent; box-shadow: none; isolation: isolate; }
+.segment-slider { position: absolute; inset: 0; pointer-events: none; z-index: var(--z-under); border-radius: inherit; background: var(--paper); box-shadow: var(--shadow-segment); }

@@ -98,6 +98,7 @@ export async function verifyGuide(page,assert,shot=async()=>{}) {
   await page.waitForSelector('.show-settings')
   assert(!await page.locator('.guide-card').count())
   await page.click('.show-settings')
+  await page.click('[data-group=tools]')
   await page.click('.restart-guide')
   await at('在文件里')
   await page.click('.start-options .secondary')

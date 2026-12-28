@@ -1,5 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup lang="ts">
+import Sheet from './Sheet.vue'
+import Icon from './Icon.vue'
 import { feedback } from './locales/feedback'
 import { computed, nextTick, ref } from 'vue'
 import { backend, type Folder, type ProjectEdit, type Status } from './backend'
@@ -9,7 +11,7 @@ import { folderPaths } from './projects'
 type Page = 'list' | 'new' | 'add' | 'rename' | 'delete' | 'folder' | 'detach' | 'repair' | 'forget'
 const props = defineProps<{ status: Status, blocked: boolean }>()
 const emit = defineEmits<{ closed: [], rebuilding: [] }>()
-const dialog = ref<HTMLDialogElement>()
+const dialog = ref<InstanceType<typeof Sheet>>()
 const page = ref<Page>('list')
 const active = computed(() => props.status.projects.find(item => item.id === props.status.projectId))
 const missing = computed(() => active.value?.missing ?? [])
@@ -177,14 +179,9 @@ defineExpose({ show })
 </script>
 
 <template>
-  <dialog ref="dialog" class="projects" aria-labelledby="projects-title" @close="emit('closed')"
+  <Sheet size="content" ref="dialog" class="projects" label="projects-title" @close="emit('closed')"
     @cancel="busy && $event.preventDefault()" @input="message = ''">
-    <div class="project-heading">
-      <h2 id="projects-title">{{ titles[page] }}</h2>
-      <button type="button" :disabled="busy" :aria-label="t.closeProject" @click="dialog?.close()">
-        <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg>
-      </button>
-    </div>
+    <template #title>{{ titles[page] }}</template>
     <template v-if="page === 'list'">
       <div class="project-layout">
         <div class="project-picker">
@@ -209,17 +206,17 @@ defineExpose({ show })
           <div class="project-roots">
             <p v-if="!status.roots.length && !missing.length">{{ t.noFolders }}</p>
             <button v-for="{ path } in missing" :key="path" class="project-entry unavailable" :disabled="busy" @click="repair(path)">
-              <svg viewBox="0 0 24 24"><path d="M12 3 2 21h20L12 3ZM12 10v4m0 3v.2"/></svg>
+              <Icon name="warning" />
               <span><strong>{{ t.missing }}</strong><span>{{ path }}</span></span>
               <small>{{ t.repair }}</small>
             </button>
             <button v-for="root in status.roots" :key="root.id" class="project-entry" :disabled="busy" @click="go('folder', root)">
-              <svg viewBox="0 0 24 24"><path d="M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></svg>
+              <Icon name="folder" />
               <span><strong>{{ root.label }}</strong><small v-if="root.offline">{{ t.offlineLabel }}</small>
                 <small v-else-if="root.unreadable" :title="t.unreadableHint">{{ t.unreadable(root.unreadable) }}</small>
                 <small v-if="root.kind && root.kind !== 'internal'">{{ t[root.kind] }}</small>
                 <small v-if="root.shared">{{ t.shared }}</small><span>{{ root.path }}</span><span v-if="root.images || root.scans" class="pending-docs">{{ t.deepCount(root.images || 0, root.scans || 0) }}</span></span>
-              <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+              <Icon name="right" />
             </button>
           </div>
         </div>
@@ -228,7 +225,7 @@ defineExpose({ show })
       <div class="project-actions">
         <button class="rebuild" :disabled="busy || blocked || !status.roots.some(root => !root.offline)"
           :title="t.rebuildHint" @click="rebuild">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
+          <Icon name="refresh" />
           {{ t.rebuild }}
         </button>
         <button class="primary" :disabled="busy" @click="dialog?.close()">{{ t.done }}</button>
@@ -287,5 +284,5 @@ defineExpose({ show })
         <button class="primary" :disabled="disabled">{{ submitLabel }}</button>
       </div>
     </form>
-  </dialog>
+  </Sheet>
 </template>
